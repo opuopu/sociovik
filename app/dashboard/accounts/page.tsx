@@ -30,6 +30,7 @@ interface SocialAccount {
   followers_count: number;
   profile_url: string;
   token_expires_at: string | null;
+  extra_data?: Record<string, any> | null;
   brand_id: string | null;
   last_synced_at: string | null;
   created_at: string;
@@ -72,13 +73,12 @@ export default function AccountsPage() {
 
   const fetchData = useCallback(async () => {
     if (!user) return;
-    console.log('[Accounts] Loading for user:', user.id);
     const [acctRes, brandRes] = await Promise.all([
       supabase.from('social_accounts').select('*').eq('user_id', user.id).order('created_at'),
       supabase.from('brands').select('*').eq('user_id', user.id).order('created_at'),
     ]);
-    if (acctRes.error) console.error('[Accounts] Accounts error:', acctRes.error.message);
-    if (brandRes.error) console.error('[Accounts] Brands error:', brandRes.error.message);
+    const loadErr = acctRes.error ?? brandRes.error;
+    if (loadErr) toast({ title: 'Could not load accounts', description: loadErr.message, variant: 'destructive' });
     setAccounts(acctRes.data ?? []);
     setBrands(brandRes.data ?? []);
     const defaultBrand = brandRes.data?.find((b) => b.is_default);
@@ -108,7 +108,22 @@ export default function AccountsPage() {
       window.history.replaceState({}, '', '/dashboard/accounts');
     }
     if (error) {
-      toast({ title: 'Connection failed', description: decodeURIComponent(error), variant: 'destructive' });
+      // searchParams is already decoded; do not decode again
+      const OAUTH_ERRORS: Record<string, string> = {
+        missing_params: 'The platform did not return the required details. Please try again.',
+        invalid_state: 'The connection link expired or was already used. Please start again.',
+        state_lookup_failed: 'Could not verify the connection request. Please try again.',
+        state_cleanup_failed: 'Connected, but a cleanup step failed. Refresh the page.',
+        unsupported_platform: 'This platform is not supported.',
+        token_exchange_failed: 'The platform rejected the sign-in. Check the app settings and try again.',
+        long_lived_token_exchange_failed: 'Could not get a long-lived token from Facebook. Please try again.',
+        profile_fetch_failed: 'Could not read your profile from the platform.',
+        no_facebook_page_found: 'No Facebook Page found. You must be an admin of a Facebook Page.',
+        no_instagram_business_account_found: 'No Instagram business account is linked to your Facebook Page.',
+        save_failed: 'Connected, but saving the account failed. Please try again.',
+        connection_failed: 'The connection failed. Please try again.',
+      };
+      toast({ title: 'Connection failed', description: OAUTH_ERRORS[error] ?? error.slice(0, 300), variant: 'destructive' });
       window.history.replaceState({}, '', '/dashboard/accounts');
     }
   }, [searchParams]);
@@ -141,20 +156,19 @@ export default function AccountsPage() {
     if (!tokenForm.token || !tokenForm.platform) return;
     setConnectingPlatform(tokenForm.platform);
     try {
-      const extra: any = {};
-      if (tokenForm.channelId) extra.channel_id = tokenForm.channelId;
       const result = await connectWithToken(
         tokenForm.platform, tokenForm.token,
         tokenForm.username || tokenForm.platform,
         tokenForm.displayName || tokenForm.platform,
-        selectedBrandId || undefined
+        selectedBrandId || undefined,
+        tokenForm.channelId || undefined
       );
       if (result.error) throw new Error(result.error);
       // Notify n8n of new social connection (fire-and-forget)
       n8nSocialConnect({
         user_id: user!.id,
         platform: tokenForm.platform,
-        account_id: '',
+        account_id: result.accountId ?? result.account_id ?? '',
         username: tokenForm.username || tokenForm.platform,
         display_name: tokenForm.displayName || tokenForm.platform,
         brand_id: selectedBrandId || undefined,
@@ -173,7 +187,8 @@ export default function AccountsPage() {
   const handleDisconnect = async (accountId: string, platform: string) => {
     setDisconnectingId(accountId);
     try {
-      await disconnectAccount(accountId);
+      const result = await disconnectAccount(accountId);
+      if (result.error) throw new Error(result.error);
       // Notify n8n of disconnection (fire-and-forget)
       n8nSocialDisconnect({ user_id: user!.id, platform, account_id: accountId }).catch(console.warn);
       toast({ title: `${PLATFORM_META[platform]?.label ?? platform} disconnected` });
@@ -186,7 +201,9 @@ export default function AccountsPage() {
   };
 
   const handleDeleteAccount = async (accountId: string) => {
-    await supabase.from('social_accounts').delete().eq('id', accountId);
+    if (!window.confirm('Remove this account? Scheduled posts for it will not be published.')) return;
+    const { error } = await supabase.from('social_accounts').delete().eq('id', accountId);
+    if (error) { toast({ title: 'Could not remove account', description: error.message, variant: 'destructive' }); return; }
     setAccounts((prev) => prev.filter((a) => a.id !== accountId));
     toast({ title: 'Account removed' });
   };
@@ -325,7 +342,28 @@ export default function AccountsPage() {
                             )}
                           </div>
 
+                          {(account.connection_status === 'expired' || account.connection_status === 'error') && (
+                            <div className="mt-2 p-2 bg-red-50 rounded-lg text-xs text-red-700 space-y-0.5">
+                              <p>
+                                {account.extra_data?.last_error ?? account.extra_data?.error_message
+                                  ?? (account.connection_status === 'expired' ? 'The access token has expired.' : 'The connection reported an error.')}
+                              </p>
+                              {account.token_expires_at && (
+                                <p className="text-red-500">
+                                  Token {new Date(account.token_expires_at) < new Date() ? 'expired' : 'expires'} {new Date(account.token_expires_at).toLocaleString('en-IN')}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
                           <div className="flex items-center gap-1.5 mt-3">
+                            {(account.connection_status === 'expired' || account.connection_status === 'error') && (
+                              <Button size="sm" className="h-7 text-xs gap-1 px-2 bg-blue-600 hover:bg-blue-700 text-white"
+                                onClick={() => handleOAuthConnect(account.platform)} disabled={!!connectingPlatform}>
+                                {connectingPlatform === account.platform ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                                Reconnect
+                              </Button>
+                            )}
                             {account.profile_url && (
                               <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 px-2" asChild>
                                 <a href={account.profile_url} target="_blank" rel="noopener noreferrer">

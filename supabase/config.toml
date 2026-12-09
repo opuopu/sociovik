@@ -1,0 +1,15 @@
+# Supabase CLI config. Only the settings this project needs are listed;
+# everything else uses the CLI defaults. See ADR-002 sections 4-6.
+project_id = "sociovik"
+
+# Provider redirects carry no JWT; the POST routes check the JWT in code.
+[functions.social-oauth]
+verify_jwt = false
+
+# Publish Now: user calls only.
+[functions.social-publish]
+verify_jwt = true
+
+# Called by pg_cron + pg_net; checks the x-cron-secret header against CRON_SECRET.
+[functions.scheduler]
+verify_jwt = false

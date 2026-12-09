@@ -2,15 +2,18 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
-import { PLATFORM_PUBLISH_CONFIG, STATUS_CONFIG, type PublishingPost, type PostStatus } from '@/lib/publish';
+import { PLATFORM_PUBLISH_CONFIG, STATUS_CONFIG, toLocalInputValue, localInputToUtcIso, type PublishingPost, type PostStatus } from '@/lib/publish';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import {
   Calendar, ChevronLeft, ChevronRight, Clock, Send,
-  Filter, RefreshCw, Plus, LayoutList, LayoutGrid,
+  Filter, RefreshCw, Plus, LayoutList, LayoutGrid, ExternalLink, RotateCcw, XCircle,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -28,6 +31,7 @@ const DAY_NAMES = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
 export default function CalendarPage() {
   const { user } = useAuth();
+  const { workspace } = useWorkspace();
   const { toast } = useToast();
   const [posts, setPosts] = useState<PublishingPost[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,33 +40,67 @@ export default function CalendarPage() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [today] = useState(new Date());
   const [current, setCurrent] = useState({ year: today.getFullYear(), month: today.getMonth() });
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [selected, setSelected] = useState<PublishingPost | null>(null);
+  const [editContent, setEditContent] = useState('');
+  const [rescheduleAt, setRescheduleAt] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const load = async () => {
     if (!user) return;
-    const { data } = await supabase
+    let q = supabase
       .from('publishing_posts')
       .select('*')
-      .eq('user_id', user.id)
       .not('scheduled_at', 'is', null)
       .order('scheduled_at', { ascending: true })
       .limit(500);
-    // Also get scheduled_posts
-    const { data: sp } = await supabase
-      .from('scheduled_posts')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('scheduled_at', { ascending: true })
-      .limit(200);
-
-    const combined = [
-      ...(data ?? []) as PublishingPost[],
-      ...((sp ?? []).map((p: any) => ({ ...p, title: p.content?.slice(0, 60) })) as PublishingPost[]),
-    ];
-    setPosts(combined);
+    q = workspace ? q.eq('workspace_id', workspace.id) : q.eq('user_id', user.id);
+    const { data, error } = await q;
+    if (error) toast({ title: 'Could not load calendar', description: error.message, variant: 'destructive' });
+    setPosts((data ?? []) as PublishingPost[]);
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [user]);
+  useEffect(() => { load(); }, [user, workspace]);
+
+  const openPost = (post: PublishingPost) => {
+    setSelected(post);
+    setEditContent(post.content ?? '');
+    setRescheduleAt(post.scheduled_at ? toLocalInputValue(new Date(post.scheduled_at)) : '');
+  };
+
+  // All mutations go to publishing_posts only (ADR-001).
+  const mutate = async (patch: Record<string, any>, okTitle: string) => {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('publishing_posts').update(patch).eq('id', selected.id);
+      if (error) { toast({ title: 'Update failed', description: error.message, variant: 'destructive' }); return; }
+      toast({ title: okTitle });
+      setSelected(null);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveEdit = () => {
+    if (!editContent.trim()) { toast({ title: 'Content cannot be empty', variant: 'destructive' }); return; }
+    mutate({ content: editContent, title: editContent.slice(0, 80) }, 'Post updated');
+  };
+  const handleReschedule = () => {
+    const iso = rescheduleAt ? localInputToUtcIso(rescheduleAt) : null;
+    if (!iso || new Date(iso).getTime() < Date.now() + 60_000) {
+      toast({ title: 'Pick a future time', variant: 'destructive' });
+      return;
+    }
+    mutate({ scheduled_at: iso, status: 'scheduled' }, 'Post rescheduled');
+  };
+  const handleCancel = () => mutate({ status: 'cancelled' }, 'Post cancelled');
+  const handleRetry = () => mutate({
+    status: 'scheduled', scheduled_at: new Date().toISOString(), error_message: '',
+    retry_count: (selected?.retry_count ?? 0) + 1, last_retry_at: new Date().toISOString(),
+  }, 'Retry queued');
 
   const filtered = posts.filter((p) => {
     const matchPlatform = filterPlatform === 'all' || p.platform === filterPlatform;
@@ -88,7 +126,8 @@ export default function CalendarPage() {
 
   // Get this week's days
   const startOfWeek = new Date(today);
-  startOfWeek.setDate(today.getDate() - today.getDay());
+  startOfWeek.setHours(0, 0, 0, 0);
+  startOfWeek.setDate(today.getDate() - today.getDay() + weekOffset * 7);
   const weekDays = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(startOfWeek);
     d.setDate(startOfWeek.getDate() + i);
@@ -103,7 +142,7 @@ export default function CalendarPage() {
           <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
             <Calendar className="w-5 h-5 text-blue-600" /> Content Calendar
           </h1>
-          <p className="text-xs text-gray-500 mt-0.5">{filtered.length} posts scheduled</p>
+          <p className="text-xs text-gray-500 mt-0.5">{filtered.length} posts</p>
         </div>
         <div className="flex gap-2">
           {/* View switcher */}
@@ -175,10 +214,11 @@ export default function CalendarPage() {
                         {dayPosts.slice(0, 3).map((post) => {
                           const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
                           return (
-                            <div key={post.id} className="flex items-center gap-1 px-1 py-0.5 rounded text-[10px] truncate"
+                            <button key={post.id} onClick={() => openPost(post)} className="w-full text-left flex items-center gap-1 px-1 py-0.5 rounded text-[10px] truncate"
                               style={{ backgroundColor: pc ? pc.bg : '#f3f4f6', color: pc ? pc.color : '#374151' }}>
-                              <span className="font-semibold">{pc?.label?.split(' ')[0] ?? post.platform}</span>
-                            </div>
+                              <span className="font-semibold">{post.scheduled_at ? new Date(post.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''} {pc?.label?.split(' ')[0] ?? post.platform}</span>
+                              <span className="ml-auto opacity-70">{(STATUS_CONFIG[post.status as PostStatus] ?? STATUS_CONFIG.draft).label}</span>
+                            </button>
                           );
                         })}
                         {dayPosts.length > 3 && (
@@ -195,6 +235,16 @@ export default function CalendarPage() {
           {/* ── Week View ── */}
           {view === 'week' && (
             <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
+                <button onClick={() => setWeekOffset((w) => w - 1)} className="p-1.5 hover:bg-gray-100 rounded-lg"><ChevronLeft className="w-4 h-4 text-gray-600" /></button>
+                <div className="flex items-center gap-3">
+                  <h2 className="text-sm font-semibold text-gray-900">
+                    {weekDays[0].toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} - {weekDays[6].toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </h2>
+                  {weekOffset !== 0 && <button onClick={() => setWeekOffset(0)} className="text-xs text-blue-600 hover:underline">This week</button>}
+                </div>
+                <button onClick={() => setWeekOffset((w) => w + 1)} className="p-1.5 hover:bg-gray-100 rounded-lg"><ChevronRight className="w-4 h-4 text-gray-600" /></button>
+              </div>
               <div className="grid grid-cols-7 border-b border-gray-100">
                 {weekDays.map((d) => {
                   const isToday = d.toDateString() === today.toDateString();
@@ -209,13 +259,14 @@ export default function CalendarPage() {
                         {dayPosts.map((post) => {
                           const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
                           return (
-                            <div key={post.id} className="p-1.5 rounded-lg text-[10px]"
+                            <button key={post.id} onClick={() => openPost(post)} className="w-full text-left p-1.5 rounded-lg text-[10px]"
                               style={{ backgroundColor: pc?.bg ?? '#f3f4f6' }}>
                               <p className="font-semibold truncate" style={{ color: pc?.color }}>
                                 {post.scheduled_at ? new Date(post.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''} {pc?.label?.split(' ')[0]}
                               </p>
                               <p className="text-gray-600 truncate mt-0.5">{(post.title ?? post.content ?? '').slice(0, 30)}</p>
-                            </div>
+                              <p className="text-gray-400 mt-0.5">{(STATUS_CONFIG[post.status as PostStatus] ?? STATUS_CONFIG.draft).label}</p>
+                            </button>
                           );
                         })}
                       </div>
@@ -242,7 +293,7 @@ export default function CalendarPage() {
                   const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
                   const sc = STATUS_CONFIG[post.status as PostStatus] ?? STATUS_CONFIG.draft;
                   return (
-                    <div key={post.id} className="flex items-center gap-3 p-4 bg-white border border-gray-100 rounded-xl hover:shadow-sm transition-all">
+                    <div key={post.id} onClick={() => openPost(post)} className="flex items-center gap-3 p-4 bg-white border border-gray-100 rounded-xl hover:shadow-sm transition-all cursor-pointer">
                       <div className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-white text-sm flex-shrink-0"
                         style={{ backgroundColor: pc?.color ?? '#6b7280' }}>
                         {post.platform[0].toUpperCase()}
@@ -263,6 +314,71 @@ export default function CalendarPage() {
           )}
         </>
       )}
+
+      {/* Post detail drawer */}
+      <Sheet open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null); }}>
+        <SheetContent className="overflow-y-auto">
+          {selected && (() => {
+            const sc = STATUS_CONFIG[selected.status as PostStatus] ?? STATUS_CONFIG.draft;
+            const pc = PLATFORM_PUBLISH_CONFIG[selected.platform];
+            const editable = ['scheduled', 'draft', 'failed'].includes(selected.status);
+            return (
+              <div className="space-y-4">
+                <SheetHeader>
+                  <SheetTitle>{pc?.label ?? selected.platform} post</SheetTitle>
+                  <SheetDescription>
+                    {selected.scheduled_at ? new Date(selected.scheduled_at).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not scheduled'}
+                  </SheetDescription>
+                </SheetHeader>
+                <Badge className={`text-[10px] border ${sc.bg} ${sc.text} ${sc.border}`}>{sc.label}</Badge>
+                {selected.error_message && (
+                  <div className="p-2 bg-red-50 rounded-lg text-xs text-red-700"><span className="font-semibold">Error:</span> {selected.error_message}</div>
+                )}
+                {selected.external_permalink && (
+                  <a href={selected.external_permalink} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-blue-600 hover:underline">
+                    <ExternalLink className="w-3 h-3" />View published post
+                  </a>
+                )}
+                {selected.published_at && <p className="text-xs text-gray-500">Published {new Date(selected.published_at).toLocaleString('en-IN')}</p>}
+                {(selected.retry_count ?? 0) > 0 && <p className="text-xs text-gray-400">Retried {selected.retry_count} time{selected.retry_count !== 1 ? 's' : ''}</p>}
+
+                <div>
+                  <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Content</label>
+                  <Textarea value={editContent} onChange={(e) => setEditContent(e.target.value)} disabled={!editable}
+                    className="min-h-[120px] text-sm resize-none border-gray-200" />
+                  {editable && (
+                    <Button size="sm" variant="outline" className="mt-2 h-8 text-xs" disabled={busy || editContent === selected.content} onClick={handleSaveEdit}>Save changes</Button>
+                  )}
+                </div>
+
+                {editable && (
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Reschedule</label>
+                    <input type="datetime-local" value={rescheduleAt} min={toLocalInputValue(new Date())} onChange={(e) => setRescheduleAt(e.target.value)}
+                      className="w-full h-10 px-3 border border-gray-200 rounded-lg text-sm" />
+                    <Button size="sm" variant="outline" className="mt-2 h-8 text-xs" disabled={busy || !rescheduleAt} onClick={handleReschedule}>
+                      <Clock className="w-3.5 h-3.5 mr-1" />Reschedule
+                    </Button>
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  {selected.status === 'failed' && (
+                    <Button size="sm" className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white" disabled={busy} onClick={handleRetry}>
+                      <RotateCcw className="w-3.5 h-3.5 mr-1" />Retry
+                    </Button>
+                  )}
+                  {['scheduled', 'draft', 'failed'].includes(selected.status) && (
+                    <Button size="sm" variant="outline" className="h-8 text-xs border-red-200 text-red-600 hover:bg-red-50" disabled={busy} onClick={handleCancel}>
+                      <XCircle className="w-3.5 h-3.5 mr-1" />Cancel post
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

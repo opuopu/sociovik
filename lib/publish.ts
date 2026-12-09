@@ -32,6 +32,7 @@ export interface SocialAccount {
   account_display_name: string;
   account_avatar_url?: string;
   is_active: boolean;
+  connection_status?: string;
   workspace_id?: string;
   user_id: string;
 }
@@ -111,7 +112,56 @@ export const PLATFORM_PUBLISH_CONFIG: Record<string, {
   threads:         { label: 'Threads',          color: '#000000', bg: '#f9fafb', maxChars: 500,  supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
   pinterest:       { label: 'Pinterest',        color: '#E60023', bg: '#fff1f2', maxChars: 500,  supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
   google_business: { label: 'Google Business',  color: '#4285F4', bg: '#eff6ff', maxChars: 1500, supportsImages: true,  supportsVideos: false, supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
+  telegram:        { label: 'Telegram',         color: '#229ED9', bg: '#f0f9ff', maxChars: 4096, supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: true },
+  whatsapp:        { label: 'WhatsApp',         color: '#25D366', bg: '#f0fdf4', maxChars: 4096, supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
 };
+
+// Platforms that cannot publish without media.
+export const MEDIA_REQUIRED_PLATFORMS = ['instagram', 'youtube', 'pinterest', 'tiktok'];
+
+// ── Local time helpers ─────────────────────────────────────────────────────────
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** Format a Date as a `datetime-local` input value in LOCAL time. */
+export function toLocalInputValue(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** Convert a `datetime-local` value (local time) to a UTC ISO string. Returns null if invalid. */
+export function localInputToUtcIso(value: string): string | null {
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+// ── Queue slot allocation ─────────────────────────────────────────────────────
+
+const DAY_INDEX: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+
+/**
+ * Next free slot from queue.schedule_times (day + HH:mm, interpreted in the browser's local timezone).
+ * `taken` are ISO timestamps already used in this queue. Looks up to 8 weeks ahead.
+ */
+export function nextFreeSlot(scheduleTimes: { day: string; time: string }[], taken: string[], from: Date = new Date()): Date | null {
+  if (!scheduleTimes?.length) return null;
+  const takenMs = new Set(taken.map((t) => new Date(t).getTime()));
+  const candidates: Date[] = [];
+  for (let offset = 0; offset < 56; offset++) {
+    const base = new Date(from);
+    base.setDate(base.getDate() + offset);
+    for (const st of scheduleTimes) {
+      if (DAY_INDEX[st.day?.toLowerCase()] !== base.getDay()) continue;
+      const [h, m] = (st.time ?? '').split(':').map((x) => parseInt(x, 10));
+      if (isNaN(h) || isNaN(m)) continue;
+      const slot = new Date(base);
+      slot.setHours(h, m, 0, 0);
+      if (slot.getTime() > from.getTime() + 60_000 && !takenMs.has(slot.getTime())) candidates.push(slot);
+    }
+    if (candidates.length) break;
+  }
+  candidates.sort((a, b) => a.getTime() - b.getTime());
+  return candidates[0] ?? null;
+}
 
 // ── Status Config ──────────────────────────────────────────────────────────────
 

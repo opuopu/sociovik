@@ -66,74 +66,63 @@ export const PLATFORM_META: Record<string, {
 
 export const ALL_PLATFORMS = Object.keys(PLATFORM_META);
 
+export type EdgeResult<T = Record<string, any>> = T & { error?: string };
+
+// Central helper for edge function calls. Never throws; always returns { error } on failure.
+export async function callEdge<T = Record<string, any>>(path: string, body: unknown): Promise<EdgeResult<T>> {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return { error: 'Not authenticated' } as EdgeResult<T>;
+
+    const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+        'Apikey': process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const text = await res.text();
+    let json: any = null;
+    try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+
+    if (!res.ok) {
+      const msg = (json && (json.error || json.message)) || `Request failed (${res.status})`;
+      return { error: typeof msg === 'string' ? msg : JSON.stringify(msg) } as EdgeResult<T>;
+    }
+    if (json === null || typeof json !== 'object') {
+      return { error: 'Unexpected response from server' } as EdgeResult<T>;
+    }
+    return json as EdgeResult<T>;
+  } catch (err: any) {
+    return { error: err?.message ?? 'Network error' } as EdgeResult<T>;
+  }
+}
+
 export async function initiateOAuth(platform: string, brandId?: string): Promise<{ authUrl?: string; mode?: string; message?: string; error?: string }> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return { error: 'Not authenticated' };
-
-  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/social-oauth/initiate`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-      'Apikey': process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    },
-    body: JSON.stringify({ platform, brandId }),
-  });
-  return res.json();
+  return callEdge('social-oauth/initiate', { platform, brandId });
 }
 
-export async function connectWithToken(platform: string, token: string, username: string, displayName: string, brandId?: string) {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return { error: 'Not authenticated' };
-
-  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/social-oauth/connect-token`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-      'Apikey': process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    },
-    body: JSON.stringify({ platform, token, username, displayName, brandId }),
-  });
-  return res.json();
+export async function connectWithToken(
+  platform: string, token: string, username: string, displayName: string,
+  brandId?: string, channelId?: string,
+): Promise<EdgeResult<{ accountId?: string; account_id?: string }>> {
+  if (platform === 'telegram') {
+    return callEdge('social-oauth/connect-token', { platform: 'telegram', botToken: token, channelId, brandId });
+  }
+  return callEdge('social-oauth/connect-token', { platform, token, username, displayName, brandId });
 }
 
-export async function disconnectAccount(accountId: string) {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return { error: 'Not authenticated' };
-
-  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/social-oauth/disconnect`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-      'Apikey': process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    },
-    body: JSON.stringify({ accountId }),
-  });
-  return res.json();
+export async function disconnectAccount(accountId: string): Promise<EdgeResult> {
+  return callEdge('social-oauth/disconnect', { accountId });
 }
 
-export async function publishPost(params: {
-  postId: string;
-  accountId: string;
-  content: string;
-  mediaUrls?: string[];
-  linkUrl?: string;
-  platform: string;
-  userId: string;
-}) {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return { success: false, error: 'Not authenticated' };
-
-  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/social-publish`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-      'Content-Type': 'application/json',
-      'Apikey': process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    },
-    body: JSON.stringify(params),
-  });
-  return res.json();
+// ADR-001: the post row must already exist in publishing_posts (status 'publishing').
+export async function publishPost(postId: string): Promise<{ success: boolean; error?: string }> {
+  const res = await callEdge<{ success?: boolean }>('social-publish', { postId });
+  if (res.error) return { success: false, error: res.error };
+  if (res.success === false) return { success: false, error: 'Publish failed' };
+  return { success: true };
 }

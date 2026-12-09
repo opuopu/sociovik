@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
-import { publishPost } from '@/lib/social';
 import { PLATFORM_PUBLISH_CONFIG, type PublishingPost } from '@/lib/publish';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,38 +19,48 @@ export default function FailedPage() {
 
   const load = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('publishing_posts')
       .select('*')
       .eq('user_id', user.id)
       .eq('status', 'failed')
       .order('created_at', { ascending: false });
+    if (error) toast({ title: 'Could not load failed posts', description: error.message, variant: 'destructive' });
     setPosts(data ?? []);
     setLoading(false);
   };
 
   useEffect(() => { load(); }, [user]);
 
+  // ADR-001: retry = back to 'scheduled' with scheduled_at = now; the backend re-enqueues it.
   const handleRetry = async (post: PublishingPost) => {
-    if (!post.social_account_id) {
-      toast({ title: 'No account linked', variant: 'destructive' });
-      return;
-    }
     setRetrying(post.id);
-    const res = await publishPost({ postId: post.id, accountId: post.social_account_id, platform: post.platform, userId: post.user_id, content: post.content ?? '', mediaUrls: post.media_urls ?? [], linkUrl: post.link_url ?? undefined });
-    if (res.success) {
-      await supabase.from('publishing_posts').update({ status: 'published', published_at: new Date().toISOString(), error_message: null }).eq('id', post.id);
-      toast({ title: 'Post published successfully' });
+    try {
+      const { error } = await supabase.from('publishing_posts').update({
+        status: 'scheduled',
+        scheduled_at: new Date().toISOString(),
+        error_message: '',
+        retry_count: (post.retry_count ?? 0) + 1,
+        last_retry_at: new Date().toISOString(),
+      }).eq('id', post.id);
+      if (error) {
+        toast({ title: 'Retry failed', description: error.message, variant: 'destructive' });
+        return;
+      }
+      toast({ title: 'Retry queued', description: 'The post will be published within a minute.' });
       load();
-    } else {
-      await supabase.from('publishing_posts').update({ error_message: res.error ?? 'Unknown error' }).eq('id', post.id);
-      toast({ title: 'Retry failed', description: res.error, variant: 'destructive' });
+    } finally {
+      setRetrying(null);
     }
-    setRetrying(null);
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('publishing_posts').delete().eq('id', id);
+    if (!window.confirm('Delete this failed post?')) return;
+    const { error } = await supabase.from('publishing_posts').delete().eq('id', id);
+    if (error) {
+      toast({ title: 'Could not delete post', description: error.message, variant: 'destructive' });
+      return;
+    }
     setPosts((prev) => prev.filter((p) => p.id !== id));
     toast({ title: 'Post deleted' });
   };

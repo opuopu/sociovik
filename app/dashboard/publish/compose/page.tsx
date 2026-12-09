@@ -5,9 +5,9 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { publishPost } from '@/lib/social';
-import { n8nPublish, n8nSchedule } from '@/lib/n8n-service';
 import {
-  PLATFORM_PUBLISH_CONFIG, STATUS_CONFIG, OPTIMAL_TIMES, CONTENT_TYPES,
+  PLATFORM_PUBLISH_CONFIG, OPTIMAL_TIMES, MEDIA_REQUIRED_PLATFORMS,
+  toLocalInputValue, localInputToUtcIso, nextFreeSlot,
   type SocialAccount, type PostTemplate,
 } from '@/lib/publish';
 import { generateKPIs } from '@/lib/analytics';
@@ -21,17 +21,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useToast } from '@/hooks/use-toast';
 import {
   Send, Clock, Sparkles, ChevronDown, Image as ImageIcon, Link as LinkIcon,
-  Hash, MapPin, MessageSquare, Eye, Layers, Zap, CheckCircle,
+  Hash, Eye, Layers, Zap, CheckCircle,
   RefreshCw, Plus, X, Calendar, AlignLeft, Globe, User,
   TrendingUp, AlertCircle, Save, Copy, ArrowRight, BarChart3,
 } from 'lucide-react';
 import Link from 'next/link';
 
 // ── Platform limits ────────────────────────────────────────────────────────────
-const CHAR_LIMITS: Record<string, number> = {
-  instagram: 2200, facebook: 63206, twitter: 280, linkedin: 3000,
-  youtube: 5000, tiktok: 2200, threads: 500, pinterest: 500, google_business: 1500,
-};
+const CHAR_LIMITS: Record<string, number> = Object.fromEntries(
+  Object.entries(PLATFORM_PUBLISH_CONFIG).map(([k, v]) => [k, v.maxChars]),
+);
 
 // ── Platform-specific mock preview ────────────────────────────────────────────
 function PlatformPreview({ platform, content, mediaUrls, accountName }: {
@@ -141,14 +140,10 @@ export default function ComposePage() {
   const [content, setContent] = useState('');
   const [platformCaptions, setPlatformCaptions] = useState<Record<string, string>>({});
   const [useCustomCaptions, setUseCustomCaptions] = useState(false);
-  const [contentType, setContentType] = useState('post');
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
   const [newMediaUrl, setNewMediaUrl] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [hashtags, setHashtags] = useState('');
-  const [location, setLocation] = useState('');
-  const [firstComment, setFirstComment] = useState('');
-  const [altText, setAltText] = useState('');
   const [utmSource, setUtmSource] = useState('');
   const [utmMedium, setUtmMedium] = useState('social');
   const [scheduleMode, setScheduleMode] = useState<'now' | 'schedule' | 'queue' | 'draft'>('now');
@@ -156,7 +151,6 @@ export default function ComposePage() {
   const [selectedQueue, setSelectedQueue] = useState('');
   const [queues, setQueues] = useState<{ id: string; name: string }[]>([]);
   const [publishing, setPublishing] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [previewPlatform, setPreviewPlatform] = useState('instagram');
   const [showTemplates, setShowTemplates] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -171,6 +165,8 @@ export default function ComposePage() {
       supabase.from('post_templates').select('*').eq('workspace_id', workspace.id).eq('is_active', true).limit(20),
       supabase.from('post_queues').select('id, name').eq('workspace_id', workspace.id).eq('is_active', true),
     ]).then(([acctRes, tmplRes, queueRes]) => {
+      const loadErr = acctRes.error ?? tmplRes.error ?? queueRes.error;
+      if (loadErr) toast({ title: 'Could not load compose data', description: loadErr.message, variant: 'destructive' });
       setAccounts(acctRes.data ?? []);
       setTemplates(tmplRes.data ?? []);
       setQueues(queueRes.data ?? []);
@@ -213,10 +209,14 @@ export default function ComposePage() {
 
   const buildUtmUrl = (url: string) => {
     if (!url || !utmSource) return url;
-    const u = new URL(url.startsWith('http') ? url : `https://${url}`);
-    if (utmSource) u.searchParams.set('utm_source', utmSource);
-    if (utmMedium) u.searchParams.set('utm_medium', utmMedium);
-    return u.toString();
+    try {
+      const u = new URL(url.startsWith('http') ? url : `https://${url}`);
+      if (utmSource) u.searchParams.set('utm_source', utmSource);
+      if (utmMedium) u.searchParams.set('utm_medium', utmMedium);
+      return u.toString();
+    } catch {
+      return url;
+    }
   };
 
   const handlePublish = async () => {
@@ -224,87 +224,135 @@ export default function ComposePage() {
       toast({ title: 'Missing required fields', description: 'Select at least one account and add content.', variant: 'destructive' });
       return;
     }
-    setPublishing(true);
+    const targets = selectedAccounts
+      .map((id) => accounts.find((a) => a.id === id))
+      .filter((a): a is SocialAccount => !!a);
 
-    for (const accountId of selectedAccounts) {
-      const acct = accounts.find((a) => a.id === accountId);
-      if (!acct) continue;
-
-      const cap = useCustomCaptions ? (platformCaptions[acct.platform] ?? content) : content;
-      const finalContent = buildFinalContent(cap);
-      const finalLink = linkUrl ? buildUtmUrl(linkUrl) : undefined;
-
-      if (scheduleMode === 'now') {
-        const res = await publishPost({ postId: `new_${Date.now()}`, accountId: acct.id, platform: acct.platform, userId: user!.id, content: finalContent, mediaUrls, linkUrl: finalLink });
-        if (res.success) {
-          toast({ title: `Published to ${PLATFORM_PUBLISH_CONFIG[acct.platform]?.label ?? acct.platform}` });
-        } else {
-          toast({ title: 'Publish failed', description: res.error, variant: 'destructive' });
-        }
-      } else if (scheduleMode === 'schedule') {
-        if (!scheduledAt) { toast({ title: 'Pick a date/time', variant: 'destructive' }); continue; }
-        await supabase.from('publishing_posts').insert({
-          user_id: user.id,
-          workspace_id: workspace?.id,
-          social_account_id: accountId,
-          platform: acct.platform,
-          content: finalContent,
-          title: finalContent.slice(0, 80),
-          status: 'scheduled',
-          scheduled_at: new Date(scheduledAt).toISOString(),
-          media_urls: mediaUrls.length ? mediaUrls : null,
-          link_url: finalLink ?? null,
-        });
-        toast({ title: `Scheduled for ${new Date(scheduledAt).toLocaleString('en-IN')}` });
-      } else if (scheduleMode === 'queue' && selectedQueue) {
-        const { data: queueItems } = await supabase.from('post_queue_items').select('position').eq('queue_id', selectedQueue).order('position', { ascending: false }).limit(1);
-        const nextPos = ((queueItems?.[0]?.position) ?? 0) + 1;
-        await supabase.from('post_queue_items').insert({
-          queue_id: selectedQueue,
-          workspace_id: workspace?.id,
-          content: finalContent,
-          platform: acct.platform,
-          position: nextPos,
-          status: 'queued',
-        });
-        toast({ title: 'Added to queue' });
-      } else if (scheduleMode === 'draft') {
-        await supabase.from('publishing_posts').insert({
-          user_id: user.id,
-          workspace_id: workspace?.id,
-          social_account_id: accountId,
-          platform: acct.platform,
-          content: finalContent,
-          title: finalContent.slice(0, 80),
-          status: 'draft',
-          media_urls: mediaUrls.length ? mediaUrls : null,
-        });
-        toast({ title: 'Saved as draft' });
+    // ── Validation (nothing is written until all checks pass) ──
+    const badAcct = targets.find((a) => a.connection_status && a.connection_status !== 'connected');
+    if (badAcct) {
+      toast({ title: 'Account needs reconnecting', description: `${badAcct.account_display_name || badAcct.account_username} is not connected. Reconnect it on the Accounts page.`, variant: 'destructive' });
+      return;
+    }
+    if (scheduleMode !== 'draft') {
+      const overAcct = targets.find((a) => (useCustomCaptions ? (platformCaptions[a.platform] ?? content) : content).length > (CHAR_LIMITS[a.platform] ?? 3000));
+      if (overAcct) {
+        toast({ title: 'Text too long', description: `Over the ${PLATFORM_PUBLISH_CONFIG[overAcct.platform]?.label ?? overAcct.platform} limit.`, variant: 'destructive' });
+        return;
+      }
+      const needMedia = targets.find((a) => MEDIA_REQUIRED_PLATFORMS.includes(a.platform));
+      if (needMedia && mediaUrls.length === 0) {
+        toast({ title: 'Media required', description: `${PLATFORM_PUBLISH_CONFIG[needMedia.platform]?.label ?? needMedia.platform} posts need an image or video.`, variant: 'destructive' });
+        return;
       }
     }
+    let scheduledIso: string | null = null;
+    if (scheduleMode === 'schedule') {
+      scheduledIso = scheduledAt ? localInputToUtcIso(scheduledAt) : null;
+      if (!scheduledIso) { toast({ title: 'Pick a date/time', variant: 'destructive' }); return; }
+      if (new Date(scheduledIso).getTime() < Date.now() + 60_000) {
+        toast({ title: 'Pick a future time', description: 'Schedule at least one minute from now.', variant: 'destructive' });
+        return;
+      }
+    }
+    if (scheduleMode === 'queue' && !selectedQueue) {
+      toast({ title: 'Choose a queue', variant: 'destructive' });
+      return;
+    }
 
-    setPublishing(false);
-    setContent('');
-    setSelectedAccounts([]);
-    setMediaUrls([]);
-    setHashtags('');
-    setLinkUrl('');
-  };
+    setPublishing(true);
+    const succeeded: string[] = [];
+    const failures: string[] = [];
+    try {
+      // Queue mode: one slot shared by all selected accounts
+      let slotIso: string | null = null;
+      let nextPos = 1;
+      if (scheduleMode === 'queue') {
+        const [qRes, itemsRes] = await Promise.all([
+          supabase.from('post_queues').select('schedule_times').eq('id', selectedQueue).single(),
+          supabase.from('post_queue_items').select('position, scheduled_for').eq('queue_id', selectedQueue).neq('status', 'cancelled'),
+        ]);
+        if (qRes.error || itemsRes.error) {
+          toast({ title: 'Could not read queue', description: (qRes.error ?? itemsRes.error)!.message, variant: 'destructive' });
+          return;
+        }
+        const taken = (itemsRes.data ?? []).map((i: any) => i.scheduled_for).filter(Boolean) as string[];
+        nextPos = Math.max(0, ...(itemsRes.data ?? []).map((i: any) => i.position ?? 0)) + 1;
+        const slot = nextFreeSlot((qRes.data?.schedule_times ?? []) as any, taken);
+        if (!slot) {
+          toast({ title: 'No free slot', description: 'This queue has no schedule times. Add times on the Queue page.', variant: 'destructive' });
+          return;
+        }
+        slotIso = slot.toISOString();
+      }
 
-  const handleSaveDraft = async () => {
-    if (!user || !content.trim()) return;
-    setSaving(true);
-    await supabase.from('ai_drafts').insert({
-      user_id: user.id,
-      workspace_id: workspace?.id,
-      title: content.slice(0, 60),
-      content,
-      platform: selectedAccounts.length ? (accounts.find(a => a.id === selectedAccounts[0])?.platform ?? 'general') : 'general',
-      content_type: contentType,
-      status: 'draft',
-    });
-    setSaving(false);
-    toast({ title: 'Draft saved' });
+      for (const acct of targets) {
+        const label = PLATFORM_PUBLISH_CONFIG[acct.platform]?.label ?? acct.platform;
+        const cap = useCustomCaptions ? (platformCaptions[acct.platform] ?? content) : content;
+        const finalContent = buildFinalContent(cap);
+        const finalLink = linkUrl ? buildUtmUrl(linkUrl) : '';
+        const status = scheduleMode === 'now' ? 'publishing' : scheduleMode === 'draft' ? 'draft' : 'scheduled';
+        const scheduled_at = scheduleMode === 'schedule' ? scheduledIso : scheduleMode === 'queue' ? slotIso : null;
+
+        const { data: row, error: insErr } = await supabase.from('publishing_posts').insert({
+          user_id: user.id,
+          workspace_id: workspace?.id,
+          social_account_id: acct.id,
+          platform: acct.platform,
+          content: finalContent,
+          title: finalContent.slice(0, 80),
+          status,
+          scheduled_at,
+          media_urls: mediaUrls,
+          link_url: finalLink,
+        }).select('id').single();
+        if (insErr || !row) {
+          failures.push(`${label}: ${insErr?.message ?? 'could not save post'}`);
+          continue;
+        }
+
+        if (scheduleMode === 'now') {
+          const res = await publishPost(row.id);
+          if (!res.success) { failures.push(`${label}: ${res.error ?? 'publish failed'} (see Failed Posts)`); continue; }
+        } else if (scheduleMode === 'queue') {
+          const { error: linkErr } = await supabase.from('post_queue_items').insert({
+            queue_id: selectedQueue,
+            workspace_id: workspace?.id,
+            post_id: row.id,
+            content: finalContent,
+            platform: acct.platform,
+            position: nextPos++,
+            scheduled_for: slotIso,
+            status: 'queued',
+          });
+          if (linkErr) { failures.push(`${label}: scheduled but not linked to queue (${linkErr.message})`); continue; }
+        }
+        succeeded.push(acct.id);
+      }
+    } catch (err: any) {
+      failures.push(err?.message ?? 'Unexpected error');
+    } finally {
+      setPublishing(false);
+    }
+
+    if (succeeded.length > 0) {
+      const when = scheduleMode === 'schedule' ? `Scheduled for ${new Date(scheduledAt).toLocaleString('en-IN')}`
+        : scheduleMode === 'queue' ? 'Added to queue'
+        : scheduleMode === 'draft' ? 'Saved as draft' : 'Published';
+      toast({ title: `${when} (${succeeded.length} account${succeeded.length !== 1 ? 's' : ''})` });
+    }
+    if (failures.length > 0) {
+      toast({ title: `${failures.length} failed`, description: failures.join('; '), variant: 'destructive' });
+      setSelectedAccounts((prev) => prev.filter((id) => !succeeded.includes(id)));
+    } else if (succeeded.length > 0) {
+      setContent('');
+      setPlatformCaptions({});
+      setSelectedAccounts([]);
+      setMediaUrls([]);
+      setHashtags('');
+      setLinkUrl('');
+      setScheduledAt('');
+    }
   };
 
   const activePlatforms = Array.from(new Set(selectedAccounts.map((id) => accounts.find((a) => a.id === id)?.platform).filter(Boolean) as string[]));
@@ -312,6 +360,7 @@ export default function ComposePage() {
   const charLimit = CHAR_LIMITS[primaryPlatform] ?? 3000;
   const charCount = content.length;
   const overLimit = charCount > charLimit;
+  const anyOverLimit = activePlatforms.some((p) => (useCustomCaptions ? (platformCaptions[p] ?? content) : content).length > (CHAR_LIMITS[p] ?? 3000));
 
   const previewAccount = accounts.find((a) => a.platform === previewPlatform);
 
@@ -323,9 +372,6 @@ export default function ComposePage() {
           <p className="text-xs text-gray-500 mt-0.5">Create and schedule content across all platforms</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="h-9 border-gray-200" onClick={handleSaveDraft} disabled={saving || !content.trim()}>
-            <Save className="w-4 h-4 mr-1.5" />{saving ? 'Saving…' : 'Save Draft'}
-          </Button>
           <Button variant="outline" size="sm" className="h-9 border-gray-200" onClick={() => setShowTemplates(true)}>
             <Layers className="w-4 h-4 mr-1.5" />Templates
           </Button>
@@ -353,12 +399,15 @@ export default function ComposePage() {
                   {accounts.map((acct) => {
                     const meta = PLATFORM_PUBLISH_CONFIG[acct.platform];
                     const selected = selectedAccounts.includes(acct.id);
+                    const unhealthy = !!acct.connection_status && acct.connection_status !== 'connected';
                     return (
-                      <button key={acct.id} onClick={() => { toggleAccount(acct.id); setPreviewPlatform(acct.platform); }}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-all ${selected ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}>
+                      <button key={acct.id} disabled={unhealthy} title={unhealthy ? `Account ${acct.connection_status}. Reconnect on the Accounts page.` : undefined}
+                        onClick={() => { toggleAccount(acct.id); setPreviewPlatform(acct.platform); }}
+                        className={`${unhealthy ? 'opacity-50 cursor-not-allowed ' : ''}flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-all ${selected ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}>
                         <span className="w-2 h-2 rounded-full" style={{ backgroundColor: meta?.color ?? '#6b7280' }} />
                         {acct.account_display_name || acct.account_username}
                         <span className="text-[10px] text-gray-400">·{meta?.label?.split(' ')[0]}</span>
+                        {unhealthy && <span className="text-[10px] text-red-500">{acct.connection_status}</span>}
                         {selected && <CheckCircle className="w-3 h-3 text-blue-600" />}
                       </button>
                     );
@@ -395,10 +444,6 @@ export default function ComposePage() {
                         <span className={`text-xs font-medium ${overLimit ? 'text-red-500' : 'text-gray-400'}`}>
                           {charCount}/{charLimit}
                         </span>
-                        <Select value={contentType} onValueChange={setContentType}>
-                          <SelectTrigger className="h-7 w-28 text-xs border-gray-200 py-0"><SelectValue /></SelectTrigger>
-                          <SelectContent>{CONTENT_TYPES.map((ct) => <SelectItem key={ct.value} value={ct.value} className="text-xs">{ct.label}</SelectItem>)}</SelectContent>
-                        </Select>
                       </div>
                     </div>
                     <Textarea ref={textareaRef} value={content} onChange={(e) => setContent(e.target.value)}
@@ -442,14 +487,6 @@ export default function ComposePage() {
                       placeholder="#marketing #socialmedia #content" className="h-9 text-sm border-gray-200" />
                   </div>
 
-                  {/* First comment */}
-                  <div>
-                    <label className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5">
-                      <MessageSquare className="w-3.5 h-3.5 text-gray-400" />First Comment
-                    </label>
-                    <Input value={firstComment} onChange={(e) => setFirstComment(e.target.value)}
-                      placeholder="Add a first comment (great for hiding hashtags)…" className="h-9 text-sm border-gray-200" />
-                  </div>
                 </>
               )}
 
@@ -479,11 +516,6 @@ export default function ComposePage() {
                       ))}
                     </div>
                   )}
-                  <div className="p-3 bg-gray-50 rounded-xl">
-                    <p className="text-xs font-semibold text-gray-700 mb-1">Alt Text (Accessibility)</p>
-                    <Input value={altText} onChange={(e) => setAltText(e.target.value)}
-                      placeholder="Describe the image for screen readers…" className="h-9 text-sm border-gray-200" />
-                  </div>
                   <Button variant="outline" size="sm" className="h-9 border-gray-200 text-xs" asChild>
                     <Link href="/dashboard/media"><ImageIcon className="w-3.5 h-3.5 mr-1.5" />Open Asset Library</Link>
                   </Button>
@@ -498,13 +530,6 @@ export default function ComposePage() {
                     </label>
                     <Input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)}
                       placeholder="https://yourwebsite.com/landing-page" className="h-9 text-sm border-gray-200" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-gray-400" />Location
-                    </label>
-                    <Input value={location} onChange={(e) => setLocation(e.target.value)}
-                      placeholder="City, Country" className="h-9 text-sm border-gray-200" />
                   </div>
                   <div className="p-3 bg-gray-50 rounded-xl space-y-3">
                     <p className="text-xs font-semibold text-gray-700">UTM Parameters</p>
@@ -554,7 +579,7 @@ export default function ComposePage() {
                 <div className="space-y-3">
                   <div>
                     <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Date & Time</label>
-                    <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)}
+                    <input type="datetime-local" value={scheduledAt} min={toLocalInputValue(new Date())} onChange={(e) => setScheduledAt(e.target.value)}
                       className="w-full h-10 px-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   </div>
                   {primaryPlatform && OPTIMAL_TIMES[primaryPlatform] && (
@@ -567,7 +592,7 @@ export default function ComposePage() {
                       d.setDate(d.getDate() + diff);
                       const [h, m] = opt.time.split(':');
                       d.setHours(parseInt(h), parseInt(m), 0, 0);
-                      setScheduledAt(d.toISOString().slice(0, 16));
+                      setScheduledAt(toLocalInputValue(d));
                     }} className="flex items-center gap-2 px-3 py-2 bg-blue-50 rounded-lg text-xs text-blue-700 hover:bg-blue-100 transition-colors w-full">
                       <Sparkles className="w-3.5 h-3.5" />
                       AI Suggested: {OPTIMAL_TIMES[primaryPlatform].day} at {OPTIMAL_TIMES[primaryPlatform].time}
@@ -598,7 +623,7 @@ export default function ComposePage() {
               <Button
                 className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
                 onClick={handlePublish}
-                disabled={publishing || selectedAccounts.length === 0 || !content.trim() || overLimit}>
+                disabled={publishing || selectedAccounts.length === 0 || !content.trim() || overLimit || anyOverLimit || (scheduleMode === 'queue' && !selectedQueue)}>
                 {publishing ? (
                   <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Publishing…</>
                 ) : scheduleMode === 'now' ? (

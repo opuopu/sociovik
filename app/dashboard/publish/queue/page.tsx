@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
-import { PLATFORM_PUBLISH_CONFIG, QUEUE_PRESETS, type PostQueue, type PostQueueItem } from '@/lib/publish';
+import { PLATFORM_PUBLISH_CONFIG, QUEUE_PRESETS, STATUS_CONFIG, nextFreeSlot, type PostQueue, type PostQueueItem, type PostStatus, type SocialAccount } from '@/lib/publish';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,12 +33,19 @@ export default function QueuePage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [form, setForm] = useState({ name: '', description: '', platform: '', schedule_times: [] as { day: string; time: string }[] });
-  const [newItem, setNewItem] = useState({ content: '', platform: '' });
+  const [newItem, setNewItem] = useState({ content: '', accountId: '' });
+  const [accounts, setAccounts] = useState<SocialAccount[]>([]);
+  const [postInfo, setPostInfo] = useState<Record<string, { status: PostStatus; error_message: string | null }>>({});
   const [saving, setSaving] = useState(false);
 
   const loadQueues = async () => {
     if (!workspace) return;
-    const { data } = await supabase.from('post_queues').select('*').eq('workspace_id', workspace.id).order('created_at');
+    const { data, error } = await supabase.from('post_queues').select('*').eq('workspace_id', workspace.id).order('created_at');
+    if (error) {
+      toast({ title: 'Could not load queues', description: error.message, variant: 'destructive' });
+      setLoading(false);
+      return;
+    }
     const qs = (data ?? []) as PostQueue[];
     setQueues(qs);
     if (qs.length > 0 && !activeQueue) setActiveQueue(qs[0].id);
@@ -46,31 +53,55 @@ export default function QueuePage() {
     const itemResults = await Promise.all(
       qs.map((q) => supabase.from('post_queue_items').select('*').eq('queue_id', q.id).order('position'))
     );
+    const itemErr = itemResults.find((r) => r.error)?.error;
+    if (itemErr) toast({ title: 'Could not load queue items', description: itemErr.message, variant: 'destructive' });
     const itemMap: Record<string, PostQueueItem[]> = {};
     qs.forEach((q, i) => { itemMap[q.id] = (itemResults[i].data ?? []) as PostQueueItem[]; });
     setQueueItems(itemMap);
+
+    // Post state lives in publishing_posts (ADR-001)
+    const postIds = Object.values(itemMap).flat().map((i) => i.post_id).filter(Boolean) as string[];
+    if (postIds.length > 0) {
+      const { data: posts } = await supabase.from('publishing_posts').select('id, status, error_message').in('id', postIds);
+      const info: Record<string, { status: PostStatus; error_message: string | null }> = {};
+      (posts ?? []).forEach((p: any) => { info[p.id] = { status: p.status, error_message: p.error_message }; });
+      setPostInfo(info);
+    } else {
+      setPostInfo({});
+    }
     setLoading(false);
   };
 
   useEffect(() => { loadQueues(); }, [workspace]);
 
+  useEffect(() => {
+    if (!user) return;
+    supabase.from('social_accounts').select('*').eq('user_id', user.id).eq('is_active', true).eq('connection_status', 'connected')
+      .then(({ data }) => setAccounts((data ?? []) as SocialAccount[]));
+  }, [user]);
+
   const handleCreate = async () => {
     if (!workspace || !form.name.trim()) return;
     setSaving(true);
-    const { data } = await supabase.from('post_queues').insert({
-      workspace_id: workspace.id,
-      name: form.name,
-      description: form.description || null,
-      platform: form.platform || null,
-      schedule_times: form.schedule_times,
-      is_active: true,
-    }).select().single();
-    setSaving(false);
-    if (data) {
+    try {
+      const { data, error } = await supabase.from('post_queues').insert({
+        workspace_id: workspace.id,
+        name: form.name,
+        description: form.description || null,
+        platform: form.platform || null,
+        schedule_times: form.schedule_times,
+        is_active: true,
+      }).select().single();
+      if (error || !data) {
+        toast({ title: 'Could not create queue', description: error?.message, variant: 'destructive' });
+        return;
+      }
       setCreateOpen(false);
       setForm({ name: '', description: '', platform: '', schedule_times: [] });
       await loadQueues();
       setActiveQueue(data.id);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -88,35 +119,82 @@ export default function QueuePage() {
   };
 
   const handleAddItem = async () => {
-    if (!activeQueue || !newItem.content.trim()) return;
-    const items = queueItems[activeQueue] ?? [];
-    const nextPos = (items[items.length - 1]?.position ?? 0) + 1;
-    await supabase.from('post_queue_items').insert({
-      queue_id: activeQueue,
-      workspace_id: workspace!.id,
-      content: newItem.content,
-      platform: newItem.platform || null,
-      position: nextPos,
-      status: 'queued',
-    });
-    setAddItemOpen(false);
-    setNewItem({ content: '', platform: '' });
-    loadQueues();
-    toast({ title: 'Post added to queue' });
+    if (!activeQueue || !workspace || !user || !newItem.content.trim()) return;
+    const acct = accounts.find((a) => a.id === newItem.accountId);
+    const q = queues.find((x) => x.id === activeQueue);
+    if (!acct || !q) { toast({ title: 'Choose an account', variant: 'destructive' }); return; }
+    setSaving(true);
+    try {
+      const items = queueItems[activeQueue] ?? [];
+      const taken = items.map((i) => i.scheduled_for).filter(Boolean) as string[];
+      const slot = nextFreeSlot((q.schedule_times ?? []) as any, taken);
+      if (!slot) { toast({ title: 'No free slot', description: 'Add schedule times to this queue first.', variant: 'destructive' }); return; }
+      const slotIso = slot.toISOString();
+
+      const { data: row, error: postErr } = await supabase.from('publishing_posts').insert({
+        user_id: user.id,
+        workspace_id: workspace.id,
+        social_account_id: acct.id,
+        platform: acct.platform,
+        content: newItem.content,
+        title: newItem.content.slice(0, 80),
+        status: 'scheduled',
+        scheduled_at: slotIso,
+      }).select('id').single();
+      if (postErr || !row) { toast({ title: 'Could not add post', description: postErr?.message, variant: 'destructive' }); return; }
+
+      const nextPos = Math.max(0, ...items.map((i) => i.position ?? 0)) + 1;
+      const { error: linkErr } = await supabase.from('post_queue_items').insert({
+        queue_id: activeQueue,
+        workspace_id: workspace.id,
+        post_id: row.id,
+        content: newItem.content,
+        platform: acct.platform,
+        position: nextPos,
+        scheduled_for: slotIso,
+        status: 'queued',
+      });
+      if (linkErr) {
+        // Do not leave an unlinked scheduled post behind
+        await supabase.from('publishing_posts').update({ status: 'cancelled' }).eq('id', row.id);
+        toast({ title: 'Could not add post to queue', description: linkErr.message, variant: 'destructive' });
+        return;
+      }
+      setAddItemOpen(false);
+      setNewItem({ content: '', accountId: '' });
+      await loadQueues();
+      toast({ title: 'Post added to queue', description: `Scheduled for ${slot.toLocaleString('en-IN')}` });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDeleteItem = async (itemId: string) => {
-    await supabase.from('post_queue_items').delete().eq('id', itemId);
+  const handleDeleteItem = async (item: PostQueueItem) => {
+    if (!window.confirm('Remove this post from the queue? It will be cancelled.')) return;
+    if (item.post_id) {
+      const { error: cErr } = await supabase.from('publishing_posts').update({ status: 'cancelled' }).eq('id', item.post_id).in('status', ['scheduled', 'draft']);
+      if (cErr) { toast({ title: 'Could not cancel post', description: cErr.message, variant: 'destructive' }); return; }
+    }
+    const { error } = await supabase.from('post_queue_items').delete().eq('id', item.id);
+    if (error) { toast({ title: 'Could not remove item', description: error.message, variant: 'destructive' }); return; }
     loadQueues();
   };
 
   const handleToggleQueue = async (q: PostQueue) => {
-    await supabase.from('post_queues').update({ is_active: !q.is_active }).eq('id', q.id);
+    const { error } = await supabase.from('post_queues').update({ is_active: !q.is_active }).eq('id', q.id);
+    if (error) { toast({ title: 'Could not update queue', description: error.message, variant: 'destructive' }); return; }
     loadQueues();
   };
 
   const handleDeleteQueue = async (id: string) => {
-    await supabase.from('post_queues').delete().eq('id', id);
+    if (!window.confirm('Delete this queue? Its scheduled posts will be cancelled.')) return;
+    const postIds = (queueItems[id] ?? []).map((i) => i.post_id).filter(Boolean) as string[];
+    if (postIds.length > 0) {
+      const { error: cErr } = await supabase.from('publishing_posts').update({ status: 'cancelled' }).in('id', postIds).in('status', ['scheduled', 'draft']);
+      if (cErr) { toast({ title: 'Could not cancel queued posts', description: cErr.message, variant: 'destructive' }); return; }
+    }
+    const { error } = await supabase.from('post_queues').delete().eq('id', id);
+    if (error) { toast({ title: 'Could not delete queue', description: error.message, variant: 'destructive' }); return; }
     if (activeQueue === id) setActiveQueue(null);
     loadQueues();
   };
@@ -129,10 +207,12 @@ export default function QueuePage() {
     const swapIdx = dir === 'up' ? idx - 1 : idx + 1;
     const newPos = items[swapIdx].position;
     const swapPos = item.position;
-    await Promise.all([
+    const results = await Promise.all([
       supabase.from('post_queue_items').update({ position: newPos }).eq('id', item.id),
       supabase.from('post_queue_items').update({ position: swapPos }).eq('id', items[swapIdx].id),
     ]);
+    const moveErr = results.find((r) => r.error)?.error;
+    if (moveErr) toast({ title: 'Could not reorder', description: moveErr.message, variant: 'destructive' });
     loadQueues();
   };
 
@@ -254,10 +334,19 @@ export default function QueuePage() {
                                 {new Date(item.scheduled_for).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                               </span>
                             )}
-                            <Badge className="text-[10px] bg-amber-50 text-amber-700 border-0">{item.status}</Badge>
+                            {(() => {
+                              const info = item.post_id ? postInfo[item.post_id] : undefined;
+                              const sc = STATUS_CONFIG[(info?.status ?? 'queued') as PostStatus] ?? STATUS_CONFIG.queued;
+                              return (
+                                <>
+                                  <Badge className={`text-[10px] border-0 ${sc.bg} ${sc.text}`}>{sc.label}</Badge>
+                                  {info?.error_message && <span className="text-xs text-red-600 truncate">{info.error_message}</span>}
+                                </>
+                              );
+                            })()}
                           </div>
                         </div>
-                        <button onClick={() => handleDeleteItem(item.id)}
+                        <button onClick={() => handleDeleteItem(item)}
                           className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -296,10 +385,10 @@ export default function QueuePage() {
             </div>
             <div>
               <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Platform (optional)</label>
-              <Select value={form.platform} onValueChange={(v) => setForm({ ...form, platform: v })}>
+              <Select value={form.platform || 'all'} onValueChange={(v) => setForm({ ...form, platform: v === 'all' ? '' : v })}>
                 <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue placeholder="All platforms" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">All platforms</SelectItem>
+                  <SelectItem value="all">All platforms</SelectItem>
                   {Object.entries(PLATFORM_PUBLISH_CONFIG).map(([p, m]) => <SelectItem key={p} value={p}>{m.label}</SelectItem>)}
                 </SelectContent>
               </Select>
@@ -341,10 +430,10 @@ export default function QueuePage() {
           <DialogHeader><DialogTitle>Add Post to Queue</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Platform</label>
-              <Select value={newItem.platform} onValueChange={(v) => setNewItem({ ...newItem, platform: v })}>
-                <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue placeholder="Select platform" /></SelectTrigger>
-                <SelectContent>{Object.entries(PLATFORM_PUBLISH_CONFIG).map(([p, m]) => <SelectItem key={p} value={p}>{m.label}</SelectItem>)}</SelectContent>
+              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Account *</label>
+              <Select value={newItem.accountId} onValueChange={(v) => setNewItem({ ...newItem, accountId: v })}>
+                <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue placeholder="Select connected account" /></SelectTrigger>
+                <SelectContent>{accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.account_display_name || a.account_username} ({PLATFORM_PUBLISH_CONFIG[a.platform]?.label ?? a.platform})</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div>
@@ -355,7 +444,7 @@ export default function QueuePage() {
             </div>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setAddItemOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleAddItem} disabled={!newItem.content.trim()}>
+              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleAddItem} disabled={saving || !newItem.content.trim() || !newItem.accountId}>
                 Add to Queue
               </Button>
             </div>
