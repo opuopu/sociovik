@@ -26,7 +26,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-function fromBase64(str: string): Uint8Array {
+function fromBase64(str: string): Uint8Array<ArrayBuffer> {
   const bin = atob(str);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -47,8 +47,8 @@ export async function decryptToken(stored: string): Promise<string> {
   if (!stored) return "";
   const parts = stored.split(":");
   if (parts.length !== 3 || parts[0] !== PREFIX) throw new Error("Unsupported token format");
-  let iv: Uint8Array;
-  let ct: Uint8Array;
+  let iv: Uint8Array<ArrayBuffer>;
+  let ct: Uint8Array<ArrayBuffer>;
   try {
     iv = fromBase64(parts[1]);
     ct = fromBase64(parts[2]);
