@@ -463,8 +463,12 @@ Deno.serve(async (req: Request) => {
 
       const body = await req.json().catch(() => ({}));
       const { platform, brandId } = body ?? {};
-      const botToken = typeof body?.botToken === "string" ? body.botToken.trim() : "";
-      const channelId = typeof body?.channelId === "string" || typeof body?.channelId === "number" ? String(body.channelId).trim() : "";
+      // Pasted values often carry spaces, line breaks or invisible characters.
+      const clean = (v: string) => v.replace(/[\s​-‍⁠﻿]/g, "");
+      const botToken = typeof body?.botToken === "string" ? clean(body.botToken).replace(/^bot(?=\d)/i, "") : "";
+      let channelId = typeof body?.channelId === "string" || typeof body?.channelId === "number" ? clean(String(body.channelId)) : "";
+      const link = channelId.match(/^(?:https?:\/\/)?t\.me\/([A-Za-z0-9_]{5,})$/i);
+      if (link) channelId = `@${link[1]}`;
 
       if (platform !== "telegram") return json({ error: "Only Telegram supports token connection" }, 400);
       if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(botToken)) return json({ error: "Invalid Telegram bot token format" }, 400);

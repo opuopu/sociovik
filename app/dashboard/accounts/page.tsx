@@ -17,7 +17,6 @@ import {
   Plus, Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink,
   RefreshCw, Trash2, Globe, Users, Settings, Briefcase
 } from 'lucide-react';
-import { n8nSocialConnect, n8nSocialDisconnect } from '@/lib/n8n-service';
 
 interface SocialAccount {
   id: string;
@@ -164,15 +163,6 @@ export default function AccountsPage() {
         tokenForm.channelId || undefined
       );
       if (result.error) throw new Error(result.error);
-      // Notify n8n of new social connection (fire-and-forget)
-      n8nSocialConnect({
-        user_id: user!.id,
-        platform: tokenForm.platform,
-        account_id: result.accountId ?? result.account_id ?? '',
-        username: tokenForm.username || tokenForm.platform,
-        display_name: tokenForm.displayName || tokenForm.platform,
-        brand_id: selectedBrandId || undefined,
-      }).catch(console.warn);
       toast({ title: `${PLATFORM_META[tokenForm.platform]?.label} connected!` });
       setShowConnectDialog(false);
       setTokenMode(false);
@@ -189,8 +179,6 @@ export default function AccountsPage() {
     try {
       const result = await disconnectAccount(accountId);
       if (result.error) throw new Error(result.error);
-      // Notify n8n of disconnection (fire-and-forget)
-      n8nSocialDisconnect({ user_id: user!.id, platform, account_id: accountId }).catch(console.warn);
       toast({ title: `${PLATFORM_META[platform]?.label ?? platform} disconnected` });
       fetchData();
     } catch (err: any) {
