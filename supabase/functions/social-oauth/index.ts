@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { encryptToken } from "../_shared/crypto.ts";
-import { expiresAtFromSeconds } from "../_shared/tokens.ts";
+import { expiresAtFromSeconds, META_DIALOG_URL, META_GRAPH_URL, META_SCOPES } from "../_shared/tokens.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -38,13 +38,11 @@ function getPlatformConfig(platform: string) {
     case "facebook":
     case "instagram":
       return {
-        authUrl: "https://www.facebook.com/v19.0/dialog/oauth",
-        tokenUrl: "https://graph.facebook.com/v19.0/oauth/access_token",
+        authUrl: META_DIALOG_URL,
+        tokenUrl: `${META_GRAPH_URL}/oauth/access_token`,
         clientId: Deno.env.get("FACEBOOK_APP_ID") ?? "",
         clientSecret: Deno.env.get("FACEBOOK_APP_SECRET") ?? "",
-        scope: platform === "instagram"
-          ? "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement,pages_manage_posts"
-          : "pages_show_list,pages_manage_posts,pages_read_engagement,publish_video",
+        scope: platform === "instagram" ? META_SCOPES.instagram : META_SCOPES.facebook,
       };
     case "linkedin":
       return {
@@ -98,8 +96,8 @@ function getPlatformConfig(platform: string) {
       return null;
     case "whatsapp":
       return {
-        authUrl: "https://www.facebook.com/v19.0/dialog/oauth",
-        tokenUrl: "https://graph.facebook.com/v19.0/oauth/access_token",
+        authUrl: META_DIALOG_URL,
+        tokenUrl: `${META_GRAPH_URL}/oauth/access_token`,
         clientId: Deno.env.get("FACEBOOK_APP_ID") ?? "",
         clientSecret: Deno.env.get("FACEBOOK_APP_SECRET") ?? "",
         scope: "whatsapp_business_management,whatsapp_business_messaging",
@@ -128,7 +126,7 @@ interface ConnectResult {
   extra?: Record<string, unknown>;
 }
 
-const GRAPH = "https://graph.facebook.com/v19.0";
+const GRAPH = META_GRAPH_URL;
 
 // ── Facebook / Instagram: long-lived user token + non-expiring Page token ──
 async function metaConnect(platform: "facebook" | "instagram", shortToken: string): Promise<ConnectResult> {

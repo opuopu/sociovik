@@ -7,7 +7,7 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { decryptToken } from "./crypto.ts";
-import { getValidAccessToken, ReconnectRequiredError } from "./tokens.ts";
+import { getValidAccessToken, META_GRAPH_URL, ReconnectRequiredError } from "./tokens.ts";
 
 // ── Status contract ──────────────────────────────────────────
 
@@ -179,7 +179,7 @@ export async function constantTimeEqual(a: string, b: string): Promise<boolean> 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
 
-interface PublishContext {
+export interface PublishContext {
   token: string;
   extra: Row;
   account: Row;
@@ -189,7 +189,7 @@ interface PublishContext {
   linkUrl: string;
 }
 
-interface PlatformResult {
+export interface PlatformResult {
   id: string;
   permalink: string;
 }
@@ -218,7 +218,7 @@ async function publishToFacebook(c: PublishContext): Promise<PlatformResult> {
   if (!pageId) throw new PublishError("Facebook Page is not set on this account. Reconnect it.", false);
 
   if (c.mediaUrls.length > 0) {
-    const res = await postJson(`https://graph.facebook.com/v19.0/${pageId}/photos`, {
+    const res = await postJson(`${META_GRAPH_URL}/${pageId}/photos`, {
       url: c.mediaUrls[0],
       message: c.content,
       access_token: token,
@@ -231,7 +231,7 @@ async function publishToFacebook(c: PublishContext): Promise<PlatformResult> {
 
   const body: Row = { message: c.content, access_token: token };
   if (c.linkUrl) body.link = c.linkUrl;
-  const res = await postJson(`https://graph.facebook.com/v19.0/${pageId}/feed`, body);
+  const res = await postJson(`${META_GRAPH_URL}/${pageId}/feed`, body);
   const data = await readJson(res);
   if (!res.ok) throw httpError("facebook", res.status, data, "Facebook publish failed");
   return { id: String(data.id ?? ""), permalink: `https://www.facebook.com/${data.id}` };
@@ -242,7 +242,7 @@ async function publishToInstagram(c: PublishContext): Promise<PlatformResult> {
   const token = c.extra.page_access_token || c.token;
   if (c.mediaUrls.length === 0) throw new PublishError("Instagram needs at least one image", false);
 
-  const cRes = await postJson(`https://graph.facebook.com/v19.0/${igId}/media`, {
+  const cRes = await postJson(`${META_GRAPH_URL}/${igId}/media`, {
     image_url: c.mediaUrls[0],
     caption: c.content,
     access_token: token,
@@ -250,7 +250,7 @@ async function publishToInstagram(c: PublishContext): Promise<PlatformResult> {
   const container = await readJson(cRes);
   if (!cRes.ok) throw httpError("instagram", cRes.status, container, "Instagram media container failed");
 
-  const pRes = await postJson(`https://graph.facebook.com/v19.0/${igId}/media_publish`, {
+  const pRes = await postJson(`${META_GRAPH_URL}/${igId}/media_publish`, {
     creation_id: container.id,
     access_token: token,
   });
@@ -259,27 +259,86 @@ async function publishToInstagram(c: PublishContext): Promise<PlatformResult> {
   return { id: String(pub.id ?? ""), permalink: `https://www.instagram.com/p/${pub.id}` };
 }
 
-async function publishToLinkedIn(c: PublishContext): Promise<PlatformResult> {
-  const body = {
-    author: `urn:li:person:${c.account.external_id}`,
-    lifecycleState: "PUBLISHED",
-    specificContent: {
-      "com.linkedin.ugc.ShareContent": {
-        shareCommentary: { text: c.content },
-        shareMediaCategory: c.mediaUrls.length > 0 ? "IMAGE" : "NONE",
-        ...(c.mediaUrls.length > 0 ? { media: [{ status: "READY", originalUrl: c.mediaUrls[0] }] } : {}),
-      },
-    },
-    visibility: { "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC" },
-  };
-  const res = await postJson("https://api.linkedin.com/v2/ugcPosts", body, {
-    Authorization: `Bearer ${c.token}`,
+// ── LinkedIn: versioned Posts API (replaces the legacy ugcPosts endpoint) ──
+
+/** LinkedIn-Version header (YYYYMM). Versions are supported for about a year. */
+export const LINKEDIN_VERSION = "202611";
+export const LINKEDIN_API = "https://api.linkedin.com/rest";
+
+export function linkedInHeaders(token: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    "LinkedIn-Version": LINKEDIN_VERSION,
     "X-Restli-Protocol-Version": "2.0.0",
+  };
+}
+
+/**
+ * Escape the reserved characters of LinkedIn's "little" text format so the
+ * commentary is shown as written. `#` is left alone so hashtags still work.
+ */
+export function escapeLittleText(text: string): string {
+  return text.replace(/[\\|{}@\[\]()<>*_~]/g, (ch) => `\\${ch}`);
+}
+
+async function uploadLinkedInImage(c: PublishContext, owner: string): Promise<string> {
+  const src = await fetch(c.mediaUrls[0]);
+  if (!src.ok) {
+    await src.body?.cancel();
+    throw new PublishError(`Could not download the image (HTTP ${src.status})`, src.status === 429 || src.status >= 500);
+  }
+  const bytes = new Uint8Array(await src.arrayBuffer());
+
+  const init = await postJson(`${LINKEDIN_API}/images?action=initializeUpload`, {
+    initializeUploadRequest: { owner },
+  }, linkedInHeaders(c.token));
+  const initData = await readJson(init);
+  if (!init.ok) throw httpError("linkedin", init.status, initData, "LinkedIn image upload could not start");
+  const uploadUrl = String(initData.value?.uploadUrl ?? "");
+  const image = String(initData.value?.image ?? "");
+  if (!uploadUrl || !image) throw new PublishError("LinkedIn did not return an image upload URL", true);
+
+  const put = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/octet-stream" },
+    body: bytes,
   });
+  if (!put.ok) throw httpError("linkedin", put.status, await readJson(put), "LinkedIn image upload failed");
+  await put.body?.cancel();
+  return image;
+}
+
+async function publishToLinkedIn(c: PublishContext): Promise<PlatformResult> {
+  const author = `urn:li:person:${c.account.external_id}`;
+  const body: Row = {
+    author,
+    commentary: escapeLittleText(c.content),
+    visibility: "PUBLIC",
+    distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+    lifecycleState: "PUBLISHED",
+    isReshareDisabledByAuthor: false,
+  };
+
+  if (c.mediaUrls.length > 0) {
+    body.content = { media: { id: await uploadLinkedInImage(c, author) } };
+  } else if (c.linkUrl) {
+    // The Posts API does not scrape links, so the article title is set here.
+    let title = String(c.post.title ?? "").trim();
+    if (!title) {
+      try {
+        title = new URL(c.linkUrl).hostname;
+      } catch {
+        title = c.linkUrl;
+      }
+    }
+    body.content = { article: { source: c.linkUrl, title: title.slice(0, 400) } };
+  }
+
+  const res = await postJson(`${LINKEDIN_API}/posts`, body, linkedInHeaders(c.token));
   const data = await readJson(res);
   if (!res.ok) throw httpError("linkedin", res.status, data, "LinkedIn publish failed");
-  const id = String(data.id ?? res.headers.get("x-restli-id") ?? "");
-  return { id, permalink: `https://www.linkedin.com/feed/update/${id}` };
+  const id = String(res.headers.get("x-restli-id") ?? data.id ?? "");
+  return { id, permalink: id ? `https://www.linkedin.com/feed/update/${id}` : "" };
 }
 
 async function publishToThreads(c: PublishContext): Promise<PlatformResult> {
@@ -503,7 +562,8 @@ async function publishToYouTube(c: PublishContext): Promise<PlatformResult> {
   }
 }
 
-function publishToPlatform(platform: string, c: PublishContext): Promise<PlatformResult> {
+/** Exported for tests; production code goes through publishPost(). */
+export function publishToPlatform(platform: string, c: PublishContext): Promise<PlatformResult> {
   switch (platform) {
     case "twitter":
     case "x":

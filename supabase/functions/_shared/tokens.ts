@@ -4,6 +4,24 @@ import { decryptToken, encryptToken } from "./crypto.ts";
 
 export const REFRESH_WINDOW_MS = 5 * 60 * 1000;
 
+/**
+ * Meta Graph API version used by every Facebook / Instagram / WhatsApp call
+ * (OAuth dialog, token exchange, publishing). Change it here only.
+ * See https://developers.facebook.com/docs/graph-api/changelog
+ */
+export const META_GRAPH_VERSION = "v27.0";
+export const META_GRAPH_URL = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
+export const META_DIALOG_URL = `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth`;
+
+/**
+ * Facebook Login scopes. Facebook posts to a Page; Instagram publishes through the
+ * IG professional account linked to a Page (Instagram API with Facebook Login).
+ */
+export const META_SCOPES = {
+  facebook: "pages_show_list,pages_manage_posts,pages_read_engagement",
+  instagram: "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement",
+} as const;
+
 export interface SocialAccountRow {
   id: string;
   platform: string;
