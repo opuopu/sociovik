@@ -34,6 +34,7 @@ export default function CalendarPage() {
   const { workspace } = useWorkspace();
   const { toast } = useToast();
   const [posts, setPosts] = useState<PublishingPost[]>([]);
+  const [accountNames, setAccountNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<CalendarView>('month');
   const [filterPlatform, setFilterPlatform] = useState('all');
@@ -58,6 +59,19 @@ export default function CalendarPage() {
     const { data, error } = await q;
     if (error) toast({ title: 'Could not load calendar', description: error.message, variant: 'destructive' });
     setPosts((data ?? []) as PublishingPost[]);
+    const ids = Array.from(new Set((data ?? []).map((p: any) => p.social_account_id).filter(Boolean)));
+    if (ids.length) {
+      const { data: accs } = await supabase
+        .from('social_accounts')
+        .select('id, account_display_name, account_username')
+        .in('id', ids);
+      const names: Record<string, string> = {};
+      for (const a of accs ?? []) {
+        const handle = (a.account_username ?? '').replace(/^@+/, '');
+        names[a.id] = a.account_display_name || (handle ? `@${handle}` : '');
+      }
+      setAccountNames(names);
+    }
     setLoading(false);
   };
 
@@ -326,6 +340,9 @@ export default function CalendarPage() {
               <div className="space-y-4">
                 <SheetHeader>
                   <SheetTitle>{pc?.label ?? selected.platform} post</SheetTitle>
+                  {selected.social_account_id && accountNames[selected.social_account_id] && (
+                    <p className="text-xs text-gray-500">Account: {accountNames[selected.social_account_id]}</p>
+                  )}
                   <SheetDescription>
                     {selected.scheduled_at ? new Date(selected.scheduled_at).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not scheduled'}
                   </SheetDescription>

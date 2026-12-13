@@ -308,7 +308,7 @@ export default function AccountsPage() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="text-sm font-semibold text-gray-900 truncate">{account.account_display_name}</p>
-                              <p className="text-xs text-gray-500">@{account.account_username} · {meta?.label}</p>
+                              <p className="text-xs text-gray-500">@{(account.account_username ?? '').replace(/^@+/, '')} · {meta?.label}</p>
                             </div>
                             <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border flex-shrink-0 ${statusUi.color}`}>
                               <StatusIcon className="w-3 h-3" />
