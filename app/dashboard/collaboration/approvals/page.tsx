@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { APPROVAL_COLUMNS } from '@/lib/collaboration';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,9 +26,9 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 
 const ENTITY_ICONS: Record<string, string> = { post: '📄', draft: '✏️', campaign: '📢', asset: '🖼️' };
 
-export default function ApprovalsPage() {
+export default function ClientReviewLinksPage() {
   const { user } = useAuth();
-  const { workspace } = useWorkspace();
+  const { workspace, canDo, role } = useWorkspace();
   const { toast } = useToast();
   const [approvals, setApprovals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,11 +39,14 @@ export default function ApprovalsPage() {
   const [form, setForm] = useState({ entity_type: 'post', entity_id: '', entity_title: '', notes: '', due_date: '' });
   const [reviewNotes, setReviewNotes] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const canApprove = canDo('approve_content');
+  const canCopyLink = role === 'admin' || role === 'manager';
 
   const load = async () => {
     if (!workspace) return;
-    const { data } = await supabase.from('collab_approvals').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
-    setApprovals(data ?? []);
+    const { data, error } = await supabase.from('collab_approvals').select(APPROVAL_COLUMNS).eq('workspace_id', workspace.id).order('created_at', { ascending: false });
+    if (error) toast({ title: 'Failed to load client reviews', description: error.message, variant: 'destructive' });
+    else setApprovals(data ?? []);
     setLoading(false);
   };
 
@@ -50,46 +55,78 @@ export default function ApprovalsPage() {
   const handleCreate = async () => {
     if (!workspace || !form.entity_title.trim()) return;
     setSaving(true);
-    await supabase.from('collab_approvals').insert({
+    const entityId = form.entity_id || crypto.randomUUID();
+    const { error } = await supabase.from('collab_approvals').insert({
       workspace_id: workspace.id,
       entity_type: form.entity_type,
-      entity_id: form.entity_id || `manual_${Date.now()}`,
+      entity_id: entityId,
       entity_title: form.entity_title,
       notes: form.notes || null,
       due_date: form.due_date ? new Date(form.due_date).toISOString() : null,
-      requested_by: user!.id,
       status: 'pending',
     });
-    await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user!.id, action: 'created', entity_type: 'approval', entity_title: form.entity_title });
+    if (error) {
+      setSaving(false);
+      toast({ title: 'Failed to create the review link', description: error.message, variant: 'destructive' });
+      return;
+    }
+    const { error: activityError } = await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user!.id, action: 'created', entity_type: 'approval', entity_id: entityId, entity_title: form.entity_title });
     setSaving(false);
     setCreateOpen(false);
     setForm({ entity_type: 'post', entity_id: '', entity_title: '', notes: '', due_date: '' });
     load();
-    toast({ title: 'Approval requested' });
+    toast({ title: 'Review link created', description: activityError ? `Activity was not recorded: ${activityError.message}` : canCopyLink ? 'Copy the link and send it to your client.' : 'An admin or manager can copy the link and send it to the client.' });
   };
 
   const handleReview = async (id: string, status: string) => {
-    await supabase.from('collab_approvals').update({
+    setSaving(true);
+    const { data: updated, error } = await supabase.from('collab_approvals').update({
       status,
       reviewed_by: user!.id,
       reviewer_notes: reviewNotes || null,
       updated_at: new Date().toISOString(),
-    }).eq('id', id);
-    if (workspace) {
-      await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user!.id, action: status, entity_type: 'approval', entity_id: id, entity_title: detailOpen?.entity_title });
+    }).eq('id', id).eq('status', 'pending').select('id');
+    if (error) {
+      setSaving(false);
+      toast({ title: 'Failed to save the review', description: error.message, variant: 'destructive' });
+      return;
     }
+    // Row level security and an answer that came in through the link both update no rows without an error.
+    if (!updated?.length) {
+      setSaving(false);
+      setDetailOpen(null);
+      load();
+      toast({ title: 'Review was not saved', description: 'This request was already answered, or you do not have access to change it.', variant: 'destructive' });
+      return;
+    }
+    let activityError: string | null = null;
+    if (workspace) {
+      const { error: logError } = await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user!.id, action: status, entity_type: 'approval', entity_id: id, entity_title: detailOpen?.entity_title });
+      activityError = logError?.message ?? null;
+    }
+    setSaving(false);
     setDetailOpen(null);
     setReviewNotes('');
     load();
-    toast({ title: `${status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : 'Changes requested'}` });
+    toast({ title: `${status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : 'Changes requested'}`, description: activityError ? `Activity was not recorded: ${activityError}` : undefined });
   };
 
   const handleCopyLink = async (approval: any) => {
-    const url = `${window.location.origin}/approve/${approval.share_token}`;
-    await navigator.clipboard.writeText(url);
+    const { data: token, error } = await supabase.rpc('get_approval_link_token', { p_approval_id: approval.id });
+    if (error || !token) {
+      toast({ title: 'Could not get the review link', description: error?.message ?? 'Create a new request to get one.', variant: 'destructive' });
+      return;
+    }
+    const url = `${window.location.origin}/approve/${encodeURIComponent(token)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      toast({ title: 'Could not copy the link', description: url, variant: 'destructive' });
+      return;
+    }
     setCopiedId(approval.id);
     setTimeout(() => setCopiedId(null), 2000);
-    toast({ title: 'Approval link copied' });
+    toast({ title: 'Review link copied' });
   };
 
   const filtered = approvals.filter(a => filterStatus === 'all' || a.status === filterStatus);
@@ -112,12 +149,17 @@ export default function ApprovalsPage() {
     <div className="p-6 lg:p-8 max-w-5xl space-y-5 animate-fade-in">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">Approvals</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Content approval workflow and history</p>
+          <h1 className="text-xl font-bold text-gray-900">Client review links</h1>
+          <p className="text-xs text-gray-500 mt-0.5">Links that let clients review content without logging in</p>
         </div>
-        <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setCreateOpen(true)}>
-          <Plus className="w-4 h-4 mr-1.5" />Request Approval
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" className="h-9 border-gray-200" asChild>
+            <Link href="/dashboard/approvals"><CheckSquare className="w-4 h-4 mr-1.5" />Team approvals</Link>
+          </Button>
+          <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setCreateOpen(true)}>
+            <Plus className="w-4 h-4 mr-1.5" />New Review Link
+          </Button>
+        </div>
       </div>
 
       {/* Status summary */}
@@ -136,8 +178,8 @@ export default function ApprovalsPage() {
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <CheckSquare className="w-12 h-12 text-gray-200 mb-3" />
-          <p className="text-sm text-gray-400 mb-3">{approvals.length === 0 ? 'No approval requests yet' : 'No results for this filter'}</p>
-          {approvals.length === 0 && <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setCreateOpen(true)}><Plus className="w-4 h-4 mr-1.5" />Request Approval</Button>}
+          <p className="text-sm text-gray-400 mb-3">{approvals.length === 0 ? 'No client review links yet' : 'No results for this filter'}</p>
+          {approvals.length === 0 && <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setCreateOpen(true)}><Plus className="w-4 h-4 mr-1.5" />New Review Link</Button>}
         </div>
       ) : (
         <div className="space-y-3">
@@ -162,19 +204,19 @@ export default function ApprovalsPage() {
                       <span className="text-xs text-gray-400">v{a.version}</span>
                       {a.due_date && <span className={`text-xs flex items-center gap-1 ${isOverdue ? 'text-red-500' : 'text-gray-400'}`}><Clock className="w-3 h-3" />Due {new Date(a.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>}
                     </div>
-                    {a.notes && <p className="text-xs text-gray-500 mt-1.5 italic">"{a.notes}"</p>}
-                    {a.reviewer_notes && a.status !== 'pending' && <p className="text-xs text-gray-600 mt-1 bg-gray-50 rounded-lg px-2 py-1">Reviewer: "{a.reviewer_notes}"</p>}
+                    {a.notes && <p className="text-xs text-gray-500 mt-1.5 italic">&quot;{a.notes}&quot;</p>}
+                    {a.reviewer_notes && a.status !== 'pending' && <p className="text-xs text-gray-600 mt-1 bg-gray-50 rounded-lg px-2 py-1">Reviewer: &quot;{a.reviewer_notes}&quot;</p>}
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <span className="text-xs text-gray-400">{timeAgo(a.created_at)}</span>
-                    {a.status === 'pending' && (
+                    {canApprove && a.status === 'pending' && (
                       <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => { setDetailOpen(a); setReviewNotes(''); }}>
                         <Eye className="w-3.5 h-3.5 mr-1" />Review
                       </Button>
                     )}
-                    <button onClick={() => handleCopyLink(a)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md" title="Copy approval link">
+                    {canCopyLink && <button onClick={() => handleCopyLink(a)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md" title="Copy review link">
                       {copiedId === a.id ? <Check className="w-3.5 h-3.5 text-green-500" /> : <LinkIcon className="w-3.5 h-3.5" />}
-                    </button>
+                    </button>}
                   </div>
                 </div>
               </div>
@@ -186,7 +228,7 @@ export default function ApprovalsPage() {
       {/* Create Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Request Approval</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>New Review Link</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div><label className="text-xs font-semibold text-gray-700 mb-1.5 block">Content Type</label>
@@ -206,12 +248,12 @@ export default function ApprovalsPage() {
               <textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Any context or instructions for the reviewer…" className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[72px]" /></div>
             <div className="p-3 bg-blue-50 rounded-xl text-xs text-blue-700">
               <p className="font-semibold mb-1">Share Link</p>
-              <p>After creating, you'll get a shareable link. Clients can approve, reject, or request changes without logging in.</p>
+              <p>An admin or manager can copy the link after it is created. Clients can approve, reject, or request changes without logging in.</p>
             </div>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setCreateOpen(false)}>Cancel</Button>
               <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCreate} disabled={saving || !form.entity_title.trim()}>
-                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Request Approval'}
+                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Create Link'}
               </Button>
             </div>
           </div>
@@ -227,20 +269,20 @@ export default function ApprovalsPage() {
               <div className="p-3 bg-gray-50 rounded-xl">
                 <p className="text-xs text-gray-500 mb-1 capitalize">{detailOpen.entity_type}</p>
                 <p className="text-sm font-semibold text-gray-900">{detailOpen.entity_title}</p>
-                {detailOpen.notes && <p className="text-xs text-gray-500 mt-1 italic">"{detailOpen.notes}"</p>}
+                {detailOpen.notes && <p className="text-xs text-gray-500 mt-1 italic">&quot;{detailOpen.notes}&quot;</p>}
               </div>
               <div>
                 <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Review Notes (optional)</label>
                 <textarea value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} placeholder="Add feedback or reason for decision…" className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[72px]" />
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <Button className="h-10 bg-green-600 hover:bg-green-700 text-white text-xs" onClick={() => handleReview(detailOpen.id, 'approved')}>
+                <Button className="h-10 bg-green-600 hover:bg-green-700 text-white text-xs" onClick={() => handleReview(detailOpen.id, 'approved')} disabled={saving}>
                   <Check className="w-3.5 h-3.5 mr-1" />Approve
                 </Button>
-                <Button variant="outline" className="h-10 border-purple-200 text-purple-700 hover:bg-purple-50 text-xs" onClick={() => handleReview(detailOpen.id, 'changes_requested')}>
+                <Button variant="outline" className="h-10 border-purple-200 text-purple-700 hover:bg-purple-50 text-xs" onClick={() => handleReview(detailOpen.id, 'changes_requested')} disabled={saving}>
                   <MessageSquare className="w-3.5 h-3.5 mr-1" />Changes
                 </Button>
-                <Button variant="outline" className="h-10 border-red-200 text-red-600 hover:bg-red-50 text-xs" onClick={() => handleReview(detailOpen.id, 'rejected')}>
+                <Button variant="outline" className="h-10 border-red-200 text-red-600 hover:bg-red-50 text-xs" onClick={() => handleReview(detailOpen.id, 'rejected')} disabled={saving}>
                   <X className="w-3.5 h-3.5 mr-1" />Reject
                 </Button>
               </div>

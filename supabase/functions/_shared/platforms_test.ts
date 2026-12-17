@@ -118,11 +118,13 @@ Deno.test("twitter: text is cut to 280 characters", async () => {
   });
 });
 
-Deno.test("twitter: media is not sent (text only)", async () => {
+Deno.test("twitter: an image is uploaded and attached to the post", async () => {
   const { admin } = await makeAdmin("twitter", { media_urls: ["https://cdn/x.png"] });
-  await withFetch([{ status: 201, body: { data: { id: "1" } } }], async (calls) => {
-    await publishPost(admin, "post-1");
-    assertEquals(Object.keys(calls[0].body as Row), ["text"]);
+  await withFetch([{}, { body: { data: { id: "77" } } }, { status: 201, body: { data: { id: "1" } } }], async (calls) => {
+    const r = await publishPost(admin, "post-1");
+    assertEquals(r.ok, true);
+    assertEquals(calls[1].url, "https://api.x.com/2/media/upload");
+    assertEquals(calls[2].body, { media: { media_ids: ["77"] }, text: "Hello world" });
   });
 });
 
@@ -152,20 +154,24 @@ Deno.test("twitter: 429 and 5xx are retryable, 400 is permanent", async () => {
 
 // ── TikTok ───────────────────────────────────────────────────
 
+const TT_CREATOR = { body: { data: { privacy_level_options: ["SELF_ONLY"] }, error: { code: "ok" } } };
+const TT_INIT = { body: { data: { publish_id: "pub-9", upload_url: "https://up.tiktok/1" }, error: { code: "ok" } } };
+const TT_DONE = { body: { data: { status: "PUBLISH_COMPLETE" }, error: { code: "ok" } } };
+
 Deno.test("tiktok: video post request and result", async () => {
   const { admin } = await makeAdmin("tiktok", { content: "My clip", media_urls: ["https://cdn/v.mp4"] });
-  await withFetch([{ body: { data: { publish_id: "pub-9" }, error: { code: "ok" } } }], async (calls) => {
+  await withFetch([TT_CREATOR, {}, TT_INIT, { status: 201 }, TT_DONE], async (calls) => {
     const r = await publishPost(admin, "post-1");
     assertEquals(r.ok, true);
     assertEquals(r.externalId, "pub-9");
     assertEquals(r.permalink, "");
-    assertEquals(calls[0].url, "https://open.tiktokapis.com/v2/post/publish/video/init/");
-    assertEquals(calls[0].method, "POST");
-    assertEquals(calls[0].headers.get("authorization"), `Bearer ${TOKEN}`);
-    const b = calls[0].body as Row;
+    assertEquals(calls[2].url, "https://open.tiktokapis.com/v2/post/publish/video/init/");
+    assertEquals(calls[2].method, "POST");
+    assertEquals(calls[2].headers.get("authorization"), `Bearer ${TOKEN}`);
+    const b = calls[2].body as Row;
     assertEquals(b.post_info.title, "My clip");
     assertEquals(b.post_info.privacy_level, "SELF_ONLY");
-    assertEquals(b.source_info, { source: "PULL_FROM_URL", video_url: "https://cdn/v.mp4" });
+    assertEquals(b.source_info, { source: "FILE_UPLOAD", video_size: 2, chunk_size: 2, total_chunk_count: 1 });
   });
 });
 
@@ -179,11 +185,11 @@ Deno.test("tiktok: text-only post is refused without calling the API", async () 
   });
 });
 
-Deno.test("tiktok: title is cut to 150 characters", async () => {
-  const { admin } = await makeAdmin("tiktok", { content: "t".repeat(300), media_urls: ["https://cdn/v.mp4"] });
-  await withFetch([{ body: { data: { publish_id: "p" } } }], async (calls) => {
+Deno.test("tiktok: title is cut to 2200 characters", async () => {
+  const { admin } = await makeAdmin("tiktok", { content: "t".repeat(2500), media_urls: ["https://cdn/v.mp4"] });
+  await withFetch([TT_CREATOR, {}, TT_INIT, { status: 201 }, TT_DONE], async (calls) => {
     await publishPost(admin, "post-1");
-    assertEquals((calls[0].body as Row).post_info.title.length, 150);
+    assertEquals((calls[2].body as Row).post_info.title.length, 2200);
   });
 });
 

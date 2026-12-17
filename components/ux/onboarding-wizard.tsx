@@ -6,7 +6,8 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Check, ChevronRight, Zap, Globe, Sparkles, Calendar, Users } from 'lucide-react';
+import { Check, Loader2, ChevronRight, Zap, Globe, Sparkles, Calendar, Users } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
 import { logger } from '@/lib/logger';
 
 const STEPS = [
@@ -62,8 +63,11 @@ const STEPS = [
 ] as const;
 
 export function OnboardingWizard() {
-  const { user, profile } = useAuth();
+  const { user, loading } = useAuth();
+  const userId = user?.id;
+  const { toast } = useToast();
   const router = useRouter();
+  const [ready, setReady] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string[]>>({
     role: [],
@@ -72,13 +76,28 @@ export function OnboardingWizard() {
   });
   const [saving, setSaving] = useState(false);
 
-  const STORAGE_KEY = `sv_onboarding_done_${user?.id}`;
-
+  // Google sign-in always returns here, so people who already finished go straight on.
   useEffect(() => {
-    if (typeof window !== 'undefined' && localStorage.getItem(STORAGE_KEY) === 'true') {
-      router.replace('/dashboard');
+    if (loading) return;
+    if (!userId) {
+      router.replace('/login');
+      return;
     }
-  }, [STORAGE_KEY, router]);
+    let active = true;
+    supabase
+      .from('users_profile')
+      .select('onboarding_completed')
+      .eq('id', userId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) logger.error('OnboardingWizard', 'Failed to read onboarding state', error.message);
+        // These steps are optional, so a failed read must not hold anyone back.
+        if (error || data?.onboarding_completed) router.replace('/dashboard');
+        else setReady(true);
+      });
+    return () => { active = false; };
+  }, [loading, userId, router]);
 
   const currentStep = STEPS[stepIndex];
   const isLastStep = stepIndex === STEPS.length - 1;
@@ -95,38 +114,55 @@ export function OnboardingWizard() {
     });
   };
 
-  const handleNext = async () => {
-    if (isLastStep) {
-      setSaving(true);
-      try {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY, 'true');
-        }
-        if (user && profile) {
-          await supabase
-            .from('users_profile')
-            .update({ onboarding_completed: true } as any)
-            .eq('id', user.id);
-        }
-        router.replace('/dashboard');
-      } catch (err) {
-        logger.error('OnboardingWizard', 'Failed to save onboarding state', err);
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-    setStepIndex((i) => Math.min(i + 1, STEPS.length - 1));
+  /** Returns an error message when the state was not saved. */
+  const saveCompleted = async (): Promise<string | null> => {
+    if (!userId) return 'You are signed out.';
+    const { data, error } = await supabase
+      .from('users_profile')
+      .update({ onboarding_completed: true })
+      .eq('id', userId)
+      .select('id');
+    if (error) return error.message;
+    return data?.length ? null : 'Your profile was not found.';
   };
 
-  const handleSkip = () => {
-    if (typeof window !== 'undefined') localStorage.setItem(STORAGE_KEY, 'true');
-    router.replace('/dashboard');
+  const finish = async (skipped: boolean) => {
+    setSaving(true);
+    try {
+      const problem = await saveCompleted();
+      if (problem) {
+        logger.error('OnboardingWizard', 'Failed to save onboarding state', problem);
+        if (!skipped) {
+          toast({
+            title: 'Your setup could not be saved',
+            description: 'Try again, or choose "Skip for now" to continue.',
+            variant: 'destructive',
+          });
+          return;
+        }
+      }
+      router.replace('/dashboard');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleNext = () => {
+    if (isLastStep) finish(false);
+    else setStepIndex((i) => Math.min(i + 1, STEPS.length - 1));
   };
 
   const stepHasOptions = 'options' in currentStep && currentStep.options;
   const stepId = currentStep.id as string;
   const canProceed = !stepHasOptions || (answers[stepId]?.length ?? 0) > 0 || stepId === 'welcome' || stepId === 'done';
+
+  if (!ready) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center" role="status" aria-label="Loading">
+        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-8">
@@ -190,7 +226,8 @@ export function OnboardingWizard() {
 
             <div className="flex items-center justify-between gap-3">
               <button
-                onClick={handleSkip}
+                onClick={() => finish(true)}
+                disabled={saving}
                 className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
               >
                 Skip for now

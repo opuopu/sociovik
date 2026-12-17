@@ -2,8 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { PLATFORMS, CONTENT_TYPES, saveToDrafts, saveToLibrary } from '@/lib/ai-engine';
+import { GeneratedMedia } from '@/components/ai/generated-media';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -15,25 +17,31 @@ interface Generation {
   id: string;
   prompt: string;
   output: string;
-  image_url: string;
+  output_url: string | null;
+  image_url: string | null;
+  studio_type: string | null;
   platform: string;
   content_type: string;
   provider_slug: string;
-  tokens_used: number;
+  tokens_used: number | null;
   is_saved: boolean;
   created_at: string;
 }
 
 const PROVIDER_ICONS: Record<string, string> = {
-  openai: '🤖', gemini: '✨', openrouter: '🔀', flux: '🖼️', sagemind: '🧠', nanobanana: '🍌',
+  llm: '🤖', fal: '🖼️', openai: '🤖', gemini: '✨', openrouter: '🔀', flux: '🖼️', sagemind: '🧠', nanobanana: '🍌',
 };
+
+const mediaUrl = (gen: Generation) => gen.output_url || gen.image_url || null;
 
 export default function HistoryPage() {
   const { user } = useAuth();
+  const { workspace } = useWorkspace();
   const { toast } = useToast();
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [hasMore, setHasMore] = useState(true);
   const [page, setPage] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -49,11 +57,10 @@ export default function HistoryPage() {
     const from = currentPage * PAGE_SIZE;
 
     if (reset) setLoading(true); else setLoadingMore(true);
-    console.log('[History] Fetching page', currentPage, '| platform:', filterPlatform, '| type:', filterType);
 
     let query = supabase
       .from('ai_generations')
-      .select('id, prompt, output, image_url, platform, content_type, provider_slug, tokens_used, is_saved, created_at')
+      .select('id, prompt, output, output_url, image_url, studio_type, platform, content_type, provider_slug, tokens_used, is_saved, created_at')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .range(from, from + PAGE_SIZE - 1);
@@ -62,7 +69,12 @@ export default function HistoryPage() {
     if (filterType !== 'all') query = query.eq('content_type', filterType);
 
     const { data, error } = await query;
-    if (error) console.error('[History] Fetch error:', error.message);
+    setLoadError(error?.message ?? '');
+    if (error) {
+      setLoading(false);
+      setLoadingMore(false);
+      return;
+    }
     const rows = data ?? [];
     if (reset) setGenerations(rows);
     else setGenerations((prev) => [...prev, ...rows]);
@@ -81,20 +93,29 @@ export default function HistoryPage() {
     toast({ title: 'Copied to clipboard' });
   };
 
+  const saveFields = (gen: Generation) => ({
+    userId: user!.id, workspaceId: workspace?.id, content: gen.output, title: gen.prompt.slice(0, 60),
+    platform: gen.platform, contentType: gen.content_type, generationId: gen.id,
+  });
+
   const handleSaveDraft = async (gen: Generation) => {
     if (!user) return;
-    const { error } = await saveToDrafts({ userId: user.id, content: gen.output, title: gen.prompt.slice(0, 60), platform: gen.platform, contentType: gen.content_type, generationId: gen.id });
-    if (!error) toast({ title: 'Saved to drafts' });
+    const { error } = await saveToDrafts(saveFields(gen));
+    if (error) toast({ title: 'Could not save the draft', description: error.message, variant: 'destructive' });
+    else toast({ title: 'Saved to drafts' });
   };
 
   const handleSaveLibrary = async (gen: Generation) => {
     if (!user) return;
-    const { error } = await saveToLibrary({ userId: user.id, content: gen.output, title: gen.prompt.slice(0, 60), platform: gen.platform, contentType: gen.content_type, generationId: gen.id, tags: [gen.platform, gen.content_type] });
-    if (!error) {
-      await supabase.from('ai_generations').update({ is_saved: true }).eq('id', gen.id);
-      setGenerations((prev) => prev.map((g) => g.id === gen.id ? { ...g, is_saved: true } : g));
-      toast({ title: 'Saved to library' });
+    const { error } = await saveToLibrary({ ...saveFields(gen), tags: [gen.platform, gen.content_type] });
+    if (error) {
+      toast({ title: 'Could not save to the library', description: error.message, variant: 'destructive' });
+      return;
     }
+    const { error: markError } = await supabase.from('ai_generations').update({ is_saved: true }).eq('id', gen.id);
+    if (markError) console.error('[History] Could not mark as saved:', markError.message);
+    setGenerations((prev) => prev.map((g) => g.id === gen.id ? { ...g, is_saved: true } : g));
+    toast({ title: 'Saved to library' });
   };
 
   const platformColor = (p: string) => PLATFORMS.find((x) => x.value === p)?.color ?? 'bg-gray-100 text-gray-600';
@@ -135,6 +156,11 @@ export default function HistoryPage() {
 
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-blue-600" /></div>
+      ) : loadError ? (
+        <div role="alert" className="text-center py-12 bg-red-50 rounded-2xl border border-red-100 px-6">
+          <p className="text-sm font-medium text-red-700">Could not load your history</p>
+          <p className="text-xs text-red-600 mt-1">{loadError}</p>
+        </div>
       ) : generations.length === 0 ? (
         <div className="text-center py-20 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
           <Clock className="w-10 h-10 text-gray-300 mx-auto mb-3" />
@@ -159,17 +185,17 @@ export default function HistoryPage() {
                       </div>
 
                       {/* Prompt */}
-                      <p className="text-xs text-gray-400 mb-2 italic line-clamp-1">"{gen.prompt}"</p>
+                      <p className="text-xs text-gray-400 mb-2 italic line-clamp-1">&quot;{gen.prompt}&quot;</p>
 
                       {/* Output */}
-                      {gen.image_url ? (
-                        <img src={gen.image_url} alt="Generated" className="w-32 h-32 rounded-lg object-cover" />
+                      {mediaUrl(gen) ? (
+                        <GeneratedMedia url={mediaUrl(gen)!} type={gen.studio_type} />
                       ) : (
                         <p className={`text-sm text-gray-700 leading-relaxed ${expanded === gen.id ? '' : 'line-clamp-3'}`}>
                           {gen.output}
                         </p>
                       )}
-                      {gen.output && gen.output.length > 200 && (
+                      {!mediaUrl(gen) && gen.output && gen.output.length > 200 && (
                         <button
                           onClick={() => setExpanded(expanded === gen.id ? null : gen.id)}
                           className="text-xs text-blue-600 hover:underline mt-1 flex items-center gap-0.5"
@@ -183,7 +209,7 @@ export default function HistoryPage() {
                         <p className="text-xs text-gray-400 flex items-center gap-1">
                           <Clock className="w-3 h-3" />
                           {new Date(gen.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                          <span className="ml-1">· {gen.tokens_used ?? 50} tokens</span>
+                          <span className="ml-1">· {gen.tokens_used ?? 0} tokens</span>
                         </p>
                         {gen.output && (
                           <div className="flex items-center gap-1">
@@ -191,9 +217,11 @@ export default function HistoryPage() {
                               {copiedId === gen.id ? <Check className="w-3 h-3 text-green-600" /> : <Copy className="w-3 h-3" />}
                               Copy
                             </Button>
-                            <Button variant="ghost" size="sm" className="h-7 text-xs gap-1" onClick={() => handleSaveDraft(gen)}>
-                              <FileText className="w-3 h-3" />Draft
-                            </Button>
+                            {!mediaUrl(gen) && (
+                              <Button variant="ghost" size="sm" className="h-7 text-xs gap-1" onClick={() => handleSaveDraft(gen)}>
+                                <FileText className="w-3 h-3" />Draft
+                              </Button>
+                            )}
                             {!gen.is_saved && (
                               <Button variant="ghost" size="sm" className="h-7 text-xs gap-1" onClick={() => handleSaveLibrary(gen)}>
                                 <BookmarkPlus className="w-3 h-3" />Save

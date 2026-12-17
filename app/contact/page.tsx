@@ -8,22 +8,32 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { useToast } from '@/hooks/use-toast';
-import { Mail, MessageSquare, Clock, MapPin, Loader2, CheckCircle } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { Mail, Loader2, CheckCircle } from 'lucide-react';
 
 export default function ContactPage() {
-  const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: '', email: '', subject: '', message: '', website: '' });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1200));
-    setSent(true);
+    setError(null);
+    const { error: submitError } = await supabase.rpc('submit_contact_message', {
+      p_name: form.name,
+      p_email: form.email,
+      p_subject: form.subject,
+      p_message: form.message,
+      p_website: form.website,
+    });
     setLoading(false);
-    toast({ title: 'Message sent!', description: "We'll get back to you within 24 hours." });
+    if (submitError) {
+      setError(submitError.message || 'Please check your connection and try again');
+      return;
+    }
+    setSent(true);
   };
 
   return (
@@ -34,7 +44,7 @@ export default function ContactPage() {
         <div className="max-w-2xl mx-auto">
           <Badge variant="secondary" className="mb-6 bg-blue-50 text-blue-700 border-blue-100">Contact Us</Badge>
           <h1 className="text-5xl font-bold text-gray-900 mb-4">Get in touch</h1>
-          <p className="text-xl text-gray-500">Have a question or need help? We typically respond within 24 hours.</p>
+          <p className="text-xl text-gray-500">Have a question or need help? Send us a message.</p>
         </div>
       </section>
 
@@ -44,9 +54,6 @@ export default function ContactPage() {
           <div className="space-y-6">
             {[
               { icon: Mail, title: 'Email', value: 'support@sociovik.com', sub: 'For general inquiries' },
-              { icon: MessageSquare, title: 'Live chat', value: 'Available in app', sub: 'Dashboard chat support' },
-              { icon: Clock, title: 'Response time', value: 'Within 24 hours', sub: 'Mon–Sat, 9am–6pm IST' },
-              { icon: MapPin, title: 'Office', value: 'Bengaluru, India', sub: 'Karnataka, 560001' },
             ].map((item) => (
               <div key={item.title} className="flex items-start gap-4">
                 <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center flex-shrink-0">
@@ -67,7 +74,7 @@ export default function ContactPage() {
               <div className="flex flex-col items-center justify-center h-full py-16 text-center">
                 <CheckCircle className="w-16 h-16 text-green-500 mb-4" />
                 <h3 className="text-2xl font-bold text-gray-900 mb-2">Message sent!</h3>
-                <p className="text-gray-500">We'll get back to you at {form.email} within 24 hours.</p>
+                <p className="text-gray-500">We received your message and will reply to {form.email}.</p>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="bg-white border border-gray-100 rounded-2xl p-8 shadow-sm space-y-5">
@@ -76,6 +83,7 @@ export default function ContactPage() {
                     <Label htmlFor="name" className="text-sm font-medium text-gray-700">Full name</Label>
                     <Input
                       id="name"
+                      maxLength={100}
                       placeholder="Your name"
                       className="mt-1"
                       value={form.name}
@@ -87,6 +95,7 @@ export default function ContactPage() {
                     <Label htmlFor="email" className="text-sm font-medium text-gray-700">Email address</Label>
                     <Input
                       id="email"
+                      maxLength={254}
                       type="email"
                       placeholder="you@example.com"
                       className="mt-1"
@@ -100,6 +109,7 @@ export default function ContactPage() {
                   <Label htmlFor="subject" className="text-sm font-medium text-gray-700">Subject</Label>
                   <Input
                     id="subject"
+                    maxLength={200}
                     placeholder="How can we help?"
                     className="mt-1"
                     value={form.subject}
@@ -111,6 +121,8 @@ export default function ContactPage() {
                   <Label htmlFor="message" className="text-sm font-medium text-gray-700">Message</Label>
                   <Textarea
                     id="message"
+                    minLength={10}
+                    maxLength={5000}
                     placeholder="Describe your question or issue..."
                     rows={5}
                     className="mt-1"
@@ -119,6 +131,24 @@ export default function ContactPage() {
                     required
                   />
                 </div>
+                {/* Hidden from people; bots that fill it in are refused. */}
+                <div className="hidden" aria-hidden="true">
+                  <label htmlFor="website">Leave this empty</label>
+                  <input
+                    id="website"
+                    name="website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={form.website}
+                    onChange={(e) => setForm({ ...form, website: e.target.value })}
+                  />
+                </div>
+                {error && (
+                  <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-100 rounded-lg px-4 py-3">
+                    Your message was not sent. {error}.
+                  </p>
+                )}
                 <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white h-11" disabled={loading}>
                   {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Send message'}
                 </Button>

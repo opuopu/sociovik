@@ -77,7 +77,7 @@ export default function QueuePage() {
   useEffect(() => {
     if (!user) return;
     supabase.from('social_accounts').select('*').eq('user_id', user.id).eq('is_active', true).eq('connection_status', 'connected')
-      .then(({ data }) => setAccounts((data ?? []) as SocialAccount[]));
+      .then(({ data }) => setAccounts(((data ?? []) as SocialAccount[]).filter((a) => a.platform !== 'whatsapp')));
   }, [user]);
 
   const handleCreate = async () => {

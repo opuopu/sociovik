@@ -58,7 +58,7 @@ function getPlatformConfig(platform: string) {
         tokenUrl: "https://api.twitter.com/2/oauth2/token",
         clientId: Deno.env.get("TWITTER_CLIENT_ID") ?? "",
         clientSecret: Deno.env.get("TWITTER_CLIENT_SECRET") ?? "",
-        scope: "tweet.read tweet.write users.read offline.access",
+        scope: "tweet.read tweet.write users.read media.write offline.access",
       };
     case "youtube":
       return {

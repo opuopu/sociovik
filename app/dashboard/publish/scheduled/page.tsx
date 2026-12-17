@@ -27,30 +27,48 @@ export default function ScheduledPage() {
 
   const load = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('publishing_posts')
       .select('*')
       .eq('user_id', user.id)
       .eq('status', 'scheduled')
       .order('scheduled_at', { ascending: true });
-    setPosts(data ?? []);
+    if (error) {
+      toast({ title: 'Could not load scheduled posts', description: error.message, variant: 'destructive' });
+    } else {
+      setPosts(data ?? []);
+    }
     setLoading(false);
   };
 
   useEffect(() => { load(); }, [user]);
 
   const handleDelete = async (id: string) => {
-    await supabase.from('publishing_posts').delete().eq('id', id);
+    const { data, error } = await supabase.from('publishing_posts').delete().eq('id', id).select('id');
+    if (error || !data || data.length === 0) {
+      toast({ title: 'Could not remove post', description: error?.message ?? 'No post was removed.', variant: 'destructive' });
+      return;
+    }
     setPosts((prev) => prev.filter((p) => p.id !== id));
     toast({ title: 'Post removed from schedule' });
   };
 
   const handleBulkDelete = async () => {
     if (selected.size === 0) return;
-    await supabase.from('publishing_posts').delete().in('id', Array.from(selected));
-    setPosts((prev) => prev.filter((p) => !selected.has(p.id)));
-    setSelected(new Set());
-    toast({ title: `${selected.size} posts deleted` });
+    const ids = Array.from(selected);
+    const { data, error } = await supabase.from('publishing_posts').delete().in('id', ids).select('id');
+    if (error || !data || data.length === 0) {
+      toast({ title: 'Could not delete posts', description: error?.message ?? 'No posts were removed.', variant: 'destructive' });
+      return;
+    }
+    const removed = new Set(data.map((r: { id: string }) => r.id));
+    setPosts((prev) => prev.filter((p) => !removed.has(p.id)));
+    setSelected(new Set(ids.filter((i) => !removed.has(i))));
+    if (removed.size < ids.length) {
+      toast({ title: `${removed.size} of ${ids.length} posts deleted`, variant: 'destructive' });
+    } else {
+      toast({ title: `${removed.size} posts deleted` });
+    }
   };
 
   const toggleSelect = (id: string) => {

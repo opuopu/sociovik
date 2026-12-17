@@ -6,7 +6,7 @@ import { Activity, ListChecks, CheckSquare, MessageSquare } from 'lucide-react';
 const TABS = [
   { href: '/dashboard/collaboration',            label: 'Activity',   icon: Activity },
   { href: '/dashboard/collaboration/tasks',      label: 'Tasks',      icon: ListChecks },
-  { href: '/dashboard/collaboration/approvals',  label: 'Approvals',  icon: CheckSquare },
+  { href: '/dashboard/collaboration/approvals',  label: 'Client Review Links', icon: CheckSquare },
   { href: '/dashboard/collaboration/activity',   label: 'Audit Log',  icon: MessageSquare },
 ];
 

@@ -34,9 +34,12 @@ const planBadge: Record<string, string> = {
   ultimate: 'bg-gray-900 text-white border-gray-900',
 };
 
+const PLANS = ['free', 'essential', 'premium', 'ultimate'] as const;
+
 export default function AdminDashboardPage() {
   const { user } = useAuth();
   const [adminStats, setAdminStats] = useState<any>(null);
+  const [planCounts, setPlanCounts] = useState<Record<string, number | null>>({});
   const [providers, setProviders] = useState<any[]>([]);
   const [recentLogs, setRecentLogs] = useState<any[]>([]);
   const [recentUsers, setRecentUsers] = useState<any[]>([]);
@@ -48,7 +51,7 @@ export default function AdminDashboardPage() {
     setLoading(true);
     console.log('[Admin] Loading dashboard data');
 
-    const [statsRes, provRes, logRes, usersRes, jobsRes] = await Promise.all([
+    const [statsRes, provRes, logRes, usersRes, jobsRes, planRes] = await Promise.all([
       supabase.rpc('get_admin_stats'),
       supabase.from('ai_providers').select('*').order('total_requests', { ascending: false }),
       supabase.from('ai_provider_logs').select('*').order('created_at', { ascending: false }).limit(20),
@@ -57,6 +60,8 @@ export default function AdminDashboardPage() {
         .order('created_at', { ascending: false })
         .limit(10),
       supabase.from('scheduler_jobs').select('*').order('created_at', { ascending: false }).limit(5),
+      Promise.all(PLANS.map((plan) =>
+        supabase.from('users_profile').select('id', { count: 'exact', head: true }).eq('plan', plan))),
     ]);
 
     if (statsRes.error) console.error('[Admin] Stats error:', statsRes.error.message);
@@ -64,7 +69,13 @@ export default function AdminDashboardPage() {
     if (logRes.error) console.error('[Admin] Logs error:', logRes.error.message);
     if (usersRes.error) console.error('[Admin] Users error:', usersRes.error.message);
 
+    planRes.forEach((res, i) => {
+      if (res.error) console.error(`[Admin] ${PLANS[i]} plan count error:`, res.error.message);
+    });
+
     setAdminStats(statsRes.data ?? {});
+    // null means the count could not be read; it must not look like zero.
+    setPlanCounts(Object.fromEntries(PLANS.map((plan, i) => [plan, planRes[i].error ? null : planRes[i].count])));
     setProviders(provRes.data ?? []);
     setRecentLogs(logRes.data ?? []);
     setRecentUsers(usersRes.data ?? []);
@@ -160,13 +171,13 @@ export default function AdminDashboardPage() {
 
         {/* User plan breakdown */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {(['free', 'essential', 'premium', 'ultimate'] as const).map((plan) => (
+          {PLANS.map((plan) => (
             <Card key={plan} className="border-gray-100 shadow-none">
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-gray-500 mb-1">{PLAN_CONFIG[plan].name}</p>
                   <p className="text-xl font-bold text-gray-900">
-                    {plan === 'free' ? (stats.free_users ?? 0) : (stats.paid_users ?? 0)}
+                    {planCounts[plan] ?? '—'}
                   </p>
                   <p className="text-xs text-gray-400">users</p>
                 </div>

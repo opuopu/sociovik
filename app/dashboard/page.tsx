@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase, PLAN_CONFIG } from '@/lib/supabase';
@@ -12,7 +12,7 @@ import Link from 'next/link';
 import {
   Zap, TrendingUp, Calendar, Globe, ArrowUpRight, Plus, Clock,
   BarChart3, Sparkles, ChevronRight, Send, RefreshCw, CheckSquare,
-  Users, FolderOpen, Building
+  Users, FolderOpen, Building, AlertCircle
 } from 'lucide-react';
 import { SkeletonStatsRow, SkeletonList } from '@/components/ux/skeleton';
 
@@ -40,27 +40,58 @@ function ClientDashboard() {
   const { workspace } = useWorkspace();
   const [accounts, setAccounts] = useState<any[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<any[]>([]);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [approvedCount, setApprovedCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const firstName = profile?.full_name?.split(' ')[0] || user?.email?.split('@')[0] || 'there';
 
-  useEffect(() => {
-    if (!workspace) return;
-    Promise.all([
-      supabase.from('social_accounts').select('*').eq('user_id', user?.id).eq('is_active', true),
+  const load = useCallback(async () => {
+    if (!workspace || !user) return;
+    setLoading(true);
+    setError(null);
+    const [acctRes, apprRes, pendRes, okRes] = await Promise.all([
+      supabase.from('social_accounts').select('*').eq('user_id', user.id).eq('is_active', true),
       supabase.from('approval_workflows').select('*').eq('workspace_id', workspace.id).in('status', ['pending_review','needs_changes','approved']).order('created_at', { ascending: false }).limit(5),
-    ]).then(([acctRes, apprRes]) => {
-      setAccounts(acctRes.data ?? []);
-      setPendingApprovals(apprRes.data ?? []);
+      supabase.from('approval_workflows').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'pending_review'),
+      supabase.from('approval_workflows').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'approved'),
+    ]);
+    const err = acctRes.error ?? apprRes.error ?? pendRes.error ?? okRes.error;
+    if (err) {
+      setError(err.message);
       setLoading(false);
-    });
+      return;
+    }
+    setAccounts(acctRes.data ?? []);
+    setPendingApprovals(apprRes.data ?? []);
+    setPendingCount(pendRes.count ?? 0);
+    setApprovedCount(okRes.count ?? 0);
+    setLoading(false);
   }, [workspace, user]);
+
+  useEffect(() => { load(); }, [load]);
 
   if (loading) {
     return (
       <div className="p-6 lg:p-8 max-w-7xl">
         <div className="h-8 w-48 bg-gray-200 rounded-lg animate-pulse mb-6" />
         <SkeletonStatsRow count={3} />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-6 lg:p-8 max-w-3xl">
+        <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-xl">
+          <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="text-sm font-semibold text-red-700">Could not load your dashboard</p>
+            <p className="text-xs text-red-600 mt-0.5">{error}</p>
+          </div>
+          <Button variant="outline" size="sm" className="h-8 text-xs border-red-200" onClick={load}>Try again</Button>
+        </div>
       </div>
     );
   }
@@ -111,7 +142,7 @@ function ClientDashboard() {
     <div className="p-6 lg:p-8 max-w-7xl animate-fade-in">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Hey, {firstName}</h1>
-        <p className="text-gray-500 mt-1 text-sm">Here's your content overview.</p>
+        <p className="text-gray-500 mt-1 text-sm">Here&apos;s your content overview.</p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
@@ -130,7 +161,7 @@ function ClientDashboard() {
               <CheckSquare className="w-5 h-5 text-yellow-600" />
             </div>
             <p className="text-2xl font-bold text-gray-900">
-              {pendingApprovals.filter(a => a.status === 'pending_review').length}
+              {pendingCount}
             </p>
             <p className="text-sm text-gray-500 mt-0.5">Pending Review</p>
           </CardContent>
@@ -141,7 +172,7 @@ function ClientDashboard() {
               <TrendingUp className="w-5 h-5 text-green-600" />
             </div>
             <p className="text-2xl font-bold text-gray-900">
-              {pendingApprovals.filter(a => a.status === 'approved').length}
+              {approvedCount}
             </p>
             <p className="text-sm text-gray-500 mt-0.5">Approved Posts</p>
           </CardContent>
@@ -192,7 +223,7 @@ function ClientDashboard() {
                 <Globe className="w-4 h-4 text-blue-600" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-gray-900 truncate">{acct.account_name || acct.username || 'Account'}</p>
+                <p className="text-sm font-semibold text-gray-900 truncate">{acct.account_display_name || acct.account_username || 'Account'}</p>
                 <p className="text-xs text-gray-400 capitalize">{acct.platform}</p>
               </div>
               <div className="w-2 h-2 rounded-full bg-green-400" />
@@ -216,17 +247,22 @@ export default function DashboardPage() {
   const [workspaceStats, setWorkspaceStats] = useState({ clients: 0, projects: 0, pendingApprovals: 0 });
   const [loadingStats, setLoadingStats] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-
-  // Clients see a different dashboard
-  if (role === 'client') return <ClientDashboard />;
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadStats = async () => {
     if (!user) return;
+    setLoadError(null);
     const [genRes, schedRes, acctRes] = await Promise.all([
       supabase.from('ai_generations').select('id, platform, generation_type, content_type, created_at', { count: 'exact' }).eq('user_id', user.id).order('created_at', { ascending: false }).limit(6),
-      supabase.from('scheduled_posts').select('id', { count: 'exact' }).eq('user_id', user.id).eq('status', 'scheduled'),
-      supabase.from('social_accounts').select('id', { count: 'exact' }).eq('user_id', user.id).eq('is_active', true),
+      supabase.from('publishing_posts').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'scheduled'),
+      supabase.from('social_accounts').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_active', true),
     ]);
+    const firstErr = genRes.error ?? schedRes.error ?? acctRes.error;
+    if (firstErr) {
+      setLoadError(firstErr.message);
+      setLoadingStats(false);
+      return;
+    }
     setStats({
       totalGenerations: genRes.count ?? 0,
       scheduledPosts: schedRes.count ?? 0,
@@ -237,10 +273,16 @@ export default function DashboardPage() {
 
     if (workspace) {
       const [clientsRes, projectsRes, approvalsRes] = await Promise.all([
-        supabase.from('clients').select('id', { count: 'exact' }).eq('workspace_id', workspace.id),
-        supabase.from('projects').select('id', { count: 'exact' }).eq('workspace_id', workspace.id).eq('status', 'active'),
-        supabase.from('approval_workflows').select('id', { count: 'exact' }).eq('workspace_id', workspace.id).eq('status', 'pending_review'),
+        supabase.from('clients').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id),
+        supabase.from('projects').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'active'),
+        supabase.from('approval_workflows').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'pending_review'),
       ]);
+      const wsErr = clientsRes.error ?? projectsRes.error ?? approvalsRes.error;
+      if (wsErr) {
+        setLoadError(wsErr.message);
+        setLoadingStats(false);
+        return;
+      }
       setWorkspaceStats({
         clients: clientsRes.count ?? 0,
         projects: projectsRes.count ?? 0,
@@ -251,7 +293,13 @@ export default function DashboardPage() {
     setLoadingStats(false);
   };
 
-  useEffect(() => { loadStats(); }, [user, profile, workspace]);
+  useEffect(() => {
+    if (role === 'client') return;
+    loadStats();
+  }, [user, profile, workspace, role]);
+
+  // Clients see a different dashboard. This stays below every hook above.
+  if (role === 'client') return <ClientDashboard />;
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -259,10 +307,11 @@ export default function DashboardPage() {
     setRefreshing(false);
   };
 
+  const noStats = loadingStats || !!loadError;
   const plan = profile?.plan ?? 'free';
-  const planConfig = PLAN_CONFIG[plan];
+  const planConfig = PLAN_CONFIG[plan] ?? PLAN_CONFIG.free;
   const tokenBank = profile?.token_bank ?? 0;
-  const tokenPercent = planConfig.tokenBank > 0 ? Math.round((tokenBank / planConfig.tokenBank) * 100) : 0;
+  const tokenPercent = planConfig && planConfig.tokenBank > 0 ? Math.round((tokenBank / planConfig.tokenBank) * 100) : 0;
 
   const greeting = () => {
     const h = new Date().getHours();
@@ -286,7 +335,7 @@ export default function DashboardPage() {
     },
     {
       label: 'Total Generations',
-      value: loadingStats ? '—' : stats.totalGenerations.toLocaleString('en-IN'),
+      value: noStats ? '—' : stats.totalGenerations.toLocaleString('en-IN'),
       sub: 'AI content pieces created',
       icon: Sparkles,
       iconBg: 'bg-green-50',
@@ -294,15 +343,15 @@ export default function DashboardPage() {
     },
     {
       label: 'Scheduled Posts',
-      value: loadingStats ? '—' : stats.scheduledPosts.toLocaleString('en-IN'),
-      sub: 'Queued for publishing',
+      value: noStats ? '—' : stats.scheduledPosts.toLocaleString('en-IN'),
+      sub: 'Queued in publishing',
       icon: Calendar,
       iconBg: 'bg-orange-50',
       iconColor: 'text-orange-500',
     },
     {
       label: 'Connected Accounts',
-      value: loadingStats ? '—' : stats.socialAccounts.toLocaleString('en-IN'),
+      value: noStats ? '—' : stats.socialAccounts.toLocaleString('en-IN'),
       sub: 'Active social profiles',
       icon: Globe,
       iconBg: 'bg-teal-50',
@@ -313,16 +362,16 @@ export default function DashboardPage() {
   const showAgencyStats = role !== 'content_creator';
 
   const quickActions = role === 'content_creator' ? [
-    { href: '/dashboard/generate', label: 'Generate AI Content', sub: '50 tokens per generation', icon: Sparkles, variant: 'primary' as const },
+    { href: '/dashboard/generate', label: 'Generate AI Content', sub: 'Create content with AI', icon: Sparkles, variant: 'primary' as const },
     { href: '/dashboard/drafts', label: 'My Drafts', sub: 'View saved drafts', icon: FolderOpen, variant: 'outline' as const },
     { href: '/dashboard/approvals', label: 'Submit for Approval', sub: 'Send content to manager', icon: CheckSquare, variant: 'outline' as const },
     { href: '/dashboard/schedule', label: 'View Calendar', sub: 'See publishing schedule', icon: Calendar, variant: 'outline' as const },
   ] : [
-    { href: '/dashboard/generate', label: 'Generate AI Content', sub: '50 tokens per generation', icon: Sparkles, variant: 'primary' as const },
+    { href: '/dashboard/generate', label: 'Generate AI Content', sub: 'Create content with AI', icon: Sparkles, variant: 'primary' as const },
     { href: '/dashboard/publish', label: 'Publish to Social', sub: 'Post across all accounts', icon: Send, variant: 'outline' as const },
     { href: '/dashboard/schedule', label: 'Schedule a Post', sub: 'Queue for later', icon: Calendar, variant: 'outline' as const },
     { href: '/dashboard/accounts', label: 'Connect Account', sub: 'Add social profiles', icon: Globe, variant: 'outline' as const },
-    { href: '/dashboard/analytics', label: 'View Analytics', sub: 'Token & content metrics', icon: BarChart3, variant: 'outline' as const },
+    { href: '/dashboard/analytics', label: 'View Analytics', sub: 'Posts, platforms and followers', icon: BarChart3, variant: 'outline' as const },
   ];
 
   return (
@@ -347,6 +396,17 @@ export default function DashboardPage() {
         </button>
       </div>
 
+      {loadError && (
+        <div className="mb-5 flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-xl">
+          <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="text-sm font-semibold text-red-700">Could not load some dashboard numbers</p>
+            <p className="text-xs text-red-600 mt-0.5">{loadError}</p>
+          </div>
+          <Button variant="outline" size="sm" className="h-8 text-xs border-red-200" onClick={handleRefresh} disabled={refreshing}>Try again</Button>
+        </div>
+      )}
+
       {/* Agency stats row — admin/manager only */}
       {showAgencyStats && (
         <div className="grid grid-cols-3 gap-3 mb-5">
@@ -355,7 +415,7 @@ export default function DashboardPage() {
               <Building className="w-4 h-4 text-blue-600" />
             </div>
             <div>
-              <p className="text-xl font-bold text-gray-900">{loadingStats ? '—' : workspaceStats.clients}</p>
+              <p className="text-xl font-bold text-gray-900">{noStats ? '—' : workspaceStats.clients}</p>
               <p className="text-xs text-gray-500">Clients</p>
             </div>
           </Link>
@@ -364,7 +424,7 @@ export default function DashboardPage() {
               <FolderOpen className="w-4 h-4 text-green-600" />
             </div>
             <div>
-              <p className="text-xl font-bold text-gray-900">{loadingStats ? '—' : workspaceStats.projects}</p>
+              <p className="text-xl font-bold text-gray-900">{noStats ? '—' : workspaceStats.projects}</p>
               <p className="text-xs text-gray-500">Active Projects</p>
             </div>
           </Link>
@@ -373,7 +433,7 @@ export default function DashboardPage() {
               <CheckSquare className="w-4 h-4 text-orange-600" />
             </div>
             <div>
-              <p className="text-xl font-bold text-gray-900">{loadingStats ? '—' : workspaceStats.pendingApprovals}</p>
+              <p className="text-xl font-bold text-gray-900">{noStats ? '—' : workspaceStats.pendingApprovals}</p>
               <p className="text-xs text-gray-500">Pending Approval</p>
             </div>
           </Link>
@@ -490,9 +550,6 @@ export default function DashboardPage() {
                             {new Date(gen.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                           </p>
                         </div>
-                        <span className="text-xs text-gray-400 bg-gray-50 border border-gray-100 px-2 py-0.5 rounded-full flex-shrink-0">
-                          50 tokens
-                        </span>
                       </Link>
                     );
                   })}
@@ -511,7 +568,7 @@ export default function DashboardPage() {
                 <Zap className="w-4 h-4" />
                 <p className="font-semibold">Unlock unlimited growth</p>
               </div>
-              <p className="text-blue-100 text-sm">Upgrade to Essential for 25,000 tokens/month and advanced AI features.</p>
+              <p className="text-blue-100 text-sm">Upgrade to {PLAN_CONFIG.essential.name} for {PLAN_CONFIG.essential.monthlyTokens.toLocaleString('en-IN')} tokens/month and advanced AI features.</p>
             </div>
             <Button className="bg-white text-blue-600 hover:bg-blue-50 flex-shrink-0 font-semibold" asChild>
               <Link href="/billing">Upgrade plan <ArrowUpRight className="ml-1.5 w-4 h-4" /></Link>

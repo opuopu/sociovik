@@ -1,0 +1,316 @@
+// Sends email. Deployed with verify_jwt = false because the cron job has no JWT;
+// every other action checks the user's sign-in here.
+//
+// Body: { action, ... }
+//   status                               -> { connected: boolean }          any signed-in user
+//   invitation { invitationId, token }   -> emails a saved team invitation  admin or owner
+//   campaign   { campaignId }            -> sends a review campaign         admin or manager
+//   run-due                              -> due reports and campaigns       x-cron-secret only
+//
+// The caller never gives an address, a sender, a link or HTML. Recipients come from
+// the database, and each email is claimed there first (email_sends), so none is sent twice.
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { constantTimeEqual } from "../_shared/publisher.ts";
+import {
+  type CampaignSnapshot,
+  type EmailContent,
+  invitationEmail,
+  type ReportFigures,
+  reportEmail,
+  reviewEmail,
+  type SendOutcome,
+  sendWithResend,
+} from "./email.ts";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
+};
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+const CRON_SECRET = Deno.env.get("CRON_SECRET") ?? "";
+const APP_URL = (Deno.env.get("APP_URL") ?? "https://sociovik.com").replace(/\/+$/, "");
+// The domain must be verified in Resend.
+const EMAIL_FROM = Deno.env.get("EMAIL_FROM") ?? "SocioVik <no-reply@sociovik.com>";
+const apiKey = () => (Deno.env.get("RESEND_API_KEY") ?? "").trim();
+
+const NOT_CONNECTED = "Email is not connected yet";
+const LIMIT_REACHED = "The daily email limit of this workspace is reached";
+const SERVICE_REFUSED = "The email service did not accept the email. Please try again later.";
+
+// An edge function is stopped after 150 s. One email can take about 35 s in the worst case.
+const USER_BUDGET_MS = 45_000;
+const CRON_BUDGET_MS = 100_000;
+const SEND_GAP_MS = 550; // Resend allows about 2 requests per second
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
+
+interface Claim {
+  state: "claimed" | "duplicate" | "unsubscribed" | "invalid" | "limit" | "forbidden" | "done" | "stopped";
+  id?: string;
+  recipient?: string;
+  unsubscribe_token?: string | null;
+  customer_name?: string | null;
+}
+
+async function rpc<T>(admin: SupabaseClient, name: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await admin.rpc(name, args);
+  if (error) throw new Error(`${name}: ${error.message}`);
+  return data as T;
+}
+
+async function workspaceName(admin: SupabaseClient, id: string): Promise<string> {
+  const { data, error } = await admin.from("workspaces").select("name").eq("id", id).maybeSingle();
+  if (error || !data) throw new Error(`workspace: ${error?.message ?? "not found"}`);
+  return data.name;
+}
+
+const unsubscribeUrl = (claim: Claim) => `${APP_URL}/unsubscribe/${claim.unsubscribe_token}`;
+
+/** Sends a claimed email and records the result. */
+async function deliver(admin: SupabaseClient, claim: Claim, build: () => EmailContent, unsubscribe?: string): Promise<SendOutcome> {
+  let result: SendOutcome;
+  try {
+    result = await sendWithResend(apiKey(), EMAIL_FROM, claim.recipient!, claim.id!, build(), unsubscribe);
+  } catch (e) {
+    console.error("[send-email] could not build email", claim.id, e instanceof Error ? e.message : String(e));
+    result = { outcome: "failed", error: "the email could not be built" };
+  }
+  const finish = () =>
+    admin.rpc("finish_email_send", {
+      p_id: claim.id,
+      p_status: result.outcome === "refused" ? "released" : result.outcome,
+      p_provider_id: result.outcome === "sent" ? result.id : null,
+      p_error: result.outcome === "sent" ? null : result.error,
+    });
+  let { error } = await finish();
+  if (error) ({ error } = await finish());
+  if (error) console.error("[send-email] could not record the result of", claim.id, error.message);
+  if (result.outcome !== "sent") console.error("[send-email]", claim.id, result.outcome, result.error);
+  return result;
+}
+
+const gap = () => new Promise((resolve) => setTimeout(resolve, SEND_GAP_MS));
+
+interface CampaignRun {
+  sent: number;
+  failed: number;
+  /** Why the run ended. Anything but done and stopped continues in the hourly job. */
+  ended: "done" | "stopped" | "limit" | "refused" | "time";
+}
+
+async function runCampaign(admin: SupabaseClient, campaignId: string, deadline: number): Promise<CampaignRun> {
+  const { data: campaign, error } = await admin.from("review_campaigns")
+    .select("workspace_id, send_snapshot").eq("id", campaignId).maybeSingle();
+  if (error || !campaign?.send_snapshot) throw new Error(`campaign: ${error?.message ?? "not ready"}`);
+  const name = await workspaceName(admin, campaign.workspace_id);
+  const run: CampaignRun = { sent: 0, failed: 0, ended: "time" };
+  while (Date.now() < deadline) {
+    const claim = await rpc<Claim>(admin, "claim_campaign_email", { p_campaign_id: campaignId });
+    if (claim.state === "done" || claim.state === "stopped" || claim.state === "limit") {
+      run.ended = claim.state;
+      break;
+    }
+    if (claim.state !== "claimed") continue; // someone unsubscribed or was claimed just now
+    const unsubscribe = unsubscribeUrl(claim);
+    const result = await deliver(admin, claim, () =>
+      reviewEmail({
+        snapshot: campaign.send_snapshot as CampaignSnapshot,
+        workspaceName: name,
+        customerName: claim.customer_name ?? "",
+        unsubscribeUrl: unsubscribe,
+      }), unsubscribe);
+    if (result.outcome === "refused") {
+      run.ended = "refused";
+      break;
+    }
+    if (result.outcome === "sent") run.sent++;
+    else run.failed++;
+    await gap();
+  }
+  return run;
+}
+
+async function sendInvitation(admin: SupabaseClient, userId: string, body: Record<string, unknown>): Promise<Response> {
+  const id = typeof body.invitationId === "string" ? body.invitationId : "";
+  const token = typeof body.token === "string" ? body.token : "";
+  if (!UUID_RE.test(id) || !/^[0-9a-f]{64}$/.test(token)) return json({ error: "invitationId and token are required" }, 400);
+
+  const { data: invitation, error } = await admin.from("workspace_invitations")
+    .select("id, workspace_id, role").eq("id", id).maybeSingle();
+  if (error) throw new Error(`invitation: ${error.message}`);
+  const role = invitation && await rpc<string | null>(admin, "email_actor_role", { p_workspace_id: invitation.workspace_id, p_user_id: userId });
+  if (!invitation || !role) return json({ error: "Invitation not found" }, 404);
+  if (role !== "admin") return json({ error: "Only an admin can email invitations" }, 403);
+  if (!apiKey()) return json({ error: NOT_CONNECTED }, 503);
+
+  const name = await workspaceName(admin, invitation.workspace_id);
+  const claim = await rpc<Claim>(admin, "claim_invitation_email", { p_invitation_id: id, p_token: token, p_user_id: userId });
+  if (claim.state === "duplicate") return json({ error: "This invitation was already emailed" }, 409);
+  if (claim.state === "limit") return json({ error: LIMIT_REACHED }, 429);
+  if (claim.state !== "claimed") return json({ error: "This invitation is not valid any more" }, 400);
+
+  const result = await deliver(admin, claim, () =>
+    invitationEmail({ workspaceName: name, role: invitation.role, inviteUrl: `${APP_URL}/invite/${token}` }));
+  if (result.outcome === "sent") return json({ success: true });
+  if (result.outcome === "unknown") return json({ error: "We could not confirm that the email was sent" }, 502);
+  return json({ error: SERVICE_REFUSED }, 502);
+}
+
+async function sendCampaign(admin: SupabaseClient, userId: string, body: Record<string, unknown>): Promise<Response> {
+  const id = typeof body.campaignId === "string" ? body.campaignId : "";
+  if (!UUID_RE.test(id)) return json({ error: "campaignId is required" }, 400);
+
+  const { data: campaign, error } = await admin.from("review_campaigns").select("id, workspace_id").eq("id", id).maybeSingle();
+  if (error) throw new Error(`campaign: ${error.message}`);
+  const role = campaign && await rpc<string | null>(admin, "email_actor_role", { p_workspace_id: campaign.workspace_id, p_user_id: userId });
+  if (!campaign || !role) return json({ error: "Campaign not found" }, 404);
+  if (role !== "admin" && role !== "manager") return json({ error: "Only an admin or manager can send campaigns" }, 403);
+  if (!apiKey()) return json({ error: NOT_CONNECTED }, 503);
+
+  const { error: startErr } = await admin.rpc("start_review_campaign", { p_campaign_id: id, p_user_id: userId });
+  if (startErr) {
+    // P0001 is a message written for the user; anything else is an internal problem.
+    if (startErr.code === "P0001") return json({ error: startErr.message }, 409);
+    throw new Error(`start_review_campaign: ${startErr.message}`);
+  }
+  const run = await runCampaign(admin, id, Date.now() + USER_BUDGET_MS);
+  return json({ success: true, ...run });
+}
+
+async function runDue(admin: SupabaseClient): Promise<Response> {
+  if (!apiKey()) return json({ success: false, connected: false, message: NOT_CONNECTED });
+  const deadline = Date.now() + CRON_BUDGET_MS;
+  const total = { reports: 0, campaigns: 0, sent: 0, failed: 0, errors: 0 };
+  let refused = false;
+
+  while (!refused && Date.now() < deadline) {
+    const report = await rpc<
+      {
+        id: string;
+        workspace_id: string;
+        name: string;
+        recipients: string[] | null;
+        run_at: string;
+        period_start: string;
+        period_end: string;
+        figures: ReportFigures;
+      } | null
+    >(admin, "claim_due_report", {});
+    if (!report) break;
+    try {
+      const name = await workspaceName(admin, report.workspace_id);
+      let complete = true;
+      for (const recipient of report.recipients ?? []) {
+        if (Date.now() >= deadline) {
+          complete = false;
+          break;
+        }
+        const claim = await rpc<Claim>(admin, "claim_report_email", { p_report_id: report.id, p_run_at: report.run_at, p_recipient: recipient });
+        if (claim.state === "limit") {
+          complete = false;
+          break;
+        }
+        if (claim.state !== "claimed") continue;
+        const unsubscribe = unsubscribeUrl(claim);
+        const result = await deliver(admin, claim, () =>
+          reportEmail({
+            reportName: report.name,
+            workspaceName: name,
+            periodStart: report.period_start,
+            periodEnd: report.period_end,
+            figures: report.figures,
+            unsubscribeUrl: unsubscribe,
+          }), unsubscribe);
+        if (result.outcome === "refused") {
+          refused = true;
+          complete = false;
+          break;
+        }
+        if (result.outcome === "sent") total.sent++;
+        else total.failed++;
+        await gap();
+      }
+      // An unfinished run stays due, and the next hourly job sends to the people still missing.
+      if (complete) {
+        await rpc(admin, "finish_report_run", { p_report_id: report.id, p_run_at: report.run_at });
+        total.reports++;
+      }
+    } catch (e) {
+      total.errors++;
+      console.error("[send-email] report", report.id, e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  if (!refused && Date.now() < deadline) {
+    for (const id of await rpc<string[]>(admin, "due_review_campaigns", {}) ?? []) {
+      if (refused || Date.now() >= deadline) break;
+      try {
+        const run = await runCampaign(admin, id, deadline);
+        total.sent += run.sent;
+        total.failed += run.failed;
+        if (run.ended === "done") total.campaigns++;
+        refused = run.ended === "refused";
+      } catch (e) {
+        total.errors++;
+        console.error("[send-email] campaign", id, e instanceof Error ? e.message : String(e));
+      }
+    }
+  }
+  console.log("[send-email] run-due", JSON.stringify(total));
+  return json({ success: !refused && total.errors === 0, connected: true, ...total });
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  try {
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await req.json();
+      body = parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return json({ error: "Invalid JSON body" }, 400);
+    }
+    const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+
+    if (body.action === "run-due") {
+      if (!CRON_SECRET) return json({ error: "Email jobs not configured" }, 500);
+      if (!(await constantTimeEqual(req.headers.get("x-cron-secret") ?? "", CRON_SECRET))) return json({ error: "Unauthorized" }, 401);
+      return await runDue(admin);
+    }
+
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) return json({ error: "Unauthorized" }, 401);
+    const { data: { user } } = await createClient(SUPABASE_URL, ANON_KEY, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false },
+    }).auth.getUser();
+    if (!user) return json({ error: "Unauthorized" }, 401);
+
+    if (body.action === "status") return json({ connected: apiKey() !== "" });
+    if (body.action !== "invitation" && body.action !== "campaign") return json({ error: "Unknown action" }, 400);
+
+    const limit = await rpc<{ allowed?: boolean } | null>(admin, "check_rate_limit", {
+      p_identifier: `user:${user.id}`,
+      p_function_name: "send-email",
+      p_max_requests: 20,
+      p_window_seconds: 60,
+    });
+    if (limit?.allowed !== true) return json({ error: "Too many requests. Please wait a minute." }, 429);
+
+    return body.action === "invitation" ? await sendInvitation(admin, user.id, body) : await sendCampaign(admin, user.id, body);
+  } catch (e) {
+    console.error("[send-email]", e instanceof Error ? e.message : String(e));
+    return json({ error: "The email could not be sent. Please try again later." }, 500);
+  }
+});

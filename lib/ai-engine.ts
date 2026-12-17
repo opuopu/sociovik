@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 
 export type ContentType =
-  | 'post' | 'caption' | 'description' | 'hashtags' | 'keywords'
+  | 'post' | 'caption' | 'title' | 'description' | 'hashtags' | 'keywords' | 'improve_prompt'
   | 'cta' | 'ad_copy' | 'campaign_ideas' | 'content_calendar'
   | 'blog_ideas' | 'video_concept' | 'image_variation' | 'ai_image';
 
@@ -49,6 +49,7 @@ export interface GenerateResult {
 export const CONTENT_TYPES: { value: ContentType; label: string; icon: string; isImage?: boolean }[] = [
   { value: 'post', label: 'Social Post', icon: '📝' },
   { value: 'caption', label: 'Caption', icon: '💬' },
+  { value: 'title', label: 'Titles', icon: '🏷️' },
   { value: 'description', label: 'Description', icon: '📄' },
   { value: 'hashtags', label: 'Hashtags', icon: '#️⃣' },
   { value: 'keywords', label: 'Keywords', icon: '🔑' },
@@ -58,6 +59,7 @@ export const CONTENT_TYPES: { value: ContentType; label: string; icon: string; i
   { value: 'content_calendar', label: 'Content Calendar', icon: '📅' },
   { value: 'blog_ideas', label: 'Blog Ideas', icon: '✍️' },
   { value: 'video_concept', label: 'Video Concept', icon: '🎬' },
+  { value: 'improve_prompt', label: 'Improved Prompt', icon: '✨' },
   { value: 'ai_image', label: 'AI Image', icon: '🖼️', isImage: true },
   { value: 'image_variation', label: 'Image Variations', icon: '🎨', isImage: true },
 ];
@@ -160,6 +162,7 @@ export async function generateContent(options: GenerateOptions): Promise<Generat
 
 export async function saveToDrafts(params: {
   userId: string;
+  workspaceId?: string;
   content: string;
   title: string;
   platform: string;
@@ -169,6 +172,7 @@ export async function saveToDrafts(params: {
   console.log('[AI Engine] Saving to drafts — platform:', params.platform, '| contentType:', params.contentType);
   return supabase.from('ai_drafts').insert({
     user_id: params.userId,
+    workspace_id: params.workspaceId ?? null,
     content: params.content,
     title: params.title,
     platform: params.platform,
@@ -180,6 +184,7 @@ export async function saveToDrafts(params: {
 
 export async function saveToLibrary(params: {
   userId: string;
+  workspaceId?: string;
   content: string;
   title: string;
   platform: string;
@@ -190,6 +195,7 @@ export async function saveToLibrary(params: {
   console.log('[AI Engine] Saving to library — platform:', params.platform, '| contentType:', params.contentType);
   return supabase.from('ai_content_library').insert({
     user_id: params.userId,
+    workspace_id: params.workspaceId ?? null,
     content: params.content,
     title: params.title,
     platform: params.platform,

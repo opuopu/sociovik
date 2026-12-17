@@ -6,11 +6,13 @@ import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { publishPost } from '@/lib/social';
 import {
-  PLATFORM_PUBLISH_CONFIG, OPTIMAL_TIMES, MEDIA_REQUIRED_PLATFORMS,
+  PLATFORM_PUBLISH_CONFIG, MEDIA_REQUIRED_PLATFORMS,
   toLocalInputValue, localInputToUtcIso, nextFreeSlot,
   type SocialAccount, type PostTemplate,
 } from '@/lib/publish';
-import { generateKPIs } from '@/lib/analytics';
+import { ACCEPTED_MEDIA, isVideoUrl, mediaProblems } from '@/lib/media-checks';
+import { PostingTimes } from '@/components/ai/posting-times';
+import { uploadMedia } from '@/lib/media-upload';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,10 +22,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import {
-  Send, Clock, Sparkles, ChevronDown, Image as ImageIcon, Link as LinkIcon,
+  Send, Sparkles, ChevronDown, Image as ImageIcon, Link as LinkIcon,
   Hash, Eye, Layers, Zap, CheckCircle,
   RefreshCw, Plus, X, Calendar, AlignLeft, Globe, User,
-  TrendingUp, AlertCircle, Save, Copy, ArrowRight, BarChart3,
+  AlertCircle, Save, Copy, ArrowRight, Upload,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -56,9 +58,13 @@ function PlatformPreview({ platform, content, mediaUrls, accountName }: {
       <div className="px-4 py-3">
         {mediaUrls.length > 0 ? (
           <div className="rounded-xl overflow-hidden mb-3 bg-gray-100 aspect-square flex items-center justify-center">
-            <img src={mediaUrls[0]} alt="" className="w-full h-full object-cover" onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = 'none';
-            }} />
+            {isVideoUrl(mediaUrls[0]) ? (
+              <video key={mediaUrls[0]} src={mediaUrls[0]} muted controls preload="metadata" className="w-full h-full object-cover" />
+            ) : (
+              <img key={mediaUrls[0]} src={mediaUrls[0]} alt="" className="w-full h-full object-cover" onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = 'none';
+              }} />
+            )}
           </div>
         ) : (
           platform === 'twitter' || platform === 'threads' ? null : (
@@ -102,36 +108,18 @@ function PlatformPreview({ platform, content, mediaUrls, accountName }: {
   );
 }
 
-// ── AI Insights strip ──────────────────────────────────────────────────────────
-function AIInsightStrip({ platform }: { platform: string }) {
-  const { workspace } = useWorkspace();
-  const opt = OPTIMAL_TIMES[platform];
-  const kpis = generateKPIs(workspace?.id ?? 'demo', platform as any, 'last_30');
-
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-      {[
-        { icon: Clock,    label: 'Best time',    value: opt?.time ?? '—',         sub: opt?.day ?? '' },
-        { icon: BarChart3, label: 'Est. Reach',  value: `~${Math.round(kpis.reach * 0.3 / 1000)}K`, sub: 'estimated' },
-        { icon: TrendingUp, label: 'Eng. Rate',  value: `${kpis.engagementRate}%`, sub: 'avg' },
-        { icon: Zap,       label: 'AI Score',    value: '8.2/10',                  sub: 'content quality' },
-      ].map((item) => (
-        <div key={item.label} className="flex items-center gap-2 p-2.5 bg-blue-50 rounded-xl">
-          <item.icon className="w-4 h-4 text-blue-600 flex-shrink-0" />
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-blue-900 truncate">{item.value}</p>
-            <p className="text-[10px] text-blue-600">{item.label}</p>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
+interface LibraryItem {
+  id: string;
+  name: string;
+  file_url: string;
+  file_type: string | null;
+  file_size_bytes?: number | null;
 }
 
 // ── Main Composer ─────────────────────────────────────────────────────────────
 export default function ComposePage() {
   const { user } = useAuth();
-  const { workspace } = useWorkspace();
+  const { workspace, canDo } = useWorkspace();
   const { toast } = useToast();
 
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
@@ -156,7 +144,16 @@ export default function ComposePage() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [activeSection, setActiveSection] = useState<'content' | 'media' | 'options'>('content');
 
+  const [uploading, setUploading] = useState(false);
+  const [mediaErrors, setMediaErrors] = useState<string[]>([]);
+  const [mediaSizes, setMediaSizes] = useState<Record<string, number>>({});
+  const [showLibrary, setShowLibrary] = useState(false);
+  const [library, setLibrary] = useState<LibraryItem[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryError, setLibraryError] = useState('');
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!user || !workspace) return;
@@ -167,14 +164,35 @@ export default function ComposePage() {
     ]).then(([acctRes, tmplRes, queueRes]) => {
       const loadErr = acctRes.error ?? tmplRes.error ?? queueRes.error;
       if (loadErr) toast({ title: 'Could not load compose data', description: loadErr.message, variant: 'destructive' });
-      setAccounts(acctRes.data ?? []);
+      const selectable = (acctRes.data ?? []).filter((a: any) => a.platform !== 'whatsapp');
+      setAccounts(selectable);
       setTemplates(tmplRes.data ?? []);
       setQueues(queueRes.data ?? []);
-      if ((acctRes.data ?? []).length > 0) {
-        setPreviewPlatform(acctRes.data![0].platform);
+      if (selectable.length > 0) {
+        setPreviewPlatform(selectable[0].platform);
       }
     });
   }, [user, workspace]);
+
+  // "Use in post" links carry only a draft id. The draft is read through the normal
+  // client, so the same access rules apply as on the Drafts page.
+  const draftLoaded = useRef(false);
+  useEffect(() => {
+    if (!user || !workspace || draftLoaded.current || accounts.length === 0) return;
+    const draftId = new URLSearchParams(window.location.search).get('draft');
+    draftLoaded.current = true;
+    if (!draftId) return;
+    (async () => {
+      const { data, error } = await supabase.from('ai_drafts').select('id, content, platform').eq('id', draftId).maybeSingle();
+      if (error || !data) {
+        toast({ title: 'Could not open the draft', description: error?.message ?? 'It was not found, or you do not have access to it.', variant: 'destructive' });
+        return;
+      }
+      setContent(data.content ?? '');
+      const match = accounts.find((a) => a.platform === data.platform && (!a.connection_status || a.connection_status === 'connected'));
+      if (match) { setSelectedAccounts([match.id]); setPreviewPlatform(match.platform); }
+    })();
+  }, [user, workspace, accounts]);
 
   const toggleAccount = (id: string) => {
     setSelectedAccounts((prev) => prev.includes(id) ? prev.filter((a) => a !== id) : [...prev, id]);
@@ -201,6 +219,47 @@ export default function ComposePage() {
     }
   };
 
+  const handleUpload = async (files: File[]) => {
+    if (files.length === 0 || uploading) return;
+    if (!user || !workspace) { setMediaErrors(['Your workspace is still loading. Try again in a moment.']); return; }
+    setMediaErrors([]);
+    setUploading(true);
+    const result = await uploadMedia(files, user.id, workspace.id);
+    setUploading(false);
+    setMediaErrors(result.errors);
+    setMediaSizes((prev) => {
+      const next = { ...prev };
+      for (const m of result.uploaded) {
+        const f = files.find((x) => x.name.slice(0, 200) === m.name);
+        if (f) next[m.file_url] = f.size;
+      }
+      return next;
+    });
+    setMediaUrls((prev) => [...prev, ...result.uploaded.map((m) => m.file_url)]);
+  };
+
+  const openLibrary = async () => {
+    if (!workspace) return;
+    setShowLibrary(true);
+    setLibraryLoading(true);
+    setLibraryError('');
+    const { data, error } = await supabase.from('media_library')
+      .select('id, name, file_url, file_type, file_size_bytes')
+      .eq('workspace_id', workspace.id)
+      .in('file_type', ['image', 'video'])
+      .order('created_at', { ascending: false })
+      .limit(100);
+    setLibraryLoading(false);
+    setLibrary(data ?? []);
+    if (error) setLibraryError(`Could not load the library: ${error.message}`);
+  };
+
+  const toggleLibraryItem = (item: LibraryItem) => {
+    const url = item.file_url;
+    if (item.file_size_bytes) setMediaSizes((prev) => ({ ...prev, [url]: item.file_size_bytes as number }));
+    setMediaUrls((prev) => prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url]);
+  };
+
   const buildFinalContent = (base: string) => {
     let final = base;
     if (hashtags.trim()) final += '\n\n' + hashtags.trim();
@@ -218,6 +277,13 @@ export default function ComposePage() {
       return url;
     }
   };
+
+  const mediaItems = mediaUrls.map((url) => ({ url, sizeBytes: mediaSizes[url] ?? null }));
+  const captionByPlatform: Record<string, string> = {};
+  for (const id of selectedAccounts) {
+    const plat = accounts.find((a) => a.id === id)?.platform;
+    if (plat) captionByPlatform[plat] = buildFinalContent(useCustomCaptions ? (platformCaptions[plat] ?? content) : content);
+  }
 
   const handlePublish = async () => {
     if (!user || selectedAccounts.length === 0 || !content.trim()) {
@@ -238,6 +304,11 @@ export default function ComposePage() {
       const overAcct = targets.find((a) => (useCustomCaptions ? (platformCaptions[a.platform] ?? content) : content).length > (CHAR_LIMITS[a.platform] ?? 3000));
       if (overAcct) {
         toast({ title: 'Text too long', description: `Over the ${PLATFORM_PUBLISH_CONFIG[overAcct.platform]?.label ?? overAcct.platform} limit.`, variant: 'destructive' });
+        return;
+      }
+      const blockedBy = Object.entries(mediaProblems(targets.map((a) => a.platform), mediaItems, captionByPlatform)).find(([, v]) => v.blocking.length > 0);
+      if (blockedBy) {
+        toast({ title: `${PLATFORM_PUBLISH_CONFIG[blockedBy[0]]?.label ?? blockedBy[0]}: media problem`, description: blockedBy[1].blocking[0], variant: 'destructive' });
         return;
       }
       const needMedia = targets.find((a) => MEDIA_REQUIRED_PLATFORMS.includes(a.platform));
@@ -362,6 +433,10 @@ export default function ComposePage() {
   const overLimit = charCount > charLimit;
   const anyOverLimit = activePlatforms.some((p) => (useCustomCaptions ? (platformCaptions[p] ?? content) : content).length > (CHAR_LIMITS[p] ?? 3000));
 
+
+  const problems = mediaProblems(activePlatforms, mediaItems, captionByPlatform);
+  const mediaBlocked = scheduleMode !== 'draft' && Object.values(problems).some((v) => v.blocking.length > 0);
+
   const previewAccount = accounts.find((a) => a.platform === previewPlatform);
 
   return (
@@ -416,9 +491,6 @@ export default function ComposePage() {
               )}
             </CardContent>
           </Card>
-
-          {/* AI insights */}
-          {activePlatforms.length > 0 && <AIInsightStrip platform={primaryPlatform} />}
 
           {/* Content tabs */}
           <Card className="border-gray-100 shadow-none">
@@ -493,7 +565,28 @@ export default function ComposePage() {
               {activeSection === 'media' && (
                 <div className="space-y-4">
                   <div>
-                    <label className="text-xs font-semibold text-gray-700 mb-2 block">Add Media URLs</label>
+                    <input ref={fileInputRef} type="file" multiple accept={ACCEPTED_MEDIA} className="hidden" aria-label="Upload media files"
+                      onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; handleUpload(files); }} />
+                    <div className="flex flex-wrap gap-2">
+                      {canDo('upload_media') && (
+                        <Button size="sm" className="h-9 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
+                          {uploading ? <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 mr-1.5" />}
+                          {uploading ? 'Uploading…' : 'Upload files'}
+                        </Button>
+                      )}
+                      <Button size="sm" variant="outline" className="h-9 border-gray-200 text-xs" onClick={openLibrary}>
+                        <ImageIcon className="w-3.5 h-3.5 mr-1.5" />Choose from library
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-gray-500 mt-2">JPEG, PNG, WebP, GIF, MP4 or MOV, up to 50 MB each. Uploads are also saved to your library.</p>
+                  </div>
+                  {mediaErrors.length > 0 && (
+                    <ul role="alert" className="p-3 bg-red-50 rounded-lg text-xs text-red-700 space-y-1 break-words">
+                      {mediaErrors.map((msg, i) => <li key={i}>{msg}</li>)}
+                    </ul>
+                  )}
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 mb-2 block">Or paste a media URL</label>
                     <div className="flex gap-2">
                       <Input value={newMediaUrl} onChange={(e) => setNewMediaUrl(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && addMediaUrl()}
@@ -507,18 +600,19 @@ export default function ComposePage() {
                     <div className="grid grid-cols-3 gap-2">
                       {mediaUrls.map((url, i) => (
                         <div key={i} className="relative group aspect-square rounded-xl overflow-hidden bg-gray-100">
-                          <img src={url} alt="" className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as any).src = ''; }} />
-                          <button onClick={() => setMediaUrls((prev) => prev.filter((_, j) => j !== i))}
-                            className="absolute top-1 right-1 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                          {isVideoUrl(url) ? (
+                            <video src={url} muted preload="metadata" className="w-full h-full object-cover" />
+                          ) : (
+                            <img src={url} alt="" className="w-full h-full object-cover" />
+                          )}
+                          <button aria-label="Remove media" onClick={() => setMediaUrls((prev) => prev.filter((_, j) => j !== i))}
+                            className="absolute top-1 right-1 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity">
                             <X className="w-3 h-3 text-white" />
                           </button>
                         </div>
                       ))}
                     </div>
                   )}
-                  <Button variant="outline" size="sm" className="h-9 border-gray-200 text-xs" asChild>
-                    <Link href="/dashboard/media"><ImageIcon className="w-3.5 h-3.5 mr-1.5" />Open Asset Library</Link>
-                  </Button>
                 </div>
               )}
 
@@ -582,22 +676,15 @@ export default function ComposePage() {
                     <input type="datetime-local" value={scheduledAt} min={toLocalInputValue(new Date())} onChange={(e) => setScheduledAt(e.target.value)}
                       className="w-full h-10 px-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   </div>
-                  {primaryPlatform && OPTIMAL_TIMES[primaryPlatform] && (
-                    <button onClick={() => {
-                      const opt = OPTIMAL_TIMES[primaryPlatform];
-                      const d = new Date();
-                      const daysMap: Record<string, number> = { Sunday: 0, Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6 };
-                      const target = daysMap[opt.day] ?? 1;
-                      const diff = (target - d.getDay() + 7) % 7 || 7;
-                      d.setDate(d.getDate() + diff);
-                      const [h, m] = opt.time.split(':');
-                      d.setHours(parseInt(h), parseInt(m), 0, 0);
-                      setScheduledAt(toLocalInputValue(d));
-                    }} className="flex items-center gap-2 px-3 py-2 bg-blue-50 rounded-lg text-xs text-blue-700 hover:bg-blue-100 transition-colors w-full">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      AI Suggested: {OPTIMAL_TIMES[primaryPlatform].day} at {OPTIMAL_TIMES[primaryPlatform].time}
-                      <span className="text-blue-500 ml-auto">Apply</span>
-                    </button>
+                  {user && (
+                    <div className="rounded-xl bg-gray-900 p-1">
+                      <PostingTimes
+                        userId={user.id}
+                        workspaceId={workspace?.id}
+                        platform={primaryPlatform ?? 'general'}
+                        platformLabel={PLATFORM_PUBLISH_CONFIG[primaryPlatform]?.label ?? primaryPlatform ?? ''}
+                      />
+                    </div>
                   )}
                 </div>
               )}
@@ -619,11 +706,26 @@ export default function ComposePage() {
                 </div>
               )}
 
+              {Object.entries(problems).map(([p, v]) => (
+                <div key={p} role="alert" className="space-y-1">
+                  {v.blocking.map((m, i) => (
+                    <div key={`b${i}`} className="flex items-start gap-2 p-3 bg-red-50 rounded-lg text-xs text-red-700">
+                      <AlertCircle className="w-4 h-4 flex-shrink-0" /><span>{PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}: {m}</span>
+                    </div>
+                  ))}
+                  {v.warnings.map((m, i) => (
+                    <div key={`w${i}`} className="flex items-start gap-2 p-3 bg-amber-50 rounded-lg text-xs text-amber-700">
+                      <AlertCircle className="w-4 h-4 flex-shrink-0" /><span>{PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}: {m}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+
               {/* Publish button */}
               <Button
                 className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
                 onClick={handlePublish}
-                disabled={publishing || selectedAccounts.length === 0 || !content.trim() || overLimit || anyOverLimit || (scheduleMode === 'queue' && !selectedQueue)}>
+                disabled={publishing || uploading || selectedAccounts.length === 0 || !content.trim() || overLimit || anyOverLimit || mediaBlocked || (scheduleMode === 'queue' && !selectedQueue)}>
                 {publishing ? (
                   <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Publishing…</>
                 ) : scheduleMode === 'now' ? (
@@ -702,6 +804,41 @@ export default function ComposePage() {
           )}
         </div>
       </div>
+
+      {/* Media library picker */}
+      <Dialog open={showLibrary} onOpenChange={setShowLibrary}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader><DialogTitle>Choose from library</DialogTitle></DialogHeader>
+          {libraryLoading ? (
+            <p className="text-sm text-gray-500 text-center py-8">Loading…</p>
+          ) : libraryError ? (
+            <p role="alert" className="text-sm text-red-600 text-center py-8">{libraryError}</p>
+          ) : library.length === 0 ? (
+            <p className="text-sm text-gray-500 text-center py-8">No images or videos in this workspace yet.</p>
+          ) : (
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-96 overflow-y-auto p-1">
+              {library.map((item) => {
+                const picked = mediaUrls.includes(item.file_url);
+                return (
+                  <button key={item.id} onClick={() => toggleLibraryItem(item)} aria-pressed={picked} title={item.name}
+                    className={`relative rounded-xl overflow-hidden border-2 text-left ${picked ? 'border-blue-500' : 'border-gray-100 hover:border-gray-300'}`}>
+                    <div className="aspect-square bg-gray-100">
+                      {item.file_type === 'video' ? (
+                        <video src={item.file_url} muted preload="metadata" className="w-full h-full object-cover" />
+                      ) : (
+                        <img src={item.file_url} alt="" loading="lazy" className="w-full h-full object-cover" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-gray-600 truncate px-2 py-1">{item.name}</p>
+                    {picked && <CheckCircle className="absolute top-1 right-1 w-5 h-5 text-blue-600 bg-white rounded-full" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <Button className="h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setShowLibrary(false)}>Done</Button>
+        </DialogContent>
+      </Dialog>
 
       {/* Templates drawer */}
       <Dialog open={showTemplates} onOpenChange={setShowTemplates}>

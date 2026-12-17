@@ -4,16 +4,16 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import Link from 'next/link';
-import { Zap, LayoutDashboard, Settings, ArrowLeft, Loader2, ShieldAlert, Activity, Link2, Layers, Users2 } from 'lucide-react';
+import { Zap, LayoutDashboard, Settings, ArrowLeft, Loader2, ShieldAlert, Activity, Layers, Users2, Mail } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 
 const adminNav = [
   { href: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard },
   { href: '/admin/workspaces', label: 'Workspaces', icon: Layers },
   { href: '/admin/users', label: 'Users', icon: Users2 },
+  { href: '/admin/messages', label: 'Messages', icon: Mail },
   { href: '/admin/ai-settings', label: 'AI Settings', icon: Settings },
   { href: '/admin/ai-diagnostics', label: 'Diagnostics', icon: Activity },
-  { href: '/admin/integrations', label: 'Integrations', icon: Link2 },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

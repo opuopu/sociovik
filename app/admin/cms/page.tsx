@@ -26,11 +26,17 @@ interface CmsPage {
   updated_at: string;
 }
 
+// Content keys that the public pages actually read. Pages not listed here
+// do not read the CMS, so editing them changes nothing on the site.
+const WIRED_KEYS: Record<string, string> = {
+  home: 'hero_title, hero_subtitle, hero_cta, features_title, features_subtitle',
+  pricing: 'heading, subheading',
+  blog: 'heading, subheading',
+  careers: 'heading, subheading, positions (list of objects with title, department, location, type)',
+};
+
 const PAGE_LABELS: Record<string, string> = {
-  home: 'Home', about: 'About Us', features: 'Features', pricing: 'Pricing',
-  faq: 'FAQ', blog: 'Blog', careers: 'Careers', contact: 'Contact',
-  privacy: 'Privacy Policy', terms: 'Terms of Service',
-  refund: 'Refund Policy', shipping: 'Shipping Policy',
+  home: 'Home', pricing: 'Pricing', blog: 'Blog', careers: 'Careers',
 };
 
 export default function AdminCMSPage() {
@@ -56,7 +62,7 @@ export default function AdminCMSPage() {
       .select('*')
       .order('slug');
     if (error) console.error('[CMS] load error:', error.message);
-    setPages(data ?? []);
+    setPages((data ?? []).filter((p: CmsPage) => p.slug in WIRED_KEYS));
     setLoading(false);
   };
 
@@ -140,7 +146,7 @@ export default function AdminCMSPage() {
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold text-gray-900">Content Management</h1>
-            <p className="text-sm text-gray-500">Edit all public-facing page content</p>
+            <p className="text-sm text-gray-500">Edit text for the Home, Pricing, Blog and Careers pages</p>
           </div>
           <Badge variant="outline" className="gap-1.5">
             <Globe className="w-3 h-3" />{pages.filter((p) => p.is_published).length} of {pages.length} published
@@ -259,7 +265,9 @@ export default function AdminCMSPage() {
                       spellCheck={false}
                     />
                     <p className="text-xs text-gray-400 mt-1.5">
-                      Edit the JSON content that powers this page. Each key maps to a section of the page.
+                      {WIRED_KEYS[selectedPage.slug]
+                        ? `Published text from these keys is shown on the public page: ${WIRED_KEYS[selectedPage.slug]}. Values are shown as plain text; HTML is not rendered. Other keys are not used.`
+                        : 'The public page for this slug does not read this content yet, so saving changes here has no effect on the site.'}
                     </p>
                   </div>
 

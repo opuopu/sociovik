@@ -6,6 +6,10 @@ import { supabase, PLAN_CONFIG, Plan } from '@/lib/supabase';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { CheckCircle, Loader2, CreditCard, ArrowUpRight, Zap, Clock, Shield } from 'lucide-react';
 
@@ -13,6 +17,36 @@ declare global {
   interface Window {
     Razorpay: any;
   }
+}
+
+const PAYMENTS_ENABLED = process.env.NEXT_PUBLIC_PAYMENTS_ENABLED === 'true';
+const PAYMENTS_OFF_MESSAGE = 'Online payment is not available yet';
+
+// Plans, subscriptions and credits are changed only by the server.
+async function callPayments(route: 'create-checkout' | 'cancel', body: Record<string, unknown> = {}) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Your session has expired. Please sign in again.');
+  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/razorpay-payments/${route}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'application/json',
+      Apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    },
+    body: JSON.stringify(body),
+  });
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok || !data || data.error) {
+    throw new Error(data?.error ?? data?.message ?? `Request failed (HTTP ${res.status})`);
+  }
+  return data;
+}
+
+// Amounts are in the smallest unit (paise), as charged.
+function formatCharge(amount: number, currency = 'INR') {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency', currency, minimumFractionDigits: amount % 100 === 0 ? 0 : 2,
+  }).format(amount / 100);
 }
 
 const planOrder: Plan[] = ['free', 'essential', 'premium', 'ultimate'];
@@ -30,30 +64,41 @@ export default function BillingPage() {
   const [subscription, setSubscription] = useState<any>(null);
   const [billingHistory, setBillingHistory] = useState<any[]>([]);
   const [processingPlan, setProcessingPlan] = useState<Plan | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
-  useEffect(() => {
-    if (!user) return;
-    const load = async () => {
-      const { data: sub } = await supabase
+  const loadBilling = async (userId: string) => {
+    const [subRes, historyRes] = await Promise.all([
+      supabase
         .from('subscriptions')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .eq('status', 'active')
         .order('created_at', { ascending: false })
         .limit(1)
-        .maybeSingle();
-      setSubscription(sub);
-
-      const { data: history } = await supabase
+        .maybeSingle(),
+      supabase
         .from('subscriptions')
         .select('*')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
+        .neq('status', 'pending') // checkouts that were not paid
         .order('created_at', { ascending: false })
-        .limit(10);
-      setBillingHistory(history ?? []);
-    };
-    load();
-  }, [user]);
+        .limit(10),
+    ]);
+    const error = subRes.error ?? historyRes.error;
+    if (error) throw new Error(error.message);
+    setSubscription(subRes.data);
+    setBillingHistory(historyRes.data ?? []);
+    return subRes.data;
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    loadBilling(user.id).catch((err: any) => {
+      toast({ title: 'Could not load billing details', description: err.message, variant: 'destructive' });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   const loadRazorpay = () =>
     new Promise<boolean>((resolve) => {
@@ -67,6 +112,10 @@ export default function BillingPage() {
 
   const handlePlanUpgrade = async (plan: Plan) => {
     if (plan === 'free' || !user) return;
+    if (!PAYMENTS_ENABLED) {
+      toast({ title: PAYMENTS_OFF_MESSAGE });
+      return;
+    }
     // Guard: never charge for current plan
     if (plan === currentPlan) {
       toast({ title: 'Already on this plan', description: `You are currently on the ${PLAN_CONFIG[plan].name} plan.` });
@@ -81,67 +130,32 @@ export default function BillingPage() {
         return;
       }
 
-      const planConfig = PLAN_CONFIG[plan];
-      const amountINR = planConfig.priceINR * 100; // paise
+      // The server sets the price and creates the order.
+      const order = await callPayments('create-checkout', { plan });
+      if (!order.orderId || !order.keyId) throw new Error('The payment order could not be created.');
+      if (order.amount !== PLAN_CONFIG[plan].price || order.currency !== 'INR') {
+        throw new Error('The price has changed. Refresh this page and try again. You have not been charged.');
+      }
 
       const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-        amount: amountINR,
-        currency: 'INR',
+        key: order.keyId,
+        order_id: order.orderId,
+        amount: order.amount,
+        currency: order.currency,
         name: 'SocioVik',
-        description: `${planConfig.name} Plan — Monthly`,
+        description: `${PLAN_CONFIG[plan].name} Plan — Monthly`,
         prefill: { email: user.email },
         theme: { color: '#2563eb' },
-        handler: async (response: any) => {
+        handler: async () => {
+          toast({
+            title: 'Payment submitted',
+            description: 'Your plan will change once the payment is confirmed. Refresh this page in a minute.',
+          });
           try {
-            if (subscription) {
-              await supabase
-                .from('subscriptions')
-                .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
-                .eq('id', subscription.id);
-            }
-
-            const now = new Date();
-            const periodEnd = new Date(now);
-            periodEnd.setMonth(periodEnd.getMonth() + 1);
-
-            await supabase.from('subscriptions').insert({
-              user_id: user.id,
-              razorpay_subscription_id: response.razorpay_payment_id,
-              plan,
-              status: 'active',
-              amount: amountINR,
-              currency: 'INR',
-              billing_cycle: 'monthly',
-              current_period_start: now.toISOString(),
-              current_period_end: periodEnd.toISOString(),
-            });
-
-            // On upgrade: ADD the new plan's tokens to existing bank (don't wipe existing balance)
-            // On downgrade or same plan: set to plan's base token bank
-            const { data: currentProfile } = await supabase
-              .from('users_profile')
-              .select('token_bank, plan')
-              .eq('id', user.id)
-              .single();
-
-            const isUpgrade = currentProfile && planConfig.tokenBank > (currentProfile.token_bank ?? 0);
-            const newTokenBank = isUpgrade
-              ? (currentProfile?.token_bank ?? 0) + planConfig.tokenBank  // Add new tokens on top
-              : planConfig.tokenBank;                                        // Reset to plan base on downgrade
-
-            await supabase.from('users_profile').update({
-              plan,
-              token_bank: newTokenBank,
-              tokens_used_this_month: 0,
-              last_monthly_reset: now.toISOString(),
-            }).eq('id', user.id);
-
             await refreshProfile();
-            toast({ title: 'Plan upgraded!', description: `Welcome to ${planConfig.name}!` });
-            window.location.reload();
+            await loadBilling(user.id);
           } catch (err: any) {
-            toast({ title: 'Error processing payment', description: err.message, variant: 'destructive' });
+            toast({ title: 'Could not refresh billing details', description: err.message, variant: 'destructive' });
           }
         },
         modal: { ondismiss: () => setProcessingPlan(null) },
@@ -157,15 +171,29 @@ export default function BillingPage() {
   };
 
   const handleCancelSubscription = async () => {
-    if (!subscription || !user) return;
+    if (!user || cancelling) return;
+    setCancelling(true);
     try {
-      await supabase.from('subscriptions').update({ status: 'cancelled', cancelled_at: new Date().toISOString() }).eq('id', subscription.id);
-      await supabase.from('users_profile').update({ plan: 'free', token_bank: 150 }).eq('id', user.id);
-      await refreshProfile();
-      toast({ title: 'Subscription cancelled', description: 'You have been moved to the Free plan.' });
-      setSubscription(null);
+      await callPayments('cancel');
+      // Read the saved state back instead of assuming the change was made.
+      let stillActive: any;
+      try {
+        stillActive = await loadBilling(user.id);
+        await refreshProfile();
+      } catch {
+        toast({ title: 'Cancellation sent', description: 'The result could not be loaded. Refresh this page to check it.' });
+        return;
+      }
+      if (stillActive) {
+        toast({ title: 'Subscription is still active', description: 'The cancellation was not completed. Please try again or contact support.', variant: 'destructive' });
+      } else {
+        toast({ title: 'Subscription cancelled', description: 'Your subscription is no longer active.' });
+      }
     } catch (err: any) {
-      toast({ title: 'Error', description: err.message, variant: 'destructive' });
+      toast({ title: 'Could not cancel subscription', description: err.message, variant: 'destructive' });
+    } finally {
+      setCancelling(false);
+      setConfirmCancel(false);
     }
   };
 
@@ -198,7 +226,7 @@ export default function BillingPage() {
                 <p className="text-sm text-gray-500">
                   {currentPlan === 'free'
                     ? '150 Fast Tokens/day · Token Bank: 150 · Free forever'
-                    : `${currentPlanConfig.monthlyTokens.toLocaleString()} Fast Tokens/month · Token Bank: ${currentPlanConfig.tokenBank.toLocaleString()} · $${currentPlanConfig.priceUSD}/month`}
+                    : `${currentPlanConfig.monthlyTokens.toLocaleString()} Fast Tokens/month · Token Bank: ${currentPlanConfig.tokenBank.toLocaleString()} · ${formatCharge(currentPlanConfig.price)}/month`}
                 </p>
               </div>
             </div>
@@ -217,8 +245,8 @@ export default function BillingPage() {
 
           {currentPlan !== 'free' && (
             <div className="mt-4 pt-4 border-t border-gray-100">
-              <button onClick={handleCancelSubscription} className="text-sm text-red-500 hover:text-red-700 hover:underline">
-                Cancel subscription
+              <button onClick={() => setConfirmCancel(true)} disabled={cancelling} className="text-sm text-red-500 hover:text-red-700 hover:underline disabled:opacity-50">
+                {cancelling ? 'Cancelling...' : 'Cancel subscription'}
               </button>
             </div>
           )}
@@ -228,6 +256,12 @@ export default function BillingPage() {
       {/* Plan selector */}
       <div className="mb-8">
         <h2 className="text-lg font-semibold text-gray-900 mb-4">Available plans</h2>
+        {!PAYMENTS_ENABLED && (
+          <div className="mb-5 flex items-center gap-3 p-4 bg-amber-50 rounded-xl border border-amber-100 text-sm text-amber-700">
+            <CreditCard className="w-4 h-4 flex-shrink-0" />
+            {PAYMENTS_OFF_MESSAGE}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {planOrder.map((plan) => {
             const config = PLAN_CONFIG[plan];
@@ -249,7 +283,7 @@ export default function BillingPage() {
                 <h3 className="font-bold text-gray-900 mb-1">{config.name}</h3>
                 <div className="flex items-end gap-1 mb-1">
                   <span className="text-2xl font-bold text-gray-900">
-                    {plan === 'free' ? '$0' : `$${config.priceUSD}`}
+                    {formatCharge(config.price)}
                   </span>
                   {plan !== 'free' && <span className="text-xs text-gray-500 pb-1">/mo</span>}
                 </div>
@@ -268,7 +302,7 @@ export default function BillingPage() {
                 <Button
                   size="sm"
                   onClick={() => !isCurrent && handlePlanUpgrade(plan)}
-                  disabled={isCurrent || plan === 'free' || isProcessing}
+                  disabled={!PAYMENTS_ENABLED || isCurrent || isDowngrade || plan === 'free' || processingPlan !== null}
                   className={`w-full h-8 text-xs ${isHighlighted && !isCurrent ? 'bg-blue-600 hover:bg-blue-700 text-white' : ''}`}
                   variant={isHighlighted && !isCurrent ? 'default' : 'outline'}
                 >
@@ -279,7 +313,7 @@ export default function BillingPage() {
                   ) : plan === 'free' ? (
                     'Free forever'
                   ) : isDowngrade ? (
-                    'Downgrade'
+                    'Contact us to change'
                   ) : (
                     <>Upgrade <ArrowUpRight className="w-3 h-3 ml-1" /></>
                   )}
@@ -291,10 +325,12 @@ export default function BillingPage() {
       </div>
 
       {/* Security notice */}
-      <div className="mb-8 flex items-center gap-3 p-4 bg-gray-50 rounded-xl border border-gray-100 text-sm text-gray-500">
-        <Shield className="w-4 h-4 text-gray-400 flex-shrink-0" />
-        Payments are securely processed by Razorpay. We never store your card details.
-      </div>
+      {PAYMENTS_ENABLED && (
+        <div className="mb-8 flex items-center gap-3 p-4 bg-gray-50 rounded-xl border border-gray-100 text-sm text-gray-500">
+          <Shield className="w-4 h-4 text-gray-400 flex-shrink-0" />
+          Payments are securely processed by Razorpay. We never store your card details.
+        </div>
+      )}
 
       {/* Billing history */}
       <Card className="border-gray-100 shadow-none">
@@ -321,7 +357,7 @@ export default function BillingPage() {
                       {record.status}
                     </Badge>
                     <span className="text-sm font-semibold text-gray-900">
-                      ${PLAN_CONFIG[record.plan as Plan]?.priceUSD ?? 0}/mo
+                      {formatCharge(record.amount ?? 0, record.currency ?? 'INR')}
                     </span>
                   </div>
                 </div>
@@ -330,6 +366,27 @@ export default function BillingPage() {
           )}
         </CardContent>
       </Card>
+
+      <AlertDialog open={confirmCancel} onOpenChange={(open) => !cancelling && setConfirmCancel(open)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel your subscription?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You move to the Free plan immediately and your token bank is set to 150. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={cancelling}>Keep subscription</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); handleCancelSubscription(); }}
+              disabled={cancelling}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              {cancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Cancel subscription'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

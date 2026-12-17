@@ -1,5 +1,17 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  cancelAtProvider,
+  checkPaymentLimit,
+  createPaymentStore,
+  CURRENCY,
+  endSubscription,
+  getPlanPrice,
+  isRecurringId,
+  lowerPlanRefusal,
+  readHeldPlans,
+  type SubscriptionRow,
+} from "../_shared/payments.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -16,28 +28,42 @@ const RAZORPAY_KEY_SECRET = Deno.env.get("RAZORPAY_KEY_SECRET") ?? "";
 const RAZORPAY_API = "https://api.razorpay.com/v1";
 const AUTH_HEADER = `Basic ${btoa(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`)}`;
 
-const PLAN_MAP: Record<string, { amount: number; name: string; tokenBank: number; monthlyTokens: number }> = {
-  essential: { amount: 99900, name: "Essential", tokenBank: 25500, monthlyTokens: 8500 },
-  premium: { amount: 249900, name: "Premium", tokenBank: 75000, monthlyTokens: 25000 },
-  ultimate: { amount: 499900, name: "Ultimate", tokenBank: 180000, monthlyTokens: 60000 },
-};
-
-// ── Rate limiting helper ──────────────────────────────────────
-async function checkRateLimit(supabase: any, identifier: string, fnName: string, max: number = 20, window: number = 60): Promise<boolean> {
-  const { data } = await supabase.rpc("check_rate_limit", {
-    p_identifier: identifier,
-    p_function_name: fnName,
-    p_max_requests: max,
-    p_window_seconds: window,
-  });
-  return data?.allowed ?? true;
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 }
 
-// ── Get client IP ─────────────────────────────────────────────
-function getClientIP(req: Request): string {
-  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-         req.headers.get("x-real-ip") ??
-         "unknown";
+/** Creates an order and checks that the provider returned the amount we asked for. */
+async function createOrder(amount: number, notes: Record<string, string>): Promise<{ id: string } | null> {
+  const res = await fetch(`${RAZORPAY_API}/orders`, {
+    method: "POST",
+    headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
+    body: JSON.stringify({ amount, currency: CURRENCY, notes }),
+  });
+  const order = await res.json().catch(() => null);
+  if (!res.ok || !order?.id || order.amount !== amount || order.currency !== CURRENCY) {
+    console.error(`[Razorpay Payments] Order failed: HTTP ${res.status} ${order?.error?.description ?? ""}`);
+    return null;
+  }
+  return order;
+}
+
+/** Returns the refusal for a user who sent too many payment requests, or null. */
+async function limitRefusal(db: any, userId: string): Promise<Response | null> {
+  const limit = await checkPaymentLimit(db, userId);
+  if (limit === "limited") return json({ error: "Too many payment requests. Please wait a minute and try again." }, 429);
+  if (limit === "failed") return json({ error: "Payments are temporarily unavailable. You have not been charged. Please try again." }, 503);
+  return null;
+}
+
+/** Returns the refusal when the plan is lower than the one the user holds, or null. */
+async function downgradeRefusal(db: any, userId: string, plan: string): Promise<Response | null> {
+  try {
+    const refusal = lowerPlanRefusal(await readHeldPlans(db, userId), plan);
+    return refusal ? json({ error: refusal, code: "LOWER_PLAN" }, 409) : null;
+  } catch (err) {
+    console.error(`[Razorpay Payments] Plan check failed: ${err instanceof Error ? err.message : err}`);
+    return json({ error: "Your current plan could not be checked. You have not been charged. Please try again." }, 500);
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -65,40 +91,43 @@ Deno.serve(async (req: Request) => {
       const user = await getUser();
       if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
 
-      const clientIP = getClientIP(req);
-      const allowed = await checkRateLimit(db, `ip:${clientIP}`, "razorpay-payments", 10, 60);
-      if (!allowed) return new Response(JSON.stringify({ error: "Rate limit exceeded" }), { status: 429, headers: corsHeaders });
+      const limited = await limitRefusal(db, user.id);
+      if (limited) return limited;
 
       const { plan } = await req.json();
-      const planConfig = PLAN_MAP[plan];
+      const planConfig = getPlanPrice(plan);
       if (!planConfig) return new Response(JSON.stringify({ error: "Invalid plan" }), { status: 400, headers: corsHeaders });
 
-      // Create Razorpay order
-      const orderRes = await fetch(`${RAZORPAY_API}/orders`, {
-        method: "POST",
-        headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: planConfig.amount,
-          currency: "INR",
-          notes: { user_id: user.id, plan, type: "subscription" },
-        }),
-      });
-      const order = await orderRes.json();
+      const lowerPlan = await downgradeRefusal(db, user.id, plan);
+      if (lowerPlan) return lowerPlan;
 
-      if (!orderRes.ok) {
-        return new Response(JSON.stringify({ error: "Failed to create order", details: order }), {
-          status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+      const order = await createOrder(planConfig.amount, { user_id: user.id, plan, type: "subscription" });
+      if (!order) return json({ error: "The payment order could not be created. You have not been charged." }, 502);
+
+      // The webhook activates this row when the order is paid. If it cannot be
+      // saved, the order must not reach the browser: a payment would have no match.
+      const { error: saveError } = await db.from("subscriptions").insert({
+        user_id: user.id,
+        razorpay_order_id: order.id,
+        plan,
+        status: "pending",
+        amount: planConfig.amount,
+        currency: CURRENCY,
+        billing_cycle: "monthly",
+      });
+      if (saveError) {
+        console.error(`[Razorpay Payments] Order ${order.id} not saved: ${saveError.message}`);
+        return json({ error: "The payment order could not be saved. You have not been charged." }, 500);
       }
 
-      return new Response(JSON.stringify({
+      return json({
         orderId: order.id,
-        amount: order.amount,
-        currency: order.currency,
+        amount: planConfig.amount,
+        currency: CURRENCY,
         keyId: RAZORPAY_KEY_ID,
         plan,
         planName: planConfig.name,
-      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      });
     }
 
     // ════════════════════════════════════════════════════════════
@@ -108,13 +137,15 @@ Deno.serve(async (req: Request) => {
       const user = await getUser();
       if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
 
-      const clientIP = getClientIP(req);
-      const allowed = await checkRateLimit(db, `ip:${clientIP}`, "razorpay-payments", 10, 60);
-      if (!allowed) return new Response(JSON.stringify({ error: "Rate limit exceeded" }), { status: 429, headers: corsHeaders });
+      const limited = await limitRefusal(db, user.id);
+      if (limited) return limited;
 
       const { plan } = await req.json();
-      const planConfig = PLAN_MAP[plan];
+      const planConfig = getPlanPrice(plan);
       if (!planConfig) return new Response(JSON.stringify({ error: "Invalid plan" }), { status: 400, headers: corsHeaders });
+
+      const lowerPlan = await downgradeRefusal(db, user.id, plan);
+      if (lowerPlan) return lowerPlan;
 
       // Check for existing active subscription
       const { data: existingSub } = await db.from("subscriptions")
@@ -136,44 +167,36 @@ Deno.serve(async (req: Request) => {
         .eq("is_active", true)
         .maybeSingle();
 
-      let subscriptionId = "";
-      let shortUrl = "";
+      if (!razorpayPlan?.razorpay_plan_id) return json({ error: "This plan is not available for subscription" }, 409);
 
-      if (razorpayPlan?.razorpay_plan_id) {
-        // Create subscription via Razorpay API
-        const subRes = await fetch(`${RAZORPAY_API}/subscriptions`, {
-          method: "POST",
-          headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            plan_id: razorpayPlan.razorpay_plan_id,
-            customer_notify: 1,
-            quantity: 1,
-            total_count: 12,
-            notes: { user_id: user.id, plan },
-          }),
-        });
-        const subData = await subRes.json();
-        if (subRes.ok) {
-          subscriptionId = subData.id;
-          shortUrl = subData.short_url ?? "";
-        }
+      const subRes = await fetch(`${RAZORPAY_API}/subscriptions`, {
+        method: "POST",
+        headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan_id: razorpayPlan.razorpay_plan_id,
+          customer_notify: 1,
+          quantity: 1,
+          total_count: 12,
+          notes: { user_id: user.id, plan },
+        }),
+      });
+      const subData = await subRes.json().catch(() => null);
+      if (!subRes.ok || !subData?.id) {
+        console.error(`[Razorpay Payments] Subscription failed: HTTP ${subRes.status}`);
+        return json({ error: "The subscription could not be created. You have not been charged." }, 502);
       }
+      const subscriptionId: string = subData.id;
+      const shortUrl: string = subData.short_url ?? "";
 
-      // Create subscription record in DB
-      const now = new Date();
-      const periodEnd = new Date(now);
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
-
+      // Pending until the webhook confirms the first charge.
       const { data: dbSub, error: subErr } = await db.from("subscriptions").insert({
         user_id: user.id,
-        razorpay_subscription_id: subscriptionId || null,
+        razorpay_subscription_id: subscriptionId,
         plan,
-        status: subscriptionId ? "active" : "pending",
+        status: "pending",
         amount: planConfig.amount,
         currency: "INR",
         billing_cycle: "monthly",
-        current_period_start: now.toISOString(),
-        current_period_end: periodEnd.toISOString(),
       }).select().single();
 
       if (subErr) {
@@ -192,208 +215,57 @@ Deno.serve(async (req: Request) => {
     }
 
     // ════════════════════════════════════════════════════════════
-    // POST /upgrade — Upgrade subscription
-    // ════════════════════════════════════════════════════════════
-    if (req.method === "POST" && path === "upgrade") {
-      const user = await getUser();
-      if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
-
-      const { plan, paymentId, razorpaySubscriptionId } = await req.json();
-      const planConfig = PLAN_MAP[plan];
-      if (!planConfig) return new Response(JSON.stringify({ error: "Invalid plan" }), { status: 400, headers: corsHeaders });
-
-      // Get current subscription
-      const { data: currentSub } = await db.from("subscriptions")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("status", "active")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!currentSub) {
-        return new Response(JSON.stringify({ error: "No active subscription to upgrade" }), { status: 404, headers: corsHeaders });
-      }
-
-      // Cancel old subscription on Razorpay if it exists
-      if (currentSub.razorpay_subscription_id) {
-        await fetch(`${RAZORPAY_API}/subscriptions/${currentSub.razorpay_subscription_id}/cancel`, {
-          method: "POST",
-          headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-          body: JSON.stringify({ cancel_at_cycle_end: false }),
-        }).catch(() => {});
-      }
-
-      // Mark old subscription as cancelled
-      await db.from("subscriptions").update({
-        status: "cancelled",
-        cancelled_at: new Date().toISOString(),
-        previous_plan: currentSub.plan,
-      }).eq("id", currentSub.id);
-
-      // Create new subscription
-      const now = new Date();
-      const periodEnd = new Date(now);
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
-
-      const { data: newSub } = await db.from("subscriptions").insert({
-        user_id: user.id,
-        razorpay_subscription_id: razorpaySubscriptionId || null,
-        razorpay_payment_id: paymentId || null,
-        plan,
-        status: "active",
-        amount: planConfig.amount,
-        currency: "INR",
-        billing_cycle: "monthly",
-        current_period_start: now.toISOString(),
-        current_period_end: periodEnd.toISOString(),
-        previous_plan: currentSub.plan,
-      }).select().single();
-
-      // Allocate tokens (upgrade adds difference)
-      const { data: allocResult } = await db.rpc("allocate_tokens_on_payment", {
-        p_user_id: user.id,
-        p_plan: plan,
-        p_subscription_id: newSub?.id,
-      });
-
-      return new Response(JSON.stringify({
-        success: true,
-        subscriptionId: newSub?.id,
-        plan,
-        tokenBank: allocResult?.token_bank,
-        tokensAdded: allocResult?.tokens_added,
-      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    }
-
-    // ════════════════════════════════════════════════════════════
-    // POST /downgrade — Downgrade subscription
-    // ════════════════════════════════════════════════════════════
-    if (req.method === "POST" && path === "downgrade") {
-      const user = await getUser();
-      if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
-
-      const { plan, paymentId } = await req.json();
-      const planConfig = PLAN_MAP[plan];
-      if (!planConfig) return new Response(JSON.stringify({ error: "Invalid plan" }), { status: 400, headers: corsHeaders });
-
-      const { data: currentSub } = await db.from("subscriptions")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("status", "active")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!currentSub) {
-        return new Response(JSON.stringify({ error: "No active subscription" }), { status: 404, headers: corsHeaders });
-      }
-
-      // Cancel old subscription
-      if (currentSub.razorpay_subscription_id) {
-        await fetch(`${RAZORPAY_API}/subscriptions/${currentSub.razorpay_subscription_id}/cancel`, {
-          method: "POST",
-          headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-          body: JSON.stringify({ cancel_at_cycle_end: true }),
-        }).catch(() => {});
-      }
-
-      await db.from("subscriptions").update({
-        status: "cancelled",
-        cancelled_at: new Date().toISOString(),
-        previous_plan: currentSub.plan,
-      }).eq("id", currentSub.id);
-
-      // Calculate rollover before allocating new plan tokens
-      await db.rpc("token_rollover", { p_user_id: user.id, p_new_plan: plan });
-
-      // Create new subscription at lower plan
-      const now = new Date();
-      const periodEnd = new Date(now);
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
-
-      const { data: newSub } = await db.from("subscriptions").insert({
-        user_id: user.id,
-        razorpay_payment_id: paymentId || null,
-        plan,
-        status: "active",
-        amount: planConfig.amount,
-        currency: "INR",
-        billing_cycle: "monthly",
-        current_period_start: now.toISOString(),
-        current_period_end: periodEnd.toISOString(),
-        previous_plan: currentSub.plan,
-      }).select().single();
-
-      // Allocate tokens (downgrade resets to plan base)
-      const { data: allocResult } = await db.rpc("allocate_tokens_on_payment", {
-        p_user_id: user.id,
-        p_plan: plan,
-        p_subscription_id: newSub?.id,
-      });
-
-      return new Response(JSON.stringify({
-        success: true,
-        subscriptionId: newSub?.id,
-        plan,
-        tokenBank: allocResult?.token_bank,
-      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    }
-
-    // ════════════════════════════════════════════════════════════
     // POST /cancel — Cancel subscription
     // ════════════════════════════════════════════════════════════
     if (req.method === "POST" && path === "cancel") {
       const user = await getUser();
       if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
 
-      const { data: currentSub } = await db.from("subscriptions")
+      const { data: rows, error: readError } = await db.from("subscriptions")
         .select("*")
         .eq("user_id", user.id)
-        .eq("status", "active")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .in("status", ["active", "paused"])
+        .order("created_at", { ascending: true });
+      if (readError) throw new Error(readError.message);
 
-      if (!currentSub) {
-        return new Response(JSON.stringify({ error: "No active subscription" }), { status: 404, headers: corsHeaders });
+      const held = (rows ?? []) as SubscriptionRow[];
+      if (held.length === 0) return json({ error: "No active subscription" }, 404);
+
+      const store = createPaymentStore(db);
+      for (const sub of held) {
+        // Our records change only after the provider confirms the cancellation.
+        if (
+          isRecurringId(sub.razorpay_subscription_id) &&
+          !(await cancelAtProvider(sub.razorpay_subscription_id, AUTH_HEADER, RAZORPAY_API))
+        ) {
+          console.error(`[Razorpay Payments] Cancel not confirmed for subscription ${sub.id}`);
+          return json({
+            error: "The payment provider did not confirm the cancellation, so your subscription is still active. Please try again.",
+          }, 502);
+        }
+        const others = await store.listOthers(user.id, sub.id);
+        const result = await store.apply(
+          {
+            eventId: `user_cancel_${sub.id}`,
+            eventType: "user.cancel",
+            entityId: sub.razorpay_subscription_id,
+            entityType: "subscription",
+            payload: {},
+          },
+          endSubscription(sub, others, "cancelled"),
+          sub,
+          others,
+        );
+        if (result === "stale") {
+          // Usually the provider's own cancellation event was saved first.
+          const { data: latest, error: latestError } = await db.from("subscriptions").select("status").eq("id", sub.id).single();
+          if (latestError || latest.status !== "cancelled") {
+            return json({ error: "Your subscription changed during the cancellation. Refresh the page and try again." }, 409);
+          }
+        }
       }
 
-      // Cancel on Razorpay
-      if (currentSub.razorpay_subscription_id) {
-        await fetch(`${RAZORPAY_API}/subscriptions/${currentSub.razorpay_subscription_id}/cancel`, {
-          method: "POST",
-          headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-          body: JSON.stringify({ cancel_at_cycle_end: false }),
-        }).catch(() => {});
-      }
-
-      // Update DB
-      await db.from("subscriptions").update({
-        status: "cancelled",
-        cancelled_at: new Date().toISOString(),
-      }).eq("id", currentSub.id);
-
-      // Downgrade user to free plan
-      await db.from("users_profile").update({
-        plan: "free",
-        token_bank: 150,
-        updated_at: new Date().toISOString(),
-      }).eq("id", user.id);
-
-      // Record in token ledger
-      await db.from("token_ledger").insert({
-        user_id: user.id,
-        tokens_delta: -150,
-        balance_after: 150,
-        source: "admin_adjustment",
-        plan: "free",
-        description: "Subscription cancelled — moved to free plan",
-      });
-
-      return new Response(JSON.stringify({ success: true, message: "Subscription cancelled" }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return json({ success: true, message: "Subscription cancelled" });
     }
 
     // ════════════════════════════════════════════════════════════
@@ -402,6 +274,9 @@ Deno.serve(async (req: Request) => {
     if (req.method === "POST" && path === "retry-payment") {
       const user = await getUser();
       if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
+
+      const limited = await limitRefusal(db, user.id);
+      if (limited) return limited;
 
       const { subscriptionId } = await req.json();
 
@@ -413,38 +288,36 @@ Deno.serve(async (req: Request) => {
 
       if (!sub) return new Response(JSON.stringify({ error: "Subscription not found" }), { status: 404, headers: corsHeaders });
 
-      // Create new order for retry
-      const orderRes = await fetch(`${RAZORPAY_API}/orders`, {
-        method: "POST",
-        headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: sub.amount,
-          currency: sub.currency || "INR",
-          notes: { user_id: user.id, plan: sub.plan, type: "retry_payment" },
-        }),
-      });
-      const order = await orderRes.json();
-
-      if (!orderRes.ok) {
-        return new Response(JSON.stringify({ error: "Failed to create retry order", details: order }), {
-          status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+      const price = getPlanPrice(sub.plan);
+      if (
+        sub.status !== "pending" || sub.razorpay_subscription_id || !price ||
+        sub.amount !== price.amount || sub.currency !== CURRENCY
+      ) {
+        return json({ error: "This payment cannot be retried. Please choose a plan again." }, 409);
       }
 
-      // Update retry count
-      await db.from("subscriptions").update({
-        retry_count: (sub.retry_count ?? 0) + 1,
-        last_retry_at: new Date().toISOString(),
-        razorpay_order_id: order.id,
-      }).eq("id", sub.id);
+      const lowerPlan = await downgradeRefusal(db, user.id, sub.plan);
+      if (lowerPlan) return lowerPlan;
 
-      return new Response(JSON.stringify({
-        success: true,
-        orderId: order.id,
-        amount: order.amount,
-        currency: order.currency,
-        keyId: RAZORPAY_KEY_ID,
-      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      // An unpaid order stays payable. Reusing it means a late payment still
+      // matches our record and the customer cannot pay two orders.
+      let orderId: string | null = sub.razorpay_order_id;
+      if (!orderId) {
+        const order = await createOrder(price.amount, { user_id: user.id, plan: sub.plan, type: "retry_payment" });
+        if (!order) return json({ error: "The payment order could not be created. You have not been charged." }, 502);
+        const { data: saved, error: saveError } = await db.from("subscriptions")
+          .update({ razorpay_order_id: order.id })
+          .eq("id", sub.id)
+          .eq("status", "pending")
+          .is("razorpay_order_id", null)
+          .select("id");
+        if (saveError || !saved?.length) {
+          return json({ error: "The payment order could not be saved. You have not been charged." }, 500);
+        }
+        orderId = order.id;
+      }
+
+      return json({ success: true, orderId, amount: price.amount, currency: CURRENCY, keyId: RAZORPAY_KEY_ID });
     }
 
     // ════════════════════════════════════════════════════════════
@@ -475,60 +348,6 @@ Deno.serve(async (req: Request) => {
     }
 
     // ════════════════════════════════════════════════════════════
-    // POST /generate-invoice — Generate invoice for a billing cycle
-    // ════════════════════════════════════════════════════════════
-    if (req.method === "POST" && path === "generate-invoice") {
-      const user = await getUser();
-      if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders });
-
-      const { subscriptionId, plan } = await req.json();
-      const planConfig = PLAN_MAP[plan];
-      if (!planConfig) return new Response(JSON.stringify({ error: "Invalid plan" }), { status: 400, headers: corsHeaders });
-
-      // Get user email for customer details
-      const { data: profile } = await db.from("users_profile")
-        .select("email, full_name")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      const invoiceNumber = `INV-${Date.now()}-${user.id.substring(0, 8)}`;
-      const now = new Date();
-      const dueDate = new Date(now);
-      dueDate.setDate(dueDate.getDate() + 7);
-
-      const { data: invoice, error: invErr } = await db.from("invoices").insert({
-        user_id: user.id,
-        subscription_id: subscriptionId || null,
-        invoice_number: invoiceNumber,
-        plan,
-        amount: planConfig.amount,
-        currency: "INR",
-        status: "issued",
-        issued_at: now.toISOString(),
-        due_date: dueDate.toISOString().split("T")[0],
-        line_items: [{
-          description: `${planConfig.name} Plan — Monthly Subscription`,
-          amount: planConfig.amount,
-          currency: "INR",
-          quantity: 1,
-        }],
-        customer_details: {
-          email: profile?.email ?? "",
-          name: profile?.full_name ?? "",
-        },
-      }).select().single();
-
-      if (invErr) {
-        return new Response(JSON.stringify({ error: invErr.message }), { status: 500, headers: corsHeaders });
-      }
-
-      return new Response(JSON.stringify({
-        success: true,
-        invoice: invoice,
-      }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
-    }
-
-    // ════════════════════════════════════════════════════════════
     // GET /subscription — Get current subscription details
     // ════════════════════════════════════════════════════════════
     if (req.method === "GET" && path === "subscription") {
@@ -538,6 +357,7 @@ Deno.serve(async (req: Request) => {
       const { data: sub } = await db.from("subscriptions")
         .select("*")
         .eq("user_id", user.id)
+        .neq("status", "pending") // an unpaid checkout is not a subscription
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();

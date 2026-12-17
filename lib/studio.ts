@@ -31,17 +31,16 @@ export interface StudioGenerateOptions {
   tone?: string;
   keywords?: string;
   userId: string;
-  studioType: StudioType | 'text';
+  workspaceId?: string;
+  studioType: Exclude<StudioType, 'agent'> | 'text';
+  promptFor?: 'text' | 'image' | 'video' | 'audio';
   falModelId?: string;
   negativePrompt?: string;
   guidanceScale?: number;
   seed?: number;
-  numImages?: number;
   imageSize?: string;
   aspectRatio?: string;
   duration?: string;
-  fps?: number;
-  resolution?: string;
   voice?: string;
   speed?: number;
   emotion?: string;
@@ -53,6 +52,8 @@ export interface StudioGenerateOptions {
 export interface StudioGenerateResult {
   success: boolean;
   text?: string;
+  items?: string[];
+  warning?: string;
   imageUrl?: string;
   videoUrl?: string;
   audioUrl?: string;
@@ -74,10 +75,10 @@ export const AGENTS: AgentDef[] = [
   { id: 'creative-director', name: 'Creative Director', icon: 'Palette', description: 'High-level creative concepts & visual direction', systemPrompt: 'creative-director' },
   { id: 'brand-voice-agent', name: 'Brand Voice Agent', icon: 'MessageCircle', description: 'Ensure content matches brand tone & personality', systemPrompt: 'brand-voice-agent' },
   { id: 'seo-agent', name: 'SEO Agent', icon: 'Search', description: 'Optimize content for search engines', systemPrompt: 'seo-agent' },
-  { id: 'keyword-research-agent', name: 'Keyword Research', icon: 'KeyRound', description: 'High-volume, low-competition keywords', systemPrompt: 'keyword-research-agent' },
-  { id: 'hashtag-generator', name: 'Hashtag Generator', icon: 'Hash', description: 'Trending, relevant hashtags for maximum reach', systemPrompt: 'hashtag-generator' },
-  { id: 'trend-hunter', name: 'Trend Hunter', icon: 'TrendingUp', description: 'Identify & leverage current trends', systemPrompt: 'trend-hunter' },
-  { id: 'competitor-analysis', name: 'Competitor Analysis', icon: 'Eye', description: 'Analyze competitors & actionable insights', systemPrompt: 'competitor-analysis' },
+  { id: 'keyword-research-agent', name: 'Keyword Research', icon: 'KeyRound', description: 'Keyword ideas grouped by search intent', systemPrompt: 'keyword-research-agent' },
+  { id: 'hashtag-generator', name: 'Hashtag Generator', icon: 'Hash', description: 'Relevant hashtags for your topic', systemPrompt: 'hashtag-generator' },
+  { id: 'trend-hunter', name: 'Trend Hunter', icon: 'TrendingUp', description: 'Timely angles and formats (no live trend data)', systemPrompt: 'trend-hunter' },
+  { id: 'competitor-analysis', name: 'Competitor Analysis', icon: 'Eye', description: 'Analyzes the competitor details you provide', systemPrompt: 'competitor-analysis' },
   { id: 'audience-research', name: 'Audience Research', icon: 'Users', description: 'Target audiences with demographics & psychographics', systemPrompt: 'audience-research' },
   { id: 'marketing-strategy', name: 'Marketing Strategy', icon: 'Briefcase', description: 'Comprehensive marketing strategies', systemPrompt: 'marketing-strategy' },
   { id: 'content-calendar', name: 'Content Calendar', icon: 'Calendar', description: 'Strategic, detailed content calendars', systemPrompt: 'content-calendar' },
@@ -111,19 +112,24 @@ export const STUDIO_PLATFORMS = [
   { value: 'general', label: 'General' },
 ];
 
-// ── Prompt enhancement modes ──────────────────────────────────
-export const PROMPT_MODES = [
-  { id: 'improve', label: 'Improve Prompt', icon: 'Sparkles' },
-  { id: 'expand', label: 'Expand Prompt', icon: 'Maximize2' },
-  { id: 'simplify', label: 'Simplify Prompt', icon: 'Minimize2' },
-  { id: 'creative', label: 'Creative Mode', icon: 'Palette' },
-  { id: 'professional', label: 'Professional Mode', icon: 'Briefcase' },
-  { id: 'marketing', label: 'Marketing Mode', icon: 'Megaphone' },
-  { id: 'cinematic', label: 'Cinematic Mode', icon: 'Film' },
-  { id: 'photorealistic', label: 'Photorealistic', icon: 'Camera' },
-  { id: 'brand', label: 'Brand Consistency', icon: 'Shield' },
-  { id: 'negative', label: 'Auto Negative', icon: 'Ban' },
+// ── Single-purpose text tools ─────────────────────────────────
+export type TextToolId = 'caption' | 'title' | 'hashtags' | 'description';
+
+export const TEXT_TOOLS: { id: TextToolId; name: string; icon: string; description: string }[] = [
+  { id: 'caption', name: 'Caption', icon: 'MessageCircle', description: 'One caption for the chosen platform' },
+  { id: 'title', name: 'Titles', icon: 'PenTool', description: 'Up to 5 title options to pick from' },
+  { id: 'hashtags', name: 'Hashtags', icon: 'Hash', description: 'Relevant hashtags, sized for the platform' },
+  { id: 'description', name: 'Description', icon: 'FileText', description: 'A clear, informative description' },
 ];
+
+// ── Style words for images: plain text added to the prompt, no AI call ──
+export const STYLE_PRESETS = [
+  { id: 'professional', label: 'Studio photo', words: 'professional photography, studio quality, polished finish' },
+  { id: 'cinematic', label: 'Cinematic', words: 'cinematic lighting, dramatic atmosphere, film grain, depth of field' },
+  { id: 'photorealistic', label: 'Photorealistic', words: 'photorealistic, natural lighting, 85mm lens' },
+  { id: 'creative', label: 'Artistic', words: 'artistic interpretation, unique perspective, imaginative composition' },
+];
+export const COMMON_NEGATIVES = 'blurry, low quality, distorted, watermark, text, logo, deformed, extra limbs, bad anatomy';
 
 // ── Aspect ratios ──────────────────────────────────────────────
 export const ASPECT_RATIOS = [
@@ -153,13 +159,15 @@ export const VOICE_OPTIONS = [
 // ── Emotions ───────────────────────────────────────────────────
 export const EMOTIONS = ['Neutral', 'Happy', 'Sad', 'Angry', 'Surprised', 'Calm', 'Excited'];
 
+export const DEFAULT_MODELS = { image: 'flux-dev', video: 'kling-25-turbo', audio: 'elevenlabs' } as const;
+
 // ── Fetch Fal.ai models from DB ────────────────────────────────
-export async function fetchFalModels(category?: string): Promise<FalModel[]> {
-  let query = supabase.from('fal_models').select('*').eq('is_active', true).order('sort_order');
-  if (category) query = query.eq('category', category);
-  const { data, error } = await query;
-  if (error) return [];
-  return data ?? [];
+export async function fetchFalModels(category: string): Promise<{ models: FalModel[]; error: string | null }> {
+  const { data, error } = await supabase.from('fal_models').select('*').eq('is_active', true).eq('category', category).order('sort_order');
+  if (error) return { models: [], error: error.message };
+  // "Auto" entries only point to one fixed model, and Whisper turns speech into text
+  const models = (data ?? []).filter((m: FalModel) => !m.model_key.startsWith('auto-') && m.model_key !== 'whisper');
+  return { models, error: null };
 }
 
 // ── Generate via AI Studio ─────────────────────────────────────
@@ -191,41 +199,38 @@ export async function studioGenerate(options: StudioGenerateOptions): Promise<St
 }
 
 // ── Save to library ────────────────────────────────────────────
+// Images, video and audio are read through generation_id; the library table has no URL column.
 export async function saveToStudioLibrary(params: {
   userId: string;
+  workspaceId?: string;
   content: string;
-  outputUrl?: string;
   title: string;
   platform: string;
   contentType: string;
-  studioType: string;
-  falModelId?: string;
   generationId?: string;
   tags?: string[];
-  isFavorite?: boolean;
 }) {
   return supabase.from('ai_content_library').insert({
     user_id: params.userId,
+    workspace_id: params.workspaceId ?? null,
     content: params.content,
-    output_url: params.outputUrl ?? null,
     title: params.title,
     platform: params.platform,
     content_type: params.contentType,
     generation_id: params.generationId ?? null,
     tags: params.tags ?? [],
-    is_favorite: params.isFavorite ?? false,
   }).select().single();
 }
 
 // ── Fetch generation history ───────────────────────────────────
 export async function fetchStudioHistory(userId: string, studioType?: string, limit = 20) {
   let query = supabase.from('ai_generations')
-    .select('id, prompt, output, output_url, platform, content_type, provider_slug, fal_model_id, studio_type, total_tokens, latency_ms, created_at')
+    .select('id, prompt, output, output_url, platform, content_type, provider_slug, fal_model_id, studio_type, tokens_used, created_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(limit);
   if (studioType) query = query.eq('studio_type', studioType);
   const { data, error } = await query;
-  if (error) return [];
+  if (error) console.error('[AI Studio] Could not load history:', error.message);
   return data ?? [];
 }

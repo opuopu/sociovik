@@ -13,7 +13,7 @@ import { useToast } from '@/hooks/use-toast';
 import {
   Inbox, MessageSquare, AtSign, Star, Send, Search, Filter,
   ChevronDown, RefreshCw, MoreVertical, Check, CheckCheck,
-  Tag, UserCheck, AlignLeft, Clock, Sparkles, Bookmark,
+  Tag, UserCheck, AlignLeft, Clock, Bookmark,
   AlertCircle, Archive, X, Plus, Circle,
 } from 'lucide-react';
 
@@ -41,39 +41,12 @@ const PRIORITY_COLORS: Record<string, string> = {
   high:   'text-orange-500', urgent: 'text-red-500',
 };
 
-const DEMO_CONVERSATIONS = [
-  { id: 'd1', platform: 'instagram', contact_name: 'Priya Sharma', contact_handle: '@priya.sh', last_message: 'Love this product! Can I get a discount code? 😊', last_message_at: new Date(Date.now() - 300000).toISOString(), message_type: 'comment', status: 'open', is_starred: true, is_read: false, priority: 'high', sentiment: 'positive', assigned_to: null, labels: ['VIP'] },
-  { id: 'd2', platform: 'facebook', contact_name: 'Rahul Verma', contact_handle: 'rahul.verma', last_message: 'I placed an order 3 days ago and still no update. This is frustrating!', last_message_at: new Date(Date.now() - 900000).toISOString(), message_type: 'message', status: 'open', is_starred: false, is_read: false, priority: 'urgent', sentiment: 'negative', assigned_to: null, labels: ['Support'] },
-  { id: 'd3', platform: 'twitter', contact_name: 'Anita Desai', contact_handle: '@anitad_official', last_message: "Just tried your new service and it's amazing! Highly recommend 🔥", last_message_at: new Date(Date.now() - 3600000).toISOString(), message_type: 'mention', status: 'open', is_starred: false, is_read: true, priority: 'normal', sentiment: 'positive', assigned_to: null, labels: [] },
-  { id: 'd4', platform: 'google_business', contact_name: 'Mohammed Ali', contact_handle: null, last_message: '4 stars - Great service but delivery was delayed by a day.', last_message_at: new Date(Date.now() - 7200000).toISOString(), message_type: 'review', status: 'open', is_starred: false, is_read: true, priority: 'normal', sentiment: 'neutral', assigned_to: null, labels: ['Review'] },
-  { id: 'd5', platform: 'whatsapp', contact_name: 'Sunita Patel', contact_handle: '+91 98765 43210', last_message: 'Hi, when will my order #4521 be delivered?', last_message_at: new Date(Date.now() - 10800000).toISOString(), message_type: 'dm', status: 'pending', is_starred: false, is_read: true, priority: 'high', sentiment: 'neutral', assigned_to: null, labels: ['Order'] },
-  { id: 'd6', platform: 'linkedin', contact_name: 'Kiran Rao', contact_handle: 'kiran-rao-mktg', last_message: 'Would love to explore a partnership opportunity with your brand.', last_message_at: new Date(Date.now() - 86400000).toISOString(), message_type: 'message', status: 'open', is_starred: true, is_read: true, priority: 'normal', sentiment: 'positive', assigned_to: null, labels: ['Partnership'] },
-];
-
-const DEMO_MESSAGES: Record<string, any[]> = {
-  d1: [
-    { id: 'm1', direction: 'inbound',  content: 'Wow, love your latest reel! So creative 🎉', created_at: new Date(Date.now() - 600000).toISOString(), is_internal_note: false },
-    { id: 'm2', direction: 'inbound',  content: 'Love this product! Can I get a discount code? 😊', created_at: new Date(Date.now() - 300000).toISOString(), is_internal_note: false },
-  ],
-  d2: [
-    { id: 'm3', direction: 'inbound',  content: 'Hi, I placed order #9832 three days ago.', created_at: new Date(Date.now() - 1800000).toISOString(), is_internal_note: false },
-    { id: 'm4', direction: 'outbound', content: 'Hi Rahul! We apologize for the delay. Let me check your order status right now.', created_at: new Date(Date.now() - 1200000).toISOString(), is_internal_note: false },
-    { id: 'm5', direction: 'inbound',  content: 'I placed an order 3 days ago and still no update. This is frustrating!', created_at: new Date(Date.now() - 900000).toISOString(), is_internal_note: false },
-  ],
-};
-
 const QUICK_REPLIES = [
   "Thanks for reaching out! We'll get back to you within 24 hours.",
   "Hi! Thank you for your kind words. We're glad you love our products! 😊",
   "We apologize for the inconvenience. Let us resolve this for you right away.",
   "Thank you for your review! We're continuously working to improve our service.",
 ];
-
-const AI_REPLY_MAP: Record<string, string> = {
-  positive: "Thank you so much for your kind words! 😊 We're thrilled you had a great experience. Your support means the world to us. Stay tuned for more exciting updates!",
-  neutral:  "Thank you for your feedback! We appreciate you taking the time to share your experience. We're working on improving our service continuously. Feel free to reach out if you need anything!",
-  negative: "We sincerely apologize for this experience and completely understand your frustration. This is not the standard we hold ourselves to. Please DM us your order details so we can resolve this immediately. 🙏",
-};
 
 // ── Conversation Row ──────────────────────────────────────────────────────────
 function ConvRow({ conv, active, onClick }: { conv: any; active: boolean; onClick: () => void }) {
@@ -92,7 +65,7 @@ function ConvRow({ conv, active, onClick }: { conv: any; active: boolean; onClic
         <div className="relative flex-shrink-0">
           <div className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-white text-sm"
             style={{ backgroundColor: pm.color }}>
-            {conv.contact_name[0].toUpperCase()}
+            {(conv.contact_name ?? '?')[0].toUpperCase()}
           </div>
           <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white flex items-center justify-center"
             style={{ backgroundColor: pm.color }}>
@@ -142,9 +115,9 @@ export default function InboxPage() {
   const [showUnread, setShowUnread] = useState(false);
   const [showStarred, setShowStarred] = useState(false);
   const [reply, setReply] = useState('');
-  const [isNote, setIsNote] = useState(false);
   const [sending, setSending] = useState(false);
-  const [aiGenerating, setAiGenerating] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [savedRepliesOpen, setSavedRepliesOpen] = useState(false);
   const [newConvOpen, setNewConvOpen] = useState(false);
   const [newConvForm, setNewConvForm] = useState({ platform: 'instagram', contact_name: '', message_type: 'message', last_message: '' });
@@ -152,30 +125,37 @@ export default function InboxPage() {
 
   const loadConversations = async () => {
     if (!workspace) {
-      setConversations(DEMO_CONVERSATIONS);
+      setConversations([]);
       setLoading(false);
       return;
     }
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('inbox_conversations')
       .select('*')
       .eq('workspace_id', workspace.id)
       .order('last_message_at', { ascending: false })
       .limit(100);
-    setConversations(data && data.length > 0 ? data : DEMO_CONVERSATIONS);
+    if (error) {
+      setLoadError(error.message);
+      setConversations([]);
+    } else {
+      setLoadError(null);
+      setConversations(data ?? []);
+    }
     setLoading(false);
   };
 
   const loadMessages = async (convId: string) => {
-    if (convId.startsWith('d')) {
-      setMessages(DEMO_MESSAGES[convId] ?? []);
-      return;
-    }
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('inbox_messages')
       .select('*')
       .eq('conversation_id', convId)
       .order('created_at');
+    if (error) {
+      setMessages([]);
+      toast({ title: 'Could not load messages', description: error.message, variant: 'destructive' });
+      return;
+    }
     setMessages(data ?? []);
   };
 
@@ -183,85 +163,99 @@ export default function InboxPage() {
   useEffect(() => { if (activeConv) loadMessages(activeConv.id); }, [activeConv]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
-  const handleSelectConv = (conv: any) => {
+  const handleSelectConv = async (conv: any) => {
     setActiveConv(conv);
-    // Mark as read locally
+    if (conv.is_read) return;
     setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, is_read: true } : c));
-    if (!conv.id.startsWith('d') && workspace) {
-      supabase.from('inbox_conversations').update({ is_read: true }).eq('id', conv.id);
+    const { error } = await supabase.from('inbox_conversations').update({ is_read: true }).eq('id', conv.id);
+    if (error) {
+      setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, is_read: false } : c));
+      toast({ title: 'Could not mark as read', description: error.message, variant: 'destructive' });
     }
   };
 
+  // No message provider is connected, so a reply is stored as an internal note only.
   const handleSend = async () => {
-    if (!reply.trim() || !activeConv) return;
+    if (!reply.trim() || !activeConv || !workspace || !user) return;
     setSending(true);
-    const msg = {
-      id: `local_${Date.now()}`,
+    const content = reply.trim();
+    const { data, error } = await supabase.from('inbox_messages').insert({
       conversation_id: activeConv.id,
-      content: reply,
+      workspace_id: workspace.id,
+      content,
       direction: 'outbound',
-      is_internal_note: isNote,
-      created_at: new Date().toISOString(),
-    };
-    setMessages(prev => [...prev, msg]);
-    setReply('');
-
-    if (!activeConv.id.startsWith('d') && workspace) {
-      await supabase.from('inbox_messages').insert({
-        conversation_id: activeConv.id,
-        workspace_id: workspace.id,
-        content: reply,
-        direction: 'outbound',
-        is_internal_note: isNote,
-        sent_by: user!.id,
-      });
-      await supabase.from('inbox_conversations').update({ last_message: reply.slice(0, 100), last_message_at: new Date().toISOString() }).eq('id', activeConv.id);
+      is_internal_note: true,
+      sent_by: user.id,
+    }).select().single();
+    if (error) {
+      setSending(false);
+      toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
+      return;
     }
+    setMessages(prev => [...prev, data]);
+    setReply('');
+    const { error: updErr } = await supabase.from('inbox_conversations')
+      .update({ last_message: content.slice(0, 100), last_message_at: new Date().toISOString() })
+      .eq('id', activeConv.id);
     setSending(false);
-    toast({ title: isNote ? 'Internal note added' : 'Reply sent' });
-  };
-
-  const handleAIReply = async () => {
-    if (!activeConv) return;
-    setAiGenerating(true);
-    await new Promise(r => setTimeout(r, 700));
-    const sentiment = activeConv.sentiment ?? 'neutral';
-    setReply(AI_REPLY_MAP[sentiment] ?? AI_REPLY_MAP.neutral);
-    setAiGenerating(false);
+    if (updErr) {
+      toast({ title: 'Note saved, but the conversation was not updated', description: updErr.message, variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Internal note saved (not sent)' });
   };
 
   const handleToggleStar = async (conv: any) => {
     const newVal = !conv.is_starred;
     setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, is_starred: newVal } : c));
-    if (!conv.id.startsWith('d') && workspace) {
-      await supabase.from('inbox_conversations').update({ is_starred: newVal }).eq('id', conv.id);
+    setActiveConv((a: any) => a && a.id === conv.id ? { ...a, is_starred: newVal } : a);
+    const { error } = await supabase.from('inbox_conversations').update({ is_starred: newVal }).eq('id', conv.id);
+    if (error) {
+      setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, is_starred: !newVal } : c));
+      setActiveConv((a: any) => a && a.id === conv.id ? { ...a, is_starred: !newVal } : a);
+      toast({ title: 'Could not update star', description: error.message, variant: 'destructive' });
     }
   };
 
   const handleClose = async (conv: any) => {
-    setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, status: 'closed' } : c));
-    if (!conv.id.startsWith('d') && workspace) {
-      await supabase.from('inbox_conversations').update({ status: 'closed' }).eq('id', conv.id);
+    const { error } = await supabase.from('inbox_conversations').update({ status: 'closed' }).eq('id', conv.id);
+    if (error) {
+      toast({ title: 'Could not close conversation', description: error.message, variant: 'destructive' });
+      return;
     }
+    setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, status: 'closed' } : c));
     if (activeConv?.id === conv.id) setActiveConv(null);
     toast({ title: 'Conversation closed' });
   };
 
   const handleCreateConv = async () => {
-    if (!workspace || !newConvForm.contact_name.trim()) return;
-    const { data } = await supabase.from('inbox_conversations').insert({
+    if (!workspace || !newConvForm.contact_name.trim() || !newConvForm.last_message.trim()) return;
+    setCreating(true);
+    const { data, error } = await supabase.from('inbox_conversations').insert({
       workspace_id: workspace.id,
       platform: newConvForm.platform,
-      contact_name: newConvForm.contact_name,
-      last_message: newConvForm.last_message || '(no message)',
+      contact_name: newConvForm.contact_name.trim(),
+      last_message: newConvForm.last_message.trim(),
       message_type: newConvForm.message_type,
       status: 'open',
       is_read: false,
     }).select().single();
-    if (data) {
-      setConversations(prev => [data, ...prev]);
-      setActiveConv(data);
+    if (error || !data) {
+      setCreating(false);
+      toast({ title: 'Could not create conversation', description: error?.message, variant: 'destructive' });
+      return;
     }
+    const { error: msgErr } = await supabase.from('inbox_messages').insert({
+      conversation_id: data.id,
+      workspace_id: workspace.id,
+      content: newConvForm.last_message.trim(),
+      direction: 'inbound',
+      is_internal_note: false,
+    });
+    setCreating(false);
+    if (msgErr) toast({ title: 'Conversation created, but its first message was not saved', description: msgErr.message, variant: 'destructive' });
+    setConversations(prev => [data, ...prev]);
+    setActiveConv(data);
     setNewConvOpen(false);
     setNewConvForm({ platform: 'instagram', contact_name: '', message_type: 'message', last_message: '' });
   };
@@ -272,7 +266,7 @@ export default function InboxPage() {
     if (filterPlatform !== 'all' && c.platform !== filterPlatform) return false;
     if (filterStatus !== 'all' && c.status !== filterStatus) return false;
     if (filterType !== 'all' && c.message_type !== filterType) return false;
-    if (search && !c.contact_name.toLowerCase().includes(search.toLowerCase()) && !c.last_message.toLowerCase().includes(search.toLowerCase())) return false;
+    if (search && !(c.contact_name ?? '').toLowerCase().includes(search.toLowerCase()) && !(c.last_message ?? '').toLowerCase().includes(search.toLowerCase())) return false;
     return true;
   });
 
@@ -323,6 +317,15 @@ export default function InboxPage() {
               <option value="comment">Comments</option>
               <option value="mention">Mentions</option>
               <option value="review">Reviews</option>
+              <option value="dm">Direct messages</option>
+            </select>
+            <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
+              className="flex-1 h-7 px-2 border border-gray-200 rounded-lg text-[11px] text-gray-600 focus:outline-none">
+              <option value="all">All status</option>
+              <option value="open">Open</option>
+              <option value="pending">Pending</option>
+              <option value="snoozed">Snoozed</option>
+              <option value="closed">Closed</option>
             </select>
           </div>
         </div>
@@ -331,10 +334,22 @@ export default function InboxPage() {
         <div className="flex-1 overflow-y-auto">
           {loading ? (
             <div className="flex justify-center py-8"><div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+          ) : loadError ? (
+            <div className="flex flex-col items-center py-12 text-center px-4">
+              <AlertCircle className="w-10 h-10 text-red-200 mb-2" />
+              <p className="text-xs text-red-500">Could not load conversations</p>
+              <p className="text-[11px] text-gray-400 mt-1">{loadError}</p>
+            </div>
+          ) : conversations.length === 0 ? (
+            <div className="flex flex-col items-center py-12 text-center px-4">
+              <Inbox className="w-10 h-10 text-gray-200 mb-2" />
+              <p className="text-xs font-semibold text-gray-500">No messages yet</p>
+              <p className="text-[11px] text-gray-400 mt-1">Messages from the social networks are not connected yet. Conversations you add manually will appear here.</p>
+            </div>
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center py-12 text-center px-4">
               <Inbox className="w-10 h-10 text-gray-200 mb-2" />
-              <p className="text-xs text-gray-400">No conversations found</p>
+              <p className="text-xs text-gray-400">No conversations match the filters</p>
             </div>
           ) : filtered.map(conv => (
             <ConvRow key={conv.id} conv={conv} active={activeConv?.id === conv.id} onClick={() => handleSelectConv(conv)} />
@@ -350,7 +365,7 @@ export default function InboxPage() {
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-white text-sm"
                 style={{ backgroundColor: PLATFORM_META[activeConv.platform]?.color ?? '#6b7280' }}>
-                {activeConv.contact_name[0].toUpperCase()}
+                {(activeConv.contact_name ?? '?')[0].toUpperCase()}
               </div>
               <div>
                 <p className="text-sm font-semibold text-gray-900">{activeConv.contact_name}</p>
@@ -397,7 +412,7 @@ export default function InboxPage() {
                     ? 'bg-blue-600 text-white'
                     : 'bg-white border border-gray-100 text-gray-800'
                 }`}>
-                  {msg.is_internal_note && <p className="text-[10px] font-semibold mb-1 opacity-60">Internal Note</p>}
+                  {msg.is_internal_note && <p className="text-[10px] font-semibold mb-1 opacity-60">Internal note (not sent)</p>}
                   <p className="text-sm leading-relaxed">{msg.content}</p>
                   <p className={`text-[10px] mt-1 ${msg.direction === 'outbound' && !msg.is_internal_note ? 'text-blue-200' : 'text-gray-400'}`}>
                     {new Date(msg.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
@@ -410,33 +425,21 @@ export default function InboxPage() {
 
           {/* Reply bar */}
           <div className="border-t border-gray-100 bg-white p-4 space-y-2">
-            <div className="flex items-center gap-2 mb-2">
-              <button onClick={() => setIsNote(false)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium ${!isNote ? 'bg-blue-50 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}>
-                Reply
-              </button>
-              <button onClick={() => setIsNote(true)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium ${isNote ? 'bg-amber-50 text-amber-700' : 'text-gray-500 hover:bg-gray-100'}`}>
-                Internal Note
-              </button>
-            </div>
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              Message sending is not connected yet. What you write here is saved as an internal note (not sent).
+            </p>
             <textarea value={reply} onChange={e => setReply(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSend(); }}
-              placeholder={isNote ? 'Add internal note (not visible to customer)…' : 'Type your reply… (Ctrl+Enter to send)'}
-              className={`w-full px-3 py-2 border rounded-xl text-sm resize-none focus:outline-none focus:ring-2 min-h-[72px] ${
-                isNote ? 'border-amber-200 bg-amber-50 focus:ring-amber-300' : 'border-gray-200 focus:ring-blue-500'
-              }`} />
+              placeholder="Write an internal note… (Ctrl+Enter to save)"
+              className="w-full px-3 py-2 border border-amber-200 bg-amber-50 rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-amber-300 min-h-[72px]" />
             <div className="flex items-center justify-between">
               <div className="flex gap-2">
-                <Button variant="ghost" size="sm" className="h-8 text-xs text-blue-600" onClick={handleAIReply} disabled={aiGenerating}>
-                  {aiGenerating ? <RefreshCw className="w-3.5 h-3.5 animate-spin mr-1" /> : <Sparkles className="w-3.5 h-3.5 mr-1" />}AI Reply
-                </Button>
                 <Button variant="ghost" size="sm" className="h-8 text-xs text-gray-500" onClick={() => setSavedRepliesOpen(true)}>
                   <Bookmark className="w-3.5 h-3.5 mr-1" />Quick Replies
                 </Button>
               </div>
               <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleSend} disabled={sending || !reply.trim()}>
-                {sending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <><Send className="w-4 h-4 mr-1.5" />Send</>}
+                {sending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <><Send className="w-4 h-4 mr-1.5" />Save note</>}
               </Button>
             </div>
           </div>
@@ -492,9 +495,15 @@ export default function InboxPage() {
                 </SelectContent>
               </Select>
             </div>
+            <div>
+              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">First message *</label>
+              <textarea value={newConvForm.last_message} onChange={e => setNewConvForm({ ...newConvForm, last_message: e.target.value })}
+                placeholder="What did the customer write?"
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[72px]" />
+            </div>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setNewConvOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCreateConv} disabled={!newConvForm.contact_name.trim()}>Create</Button>
+              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCreateConv} disabled={creating || !newConvForm.contact_name.trim() || !newConvForm.last_message.trim()}>{creating ? 'Creating…' : 'Create'}</Button>
             </div>
           </div>
         </DialogContent>

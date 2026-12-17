@@ -4,18 +4,14 @@ import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
-import { PLATFORM_PUBLISH_CONFIG, STATUS_CONFIG } from '@/lib/publish';
+import { PLATFORM_PUBLISH_CONFIG } from '@/lib/publish';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import {
-  FileText, Trash2, Edit3, Check, X, Copy, Loader2, Send,
-  Clock, RefreshCw, Search, AlignLeft, Calendar, RotateCcw,
-  ChevronDown, History, CheckCircle, AlertCircle,
-} from 'lucide-react';
+import { FileText, Trash2, Edit3, Check, X, Copy, Loader2, Send, Clock, RefreshCw, Search, CheckCircle } from 'lucide-react';
 import Link from 'next/link';
 
 interface Draft {
@@ -25,27 +21,23 @@ interface Draft {
   platform: string;
   content_type: string;
   status: string;
-  approval_status?: string;
+  generation_id?: string | null;
   created_at: string;
   updated_at: string;
   workspace_id?: string;
   user_id?: string;
 }
 
-const APPROVAL_CONFIG: Record<string, { label: string; color: string; bg: string; border: string; icon: any }> = {
-  pending:   { label: 'Pending Review',  color: 'text-amber-700',  bg: 'bg-amber-50',  border: 'border-amber-100', icon: Clock },
-  approved:  { label: 'Approved',        color: 'text-green-700',  bg: 'bg-green-50',  border: 'border-green-100', icon: CheckCircle },
-  rejected:  { label: 'Rejected',        color: 'text-red-700',    bg: 'bg-red-50',    border: 'border-red-100',   icon: AlertCircle },
-  none:      { label: 'No Review',       color: 'text-gray-500',   bg: 'bg-gray-50',   border: 'border-gray-100',  icon: FileText },
-};
-
 export default function DraftsPage() {
   const { user } = useAuth();
-  const { workspace } = useWorkspace();
+  const { workspace, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
 
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
   const [editTitle, setEditTitle] = useState('');
@@ -57,27 +49,30 @@ export default function DraftsPage() {
   const autoSaveRef = useRef<NodeJS.Timeout | null>(null);
 
   const fetchDrafts = async () => {
-    if (!user || !workspace) return;
-    let query = supabase.from('ai_drafts').select('*').order('updated_at', { ascending: false });
-    const { data: wsData } = await supabase.from('ai_drafts').select('id').eq('workspace_id', workspace.id).limit(1);
-    if ((wsData ?? []).length > 0) {
-      query = query.eq('workspace_id', workspace.id);
-    } else {
-      query = query.eq('user_id', user.id);
-    }
-    const { data } = await query;
+    if (!user || workspaceLoading) return;
+    if (!workspace) { setDrafts([]); setLoading(false); return; }
+    // Drafts saved before workspaces existed have no workspace_id, so their owner still sees them
+    const { data, error } = await supabase.from('ai_drafts').select('*')
+      .or(`workspace_id.eq.${workspace.id},and(workspace_id.is.null,user_id.eq.${user.id})`)
+      .order('updated_at', { ascending: false });
+    setLoadError(error?.message ?? '');
     setDrafts(data ?? []);
     setLoading(false);
   };
 
-  useEffect(() => { fetchDrafts(); }, [user, workspace]);
+  useEffect(() => { fetchDrafts(); }, [user, workspace, workspaceLoading]);
+
+  const showError = (title: string, message: string) => toast({ title, description: message, variant: 'destructive' });
 
   // Auto-save when editing
   useEffect(() => {
-    if (!editingId) return;
+    const original = drafts.find((d) => d.id === editingId);
+    if (!editingId || !original || (saveState === 'idle' && editContent === original.content && editTitle === (original.title ?? ''))) return;
     if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
     autoSaveRef.current = setTimeout(async () => {
-      await supabase.from('ai_drafts').update({ content: editContent, title: editTitle, updated_at: new Date().toISOString() }).eq('id', editingId);
+      setSaveState('saving');
+      const { error } = await supabase.from('ai_drafts').update({ content: editContent, title: editTitle, updated_at: new Date().toISOString() }).eq('id', editingId);
+      setSaveState(error ? 'error' : 'saved');
     }, 1500);
     return () => { if (autoSaveRef.current) clearTimeout(autoSaveRef.current); };
   }, [editContent, editTitle, editingId]);
@@ -85,10 +80,22 @@ export default function DraftsPage() {
   const startEdit = (draft: Draft) => {
     setEditingId(draft.id);
     setEditContent(draft.content);
-    setEditTitle(draft.title);
+    setEditTitle(draft.title ?? '');
+    setSaveState('idle');
+  };
+
+  // Auto-save may already have stored the edit, so the original text is written back
+  const discardEdit = async (draft: Draft) => {
+    if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
+    if (saveState !== 'idle') {
+      const { error } = await supabase.from('ai_drafts').update({ content: draft.content, title: draft.title, updated_at: draft.updated_at }).eq('id', draft.id);
+      if (error) { showError('Could not discard your changes', error.message); return; }
+    }
+    setEditingId(null);
   };
 
   const saveEdit = async (id: string) => {
+    if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
     setSaving(true);
     const { error } = await supabase.from('ai_drafts').update({
       content: editContent,
@@ -104,13 +111,15 @@ export default function DraftsPage() {
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('ai_drafts').delete().eq('id', id);
+    if (!window.confirm('Delete this draft?')) return;
+    const { error } = await supabase.from('ai_drafts').delete().eq('id', id);
+    if (error) { showError('Could not delete the draft', error.message); return; }
     setDrafts((prev) => prev.filter((d) => d.id !== id));
     toast({ title: 'Draft deleted' });
   };
 
   const handleDuplicate = async (draft: Draft) => {
-    await supabase.from('ai_drafts').insert({
+    const { error } = await supabase.from('ai_drafts').insert({
       user_id: user!.id,
       workspace_id: workspace?.id,
       title: `${draft.title} (Copy)`,
@@ -119,6 +128,7 @@ export default function DraftsPage() {
       content_type: draft.content_type,
       status: 'draft',
     });
+    if (error) { showError('Could not duplicate the draft', error.message); return; }
     fetchDrafts();
     toast({ title: 'Draft duplicated' });
   };
@@ -130,34 +140,55 @@ export default function DraftsPage() {
     toast({ title: 'Copied to clipboard' });
   };
 
-  const handleMoveToSchedule = async (draft: Draft) => {
-    await supabase.from('publishing_posts').insert({
-      user_id: user!.id,
+  const handleMoveToPublish = async (draft: Draft) => {
+    if (!user || busyId) return;
+    if (!PLATFORM_PUBLISH_CONFIG[draft.platform]) {
+      showError('This draft has no publishing platform', 'Copy the text and choose an account in the composer.');
+      return;
+    }
+    setBusyId(draft.id);
+    const { data: existing, error: checkError } = await supabase.from('publishing_posts').select('id').eq('draft_id', draft.id).limit(1);
+    if (checkError || existing?.length) {
+      setBusyId(null);
+      if (checkError) showError('Could not send the draft', checkError.message);
+      else toast({ title: 'This draft is already in Publish' });
+      return;
+    }
+    const { error } = await supabase.from('publishing_posts').insert({
+      user_id: user.id,
       workspace_id: workspace?.id,
+      draft_id: draft.id,
+      generation_id: draft.generation_id ?? null,
       title: draft.title,
       content: draft.content,
       platform: draft.platform,
       status: 'draft',
     });
-    await supabase.from('ai_drafts').update({ status: 'scheduled' }).eq('id', draft.id);
-    fetchDrafts();
-    toast({ title: 'Moved to publish queue' });
+    setBusyId(null);
+    if (error) { showError('Could not send the draft', error.message); return; }
+    toast({ title: 'Added to Publish as a draft post', description: 'It is not scheduled yet. Choose an account and time in Publish.' });
   };
 
   const handleRequestApproval = async (draft: Draft) => {
-    if (!workspace) return;
-    await supabase.from('post_approvals').insert({
-      post_id: draft.id,
+    if (!workspace || !user || busyId) return;
+    setBusyId(draft.id);
+    const { error } = await supabase.from('approval_workflows').insert({
       workspace_id: workspace.id,
-      status: 'pending',
+      title: draft.title || 'Untitled draft',
+      content: draft.content,
+      platform: draft.platform,
+      status: 'pending_review',
+      created_by: user.id,
     });
-    await supabase.from('ai_drafts').update({ approval_status: 'pending' }).eq('id', draft.id);
-    fetchDrafts();
-    toast({ title: 'Approval requested' });
+    setBusyId(null);
+    if (error) { showError('Could not request approval', error.message); return; }
+    toast({ title: 'Approval requested', description: 'Follow it on the Approvals page.' });
   };
 
   const handleBulkDelete = async () => {
-    await supabase.from('ai_drafts').delete().in('id', Array.from(selected));
+    if (!window.confirm(`Delete ${selected.size} draft(s)?`)) return;
+    const { error } = await supabase.from('ai_drafts').delete().in('id', Array.from(selected));
+    if (error) { showError('Could not delete the drafts', error.message); return; }
     setDrafts((prev) => prev.filter((d) => !selected.has(d.id)));
     setSelected(new Set());
     toast({ title: `${selected.size} drafts deleted` });
@@ -210,6 +241,11 @@ export default function DraftsPage() {
 
       {loading ? (
         <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+      ) : loadError ? (
+        <div role="alert" className="text-center py-12 bg-red-50 rounded-2xl border border-red-100 px-6">
+          <p className="text-sm font-medium text-red-700">Could not load your drafts</p>
+          <p className="text-xs text-red-600 mt-1">{loadError}</p>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <FileText className="w-12 h-12 text-gray-200 mb-3" />
@@ -223,9 +259,6 @@ export default function DraftsPage() {
         <div className="space-y-3">
           {filtered.map((draft) => {
             const pc = PLATFORM_PUBLISH_CONFIG[draft.platform];
-            const approvalKey = draft.approval_status ?? 'none';
-            const approvalCfg = APPROVAL_CONFIG[approvalKey] ?? APPROVAL_CONFIG.none;
-            const ApprovalIcon = approvalCfg.icon;
             const isEditing = editingId === draft.id;
 
             return (
@@ -239,10 +272,13 @@ export default function DraftsPage() {
                       className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[120px]" />
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-gray-400 flex items-center gap-1">
-                        <RefreshCw className="w-3 h-3 animate-spin opacity-60" />Auto-saving…
+                        {saveState === 'saving' ? <><RefreshCw className="w-3 h-3 animate-spin opacity-60" />Saving…</>
+                          : saveState === 'saved' ? <><Check className="w-3 h-3" />Saved</>
+                          : saveState === 'error' ? <span className="text-red-600">Auto-save failed. Use Save to try again.</span>
+                          : 'Changes save automatically'}
                       </span>
                       <div className="flex gap-2">
-                        <Button size="sm" variant="outline" className="h-8 border-gray-200 text-xs" onClick={() => setEditingId(null)}>
+                        <Button size="sm" variant="outline" className="h-8 border-gray-200 text-xs" onClick={() => discardEdit(draft)} disabled={saveState === 'saving'}>
                           <X className="w-3.5 h-3.5 mr-1" />Discard
                         </Button>
                         <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => saveEdit(draft.id)} disabled={saving}>
@@ -263,9 +299,6 @@ export default function DraftsPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <p className="text-sm font-semibold text-gray-900 truncate">{draft.title || 'Untitled draft'}</p>
-                        <Badge className={`text-[10px] border ${approvalCfg.bg} ${approvalCfg.color} ${approvalCfg.border} flex items-center gap-1 flex-shrink-0`}>
-                          <ApprovalIcon className="w-3 h-3" />{approvalCfg.label}
-                        </Badge>
                       </div>
                       <p className="text-xs text-gray-500 line-clamp-2">{draft.content}</p>
                       <div className="flex items-center gap-3 mt-2">
@@ -284,9 +317,11 @@ export default function DraftsPage() {
                         className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md">
                         {copiedId === draft.id ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
-                      <button onClick={() => handleMoveToSchedule(draft)} title="Send to Publish"
+                      <Link href={`/dashboard/publish/compose?draft=${encodeURIComponent(draft.id)}`} title="Use in post"
+                        className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md"><Edit3 className="w-3.5 h-3.5" /></Link>
+                      <button onClick={() => handleMoveToPublish(draft)} disabled={busyId === draft.id} title="Send to Publish"
                         className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-md"><Send className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => handleRequestApproval(draft)} title="Request Approval"
+                      <button onClick={() => handleRequestApproval(draft)} disabled={busyId === draft.id} title="Request Approval"
                         className="p-1.5 text-gray-400 hover:text-purple-600 hover:bg-purple-50 rounded-md"><CheckCircle className="w-3.5 h-3.5" /></button>
                       <button onClick={() => handleDuplicate(draft)} title="Duplicate"
                         className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md"><Copy className="w-3.5 h-3.5" /></button>

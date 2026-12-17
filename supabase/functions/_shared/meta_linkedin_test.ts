@@ -101,14 +101,62 @@ Deno.test("Facebook photo post goes to /photos", async () => {
 });
 
 Deno.test("Instagram creates a container then publishes it", async () => {
-  const m = mockFetch([{ body: { id: "container1" } }, { body: { id: "media1" } }]);
+  const m = mockFetch([{ body: { id: "container1" } }, { body: { status_code: "FINISHED" } }, { body: { id: "media1" } }, { body: { permalink: "https://www.instagram.com/p/AbC123/" } }]);
   try {
     const r = await publishToPlatform("instagram", ctx({ account: { external_id: "ig1" }, mediaUrls: ["https://cdn.example/a.jpg"] }));
     assertEquals(r.id, "media1");
     assertEquals(m.calls[0].url, `${META_GRAPH_URL}/ig1/media`);
     assertEquals(m.calls[0].body, { image_url: "https://cdn.example/a.jpg", caption: "Hello world", access_token: "page-token" });
-    assertEquals(m.calls[1].url, `${META_GRAPH_URL}/ig1/media_publish`);
-    assertEquals(m.calls[1].body, { creation_id: "container1", access_token: "page-token" });
+    assertEquals(m.calls[2].url, `${META_GRAPH_URL}/ig1/media_publish`);
+    assertEquals(m.calls[2].body, { creation_id: "container1", access_token: "page-token" });
+    assertEquals(m.calls[3].url, `${META_GRAPH_URL}/media1?fields=permalink`);
+    assertEquals(r.permalink, "https://www.instagram.com/p/AbC123/");
+  } finally {
+    m.restore();
+  }
+});
+
+Deno.test("Instagram post still succeeds when the link lookup fails", async () => {
+  const m = mockFetch([{ body: { id: "container1" } }, { body: { status_code: "FINISHED" } }, { body: { id: "media1" } }, { status: 500, body: {} }]);
+  try {
+    const r = await publishToPlatform("instagram", ctx({ account: { external_id: "ig1" }, mediaUrls: ["https://cdn.example/a.jpg"] }));
+    assertEquals([r.id, r.permalink], ["media1", ""]);
+  } finally {
+    m.restore();
+  }
+});
+
+Deno.test("Instagram waits until the image is processed before publishing", async () => {
+  const m = mockFetch([
+    { body: { id: "container1" } },
+    { body: { status_code: "IN_PROGRESS" } },
+    { body: { status_code: "FINISHED" } },
+    { body: { id: "media1" } },
+    { body: { permalink: "https://www.instagram.com/p/AbC123/" } },
+  ]);
+  try {
+    const r = await publishToPlatform("instagram", ctx({ account: { external_id: "ig1" }, mediaUrls: ["https://cdn.example/a.jpg"] }));
+    assertEquals(r.id, "media1");
+    assert(m.calls[1].url.startsWith(`${META_GRAPH_URL}/container1?fields=status_code`));
+    assertEquals(m.calls.filter((c) => c.url.endsWith("/media_publish")).length, 1);
+  } finally {
+    m.restore();
+  }
+});
+
+Deno.test("Instagram never publishes a failed image; a not-ready image is retryable", async () => {
+  let m = mockFetch([{ body: { id: "container1" } }, { body: { status_code: "ERROR", status: "Error: bad image" } }]);
+  try {
+    const e = await expectPublishError(publishToPlatform("instagram", ctx({ mediaUrls: ["https://cdn.example/a.jpg"] })));
+    assertEquals([e.auth, e.retryable], [false, false]);
+    assertEquals(m.calls.length, 2);
+  } finally {
+    m.restore();
+  }
+  m = mockFetch([{ body: { id: "container1" } }, { body: { status_code: "FINISHED" } }, { status: 400, body: { error: { code: 9007, message: "Media ID is not available" } } }]);
+  try {
+    const e = await expectPublishError(publishToPlatform("instagram", ctx({ mediaUrls: ["https://cdn.example/a.jpg"] })));
+    assertEquals([e.auth, e.retryable], [false, true]);
   } finally {
     m.restore();
   }

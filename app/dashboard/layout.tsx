@@ -2,14 +2,11 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import dynamic from 'next/dynamic';
 import { useAuth } from '@/lib/auth-context';
 import { WorkspaceProvider } from '@/lib/workspace-context';
 import { Sidebar } from '@/components/sidebar';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { SkeletonStatsRow } from '@/components/ux/skeleton';
-
-const SupportChatbot = dynamic(() => import('@/components/support-chatbot').then(m => m.SupportChatbot), { ssr: false });
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -40,7 +37,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           {children}
         </ErrorBoundary>
       </main>
-      <SupportChatbot />
     </div>
   );
 }

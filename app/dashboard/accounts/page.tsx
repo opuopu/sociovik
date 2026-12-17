@@ -127,7 +127,15 @@ export default function AccountsPage() {
     }
   }, [searchParams]);
 
+  // Clear the loading state if the user comes back with the browser Back button
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) setConnectingPlatform(null); };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, []);
+
   const handleOAuthConnect = async (platform: string) => {
+    let redirecting = false;
     setConnectingPlatform(platform);
     try {
       const result = await initiateOAuth(platform, selectedBrandId || undefined);
@@ -142,13 +150,25 @@ export default function AccountsPage() {
         return;
       }
       if (result.authUrl) {
+        // Keep the loading state until the browser leaves for the platform's login page
+        redirecting = true;
         window.location.href = result.authUrl;
       }
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' });
     } finally {
-      setConnectingPlatform(null);
+      if (!redirecting) setConnectingPlatform(null);
     }
+  };
+
+  const isPlatformConnected = (platform: string) =>
+    accounts.some((a) => a.platform === platform && a.is_active && a.connection_status === 'connected');
+
+  const handlePlatformClick = (platform: string) => {
+    if (connectingPlatform) return;
+    const label = PLATFORM_META[platform]?.label ?? platform;
+    if (isPlatformConnected(platform) && !window.confirm(`${label} is already connected. Connect again or add another ${label} account?`)) return;
+    handleOAuthConnect(platform);
   };
 
   const handleTokenConnect = async () => {
@@ -407,13 +427,13 @@ export default function AccountsPage() {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {ALL_PLATFORMS.map((platform) => {
               const meta = PLATFORM_META[platform];
-              const isConnected = connectedPlatforms.has(platform);
+              const isConnected = isPlatformConnected(platform);
               const isConnecting = connectingPlatform === platform;
               return (
                 <button
                   key={platform}
-                  onClick={() => !isConnecting && handleOAuthConnect(platform)}
-                  disabled={isConnecting}
+                  onClick={() => handlePlatformClick(platform)}
+                  disabled={!!connectingPlatform}
                   className={`relative flex flex-col items-center gap-2.5 p-4 rounded-xl border transition-all text-center ${
                     isConnected
                       ? 'border-green-200 bg-green-50'
@@ -538,18 +558,25 @@ export default function AccountsPage() {
               {ALL_PLATFORMS.map((platform) => {
                 const meta = PLATFORM_META[platform];
                 const isConnecting = connectingPlatform === platform;
+                const isConnected = isPlatformConnected(platform);
                 return (
                   <button
                     key={platform}
-                    onClick={() => { setShowConnectDialog(false); handleOAuthConnect(platform); }}
+                    onClick={() => handlePlatformClick(platform)}
                     disabled={!!connectingPlatform}
-                    className="flex flex-col items-center gap-2 p-3 rounded-xl border border-gray-100 hover:border-blue-200 hover:bg-blue-50 transition-all"
+                    className={`relative flex flex-col items-center gap-2 p-3 rounded-xl border transition-all ${
+                      isConnected ? 'border-green-200 bg-green-50' : 'border-gray-100 hover:border-blue-200 hover:bg-blue-50'
+                    } ${connectingPlatform && !isConnecting ? 'opacity-50' : ''}`}
                   >
+                    {isConnected && <CheckCircle className="absolute top-1.5 right-1.5 w-4 h-4 text-green-500" />}
                     <div className="w-9 h-9 rounded-lg flex items-center justify-center text-lg font-bold text-white"
                       style={{ backgroundColor: meta.color === '#000000' ? '#1a1a1a' : meta.color }}>
                       {isConnecting ? <Loader2 className="w-4 h-4 animate-spin" /> : meta.icon}
                     </div>
                     <span className="text-xs text-gray-600 font-medium leading-tight text-center">{meta.label}</span>
+                    {(isConnecting || isConnected) && (
+                      <span className={`text-xs ${isConnecting ? 'text-blue-600' : 'text-green-600'}`}>{isConnecting ? 'Opening...' : 'Connected'}</span>
+                    )}
                   </button>
                 );
               })}

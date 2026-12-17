@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
+import { parseCustomerCsv } from '@/lib/csv-import';
+import { toCsv } from '@/lib/real-analytics';
 import {
   Users, Plus, Trash2, Upload, Search, Tag, Phone, Mail,
   Download, RefreshCw, Edit3, X, Check, Star,
@@ -30,21 +32,30 @@ export default function CustomersPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [form, setForm] = useState({ name: '', email: '', phone: '', tags: '' });
   const [csvText, setCsvText] = useState('');
+  const [unsubscribed, setUnsubscribed] = useState<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = async () => {
-    if (!workspace) return;
-    const { data } = await supabase.from('review_customers').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
+    if (!workspace) { setLoading(false); return; }
+    const { data, error } = await supabase.from('review_customers').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
+    if (error) {
+      toast({ title: 'Could not load customers', description: error.message, variant: 'destructive' });
+    }
     setCustomers(data ?? []);
+    // Only managers can read the unsubscribe list; for others it stays empty.
+    const { data: unsub } = await supabase.from('email_unsubscribes').select('email').eq('workspace_id', workspace.id);
+    setUnsubscribed(new Set((unsub ?? []).map((u: { email: string }) => u.email)));
     setLoading(false);
   };
+
+  const isUnsubscribed = (c: Customer) => !!c.email && unsubscribed.has(c.email.trim().toLowerCase());
 
   useEffect(() => { load(); }, [workspace]);
 
   const handleCreate = async () => {
     if (!workspace || !form.name.trim()) return;
     setSaving(true);
-    await supabase.from('review_customers').insert({
+    const { error } = await supabase.from('review_customers').insert({
       workspace_id: workspace.id,
       name: form.name.trim(),
       email: form.email.trim() || null,
@@ -53,6 +64,10 @@ export default function CustomersPage() {
       source: 'manual',
     });
     setSaving(false);
+    if (error) {
+      toast({ title: 'Could not add customer', description: error.message, variant: 'destructive' });
+      return;
+    }
     setCreateOpen(false);
     setForm({ name: '', email: '', phone: '', tags: '' });
     load();
@@ -62,52 +77,64 @@ export default function CustomersPage() {
   const handleCSVImport = async () => {
     if (!workspace || !csvText.trim()) return;
     setSaving(true);
-    const lines = csvText.trim().split('\n');
-    const header = lines[0].split(',').map(h => h.trim().toLowerCase());
-    const nameIdx = header.indexOf('name');
-    const emailIdx = header.indexOf('email');
-    const phoneIdx = header.indexOf('phone');
-    if (nameIdx === -1) { toast({ title: 'CSV must have a "name" column', variant: 'destructive' }); setSaving(false); return; }
-    const rows = lines.slice(1).map(line => {
-      const cols = line.split(',');
-      return {
-        workspace_id: workspace.id,
-        name: cols[nameIdx]?.trim() ?? '',
-        email: emailIdx >= 0 ? (cols[emailIdx]?.trim() || null) : null,
-        phone: phoneIdx >= 0 ? (cols[phoneIdx]?.trim() || null) : null,
-        source: 'csv',
-      };
-    }).filter(r => r.name);
+    const parsed = parseCustomerCsv(csvText);
+    if (parsed.error) { toast({ title: parsed.error, variant: 'destructive' }); setSaving(false); return; }
+    const rows = parsed.customers.map(c => ({ workspace_id: workspace.id, ...c, source: 'csv' }));
+    let skipped = parsed.skipped;
 
-    // Batch insert
+    let imported = 0;
+    let firstError: string | null = null;
     for (let i = 0; i < rows.length; i += 50) {
-      await supabase.from('review_customers').insert(rows.slice(i, i + 50));
+      const batch = rows.slice(i, i + 50);
+      const { error } = await supabase.from('review_customers').insert(batch);
+      if (error) {
+        skipped += batch.length;
+        firstError = firstError ?? error.message;
+      } else {
+        imported += batch.length;
+      }
     }
     setSaving(false);
-    setImportOpen(false);
-    setCsvText('');
-    load();
-    toast({ title: `${rows.length} customers imported` });
+    if (imported > 0) {
+      setImportOpen(false);
+      setCsvText('');
+      load();
+    }
+    toast({
+      title: `${imported} imported, ${skipped} skipped`,
+      description: firstError ? `Some rows failed: ${firstError}` : skipped > 0 ? 'Skipped rows had no name.' : undefined,
+      variant: imported === 0 ? 'destructive' : undefined,
+    });
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('review_customers').delete().eq('id', id);
+    const { error } = await supabase.from('review_customers').delete().eq('id', id);
+    if (error) {
+      toast({ title: 'Could not delete customer', description: error.message, variant: 'destructive' });
+      return;
+    }
     setCustomers(prev => prev.filter(c => c.id !== id));
     toast({ title: 'Customer deleted' });
   };
 
   const handleBulkDelete = async () => {
     if (selected.size === 0) return;
-    await supabase.from('review_customers').delete().in('id', Array.from(selected));
+    const ids = Array.from(selected);
+    const { error } = await supabase.from('review_customers').delete().in('id', ids);
+    if (error) {
+      toast({ title: 'Could not delete customers', description: error.message, variant: 'destructive' });
+      return;
+    }
     setCustomers(prev => prev.filter(c => !selected.has(c.id)));
     setSelected(new Set());
-    toast({ title: `${selected.size} customers deleted` });
+    toast({ title: `${ids.length} customers deleted` });
   };
 
   const handleExport = () => {
-    const csv = ['name,email,phone,tags,reviews', ...filtered.map(c =>
-      `"${c.name}","${c.email ?? ''}","${c.phone ?? ''}","${c.tags.join('|')}",${c.review_count}`
-    )].join('\n');
+    const csv = toCsv([
+      ['name', 'email', 'phone', 'tags', 'reviews', 'unsubscribed'],
+      ...filtered.map(c => [c.name, c.email, c.phone, c.tags.join('|'), c.review_count, isUnsubscribed(c) ? 'yes' : 'no']),
+    ]);
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = 'customers.csv'; a.click();
@@ -163,6 +190,7 @@ export default function CustomersPage() {
                 <div>
                   <p className="text-sm font-medium text-gray-900">{c.name}</p>
                   <div className="flex flex-wrap gap-1 mt-0.5">
+                    {isUnsubscribed(c) && <span className="text-[10px] bg-red-50 text-red-600 px-1.5 py-0.5 rounded">Unsubscribed</span>}
                     {c.tags.slice(0, 2).map(t => <span key={t} className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">{t}</span>)}
                   </div>
                 </div>
@@ -211,8 +239,12 @@ export default function CustomersPage() {
           <div className="space-y-4">
             <div className="p-3 bg-blue-50 rounded-xl text-xs text-blue-700">
               <p className="font-semibold mb-1">CSV Format</p>
-              <p className="font-mono">name,email,phone</p>
-              <p className="font-mono">John Smith,john@example.com,+91 98765 43210</p>
+              <p className="font-mono">name,email,phone,tags</p>
+              <p className="font-mono">John Smith,john@example.com,+91 98765 43210,vip|loyal</p>
+              <p className="mt-1">Only &quot;name&quot; is required. Put a cell in quotes if it contains a comma. Separate tags with |.</p>
+            </div>
+            <div className="p-3 bg-amber-50 rounded-xl text-xs text-amber-800">
+              Only add people who have agreed to be contacted by you. Do not import purchased or scraped lists. People who unsubscribe are never emailed again.
             </div>
             <textarea value={csvText} onChange={e => setCsvText(e.target.value)}
               placeholder="Paste CSV here or upload a file…"

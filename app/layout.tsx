@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     template: '%s — SocioVik',
   },
   description:
-    'Create, schedule, and publish social media content with AI. Manage all your platforms from one dashboard. Join 50,000+ creators and marketers growing with SocioVik.',
+    'Create, schedule, and publish social media content with AI. Manage all your platforms from one dashboard.',
   keywords: [
     'social media management',
     'AI content generation',
@@ -62,8 +62,6 @@ export const metadata: Metadata = {
     description:
       'Create, schedule, and publish social media content with AI. Manage all your platforms from one dashboard.',
     images: ['/og-image.png'],
-    creator: '@sociovik',
-    site: '@sociovik',
   },
   robots: {
     index: true,
@@ -90,31 +88,20 @@ const jsonLd = {
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web',
   description:
-    'AI-powered social media management platform for creators, marketers, and businesses. Generate, schedule, publish, and analyze content across all platforms.',
+    'AI-powered social media management platform for creators, marketers, and businesses. Generate, schedule, publish, and analyze social media content.',
   url: BASE_URL,
   offers: {
     '@type': 'Offer',
     price: '0',
-    priceCurrency: 'USD',
-    description: 'Free plan with 150 daily tokens. Paid plans from $12/month.',
-  },
-  aggregateRating: {
-    '@type': 'AggregateRating',
-    ratingValue: '4.9',
-    ratingCount: '50000',
+    priceCurrency: 'INR',
+    description: 'Free plan with 150 daily tokens. Paid plans from ₹999/month.',
   },
   publisher: {
     '@type': 'Organization',
     name: 'SocioVik',
     url: BASE_URL,
     logo: `${BASE_URL}/logo.png`,
-    sameAs: [
-      'https://twitter.com/sociovik',
-      'https://instagram.com/sociovik',
-      'https://linkedin.com/company/sociovik',
-      'https://youtube.com/@sociovik',
-      'https://facebook.com/sociovik',
-    ],
+    sameAs: ['https://www.instagram.com/sociovike', 'https://www.facebook.com/profile.php?id=61592067834136'],
   },
 };
 
@@ -130,13 +117,7 @@ const orgJsonLd = {
     url: `${BASE_URL}/contact`,
     availableLanguage: 'English',
   },
-  sameAs: [
-    'https://twitter.com/sociovik',
-    'https://instagram.com/sociovik',
-    'https://linkedin.com/company/sociovik',
-    'https://youtube.com/@sociovik',
-    'https://facebook.com/sociovik',
-  ],
+    sameAs: ['https://www.instagram.com/sociovike', 'https://www.facebook.com/profile.php?id=61592067834136'],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

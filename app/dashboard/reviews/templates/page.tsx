@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { FileText, Plus, Trash2, Edit3, Copy, Sparkles, RefreshCw, Mail, MessageSquare, Phone, Star } from 'lucide-react';
+import { FileText, Plus, Trash2, Edit3, Copy, RefreshCw, Mail, MessageSquare, Phone, Star } from 'lucide-react';
 
 const CHANNEL_CONFIG: Record<string, { label: string; icon: any; color: string; bg: string }> = {
   email:    { label: 'Email',    icon: Mail,          color: 'text-blue-600',  bg: 'bg-blue-50' },
@@ -24,6 +24,19 @@ const DEFAULT_TEMPLATES = [
   { name: 'SMS Review Request', channel: 'sms', subject: null, body: `Hi {{customer_name}}, thanks for choosing {{business_name}}! Please leave us a review: {{review_link}}. Reply STOP to opt out.`, cta_text: 'Review Now' },
 ];
 
+const SAMPLE_VALUES: Record<string, string> = {
+  customer_name: 'Alex Sample',
+  business_name: 'Your Business',
+  review_link: 'https://example.com/review',
+};
+
+function renderSample(text: string, cta?: string) {
+  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, key) => {
+    if (key === 'cta_button') return `[${cta || 'Leave a Review'}]`;
+    return SAMPLE_VALUES[key] ?? m;
+  });
+}
+
 export default function ReviewTemplatesPage() {
   const { user } = useAuth();
   const { workspace } = useWorkspace();
@@ -33,12 +46,12 @@ export default function ReviewTemplatesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editTemplate, setEditTemplate] = useState<any>(null);
   const [saving, setSaving] = useState(false);
-  const [generating, setGenerating] = useState(false);
   const [form, setForm] = useState({ name: '', channel: 'email', subject: '', body: '', cta_text: 'Leave a Review' });
 
   const load = async () => {
-    if (!workspace) return;
-    const { data } = await supabase.from('review_templates').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
+    if (!workspace) { setLoading(false); return; }
+    const { data, error } = await supabase.from('review_templates').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
+    if (error) toast({ title: 'Could not load templates', description: error.message, variant: 'destructive' });
     setTemplates(data ?? []);
     setLoading(false);
   };
@@ -47,11 +60,13 @@ export default function ReviewTemplatesPage() {
 
   const handleSeed = async () => {
     if (!workspace) return;
-    for (const t of DEFAULT_TEMPLATES) {
-      await supabase.from('review_templates').insert({ ...t, workspace_id: workspace.id });
+    const { error } = await supabase.from('review_templates').insert(DEFAULT_TEMPLATES.map(t => ({ ...t, workspace_id: workspace.id })));
+    if (error) {
+      toast({ title: 'Could not add starter templates', description: error.message, variant: 'destructive' });
+      return;
     }
     load();
-    toast({ title: '3 starter templates added' });
+    toast({ title: `${DEFAULT_TEMPLATES.length} starter templates added` });
   };
 
   const openCreate = () => {
@@ -70,33 +85,38 @@ export default function ReviewTemplatesPage() {
     if (!workspace || !form.name.trim() || !form.body.trim()) return;
     setSaving(true);
     const payload = { workspace_id: workspace.id, name: form.name, channel: form.channel, subject: form.subject || null, body: form.body, cta_text: form.cta_text };
-    if (editTemplate) await supabase.from('review_templates').update(payload).eq('id', editTemplate.id);
-    else await supabase.from('review_templates').insert(payload);
+    const { error } = editTemplate
+      ? await supabase.from('review_templates').update(payload).eq('id', editTemplate.id)
+      : await supabase.from('review_templates').insert(payload);
     setSaving(false);
+    if (error) {
+      toast({ title: 'Could not save template', description: error.message, variant: 'destructive' });
+      return;
+    }
     setCreateOpen(false);
     load();
     toast({ title: editTemplate ? 'Template updated' : 'Template created' });
   };
 
-  const handleGenerateAI = async () => {
-    setGenerating(true);
-    await new Promise(r => setTimeout(r, 800));
-    const aiBody = `Hi {{customer_name}} 👋\n\nWe hope you loved your recent experience with {{business_name}}!\n\nYour feedback helps us grow and serve our customers better. Could you take just 60 seconds to share your thoughts?\n\n{{cta_button}}\n\nAs a thank you, we'll enter you into our monthly customer appreciation draw! 🎁\n\nWarm regards,\n{{business_name}} Team`;
-    setForm(f => ({ ...f, body: aiBody, subject: `How was your experience with {{business_name}}?` }));
-    setGenerating(false);
-    toast({ title: 'AI template generated' });
-  };
-
   const handleDuplicate = async (t: any) => {
     if (!workspace) return;
-    await supabase.from('review_templates').insert({ workspace_id: workspace.id, name: `${t.name} (Copy)`, channel: t.channel, subject: t.subject, body: t.body, cta_text: t.cta_text });
+    const { error } = await supabase.from('review_templates').insert({ workspace_id: workspace.id, name: `${t.name} (Copy)`, channel: t.channel, subject: t.subject, body: t.body, cta_text: t.cta_text });
+    if (error) {
+      toast({ title: 'Could not duplicate template', description: error.message, variant: 'destructive' });
+      return;
+    }
     load();
     toast({ title: 'Template duplicated' });
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('review_templates').delete().eq('id', id);
+    const { error } = await supabase.from('review_templates').delete().eq('id', id);
+    if (error) {
+      toast({ title: 'Could not delete template', description: error.message, variant: 'destructive' });
+      return;
+    }
     setTemplates(prev => prev.filter(t => t.id !== id));
+    toast({ title: 'Template deleted' });
   };
 
   return (
@@ -176,13 +196,16 @@ export default function ReviewTemplatesPage() {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-gray-700">Message Body *</label>
-                <Button variant="ghost" size="sm" className="h-7 text-xs text-blue-600 hover:text-blue-700" onClick={handleGenerateAI} disabled={generating}>
-                  {generating ? <RefreshCw className="w-3 h-3 animate-spin mr-1" /> : <Sparkles className="w-3 h-3 mr-1" />}AI Generate
-                </Button>
               </div>
               <textarea value={form.body} onChange={e => setForm({ ...form, body: e.target.value })}
                 placeholder="Use {{customer_name}}, {{business_name}}, {{review_link}}, {{cta_button}} as variables."
                 className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[120px]" />
+              <div className="mt-2 border border-gray-100 rounded-lg bg-gray-50 p-3">
+                <p className="text-[10px] font-semibold text-gray-500 mb-1">Preview (sample values, not real customer data)</p>
+                <p className="text-[10px] text-gray-400 mb-1">The review link shown here is only a sample. When a campaign is sent, {'{{review_link}}'} is replaced with the review link set on that campaign.</p>
+                {form.channel === 'email' && form.subject && <p className="text-xs font-medium text-gray-700 mb-1">{renderSample(form.subject)}</p>}
+                <p className="text-xs text-gray-600 whitespace-pre-wrap">{form.body ? renderSample(form.body, form.cta_text) : 'Start typing to see a preview.'}</p>
+              </div>
               <p className="text-[10px] text-gray-400 mt-1">Variables: &#123;&#123;customer_name&#125;&#125;, &#123;&#123;business_name&#125;&#125;, &#123;&#123;review_link&#125;&#125;, &#123;&#123;cta_button&#125;&#125;</p>
             </div>
             <div><label className="text-xs font-semibold text-gray-700 mb-1.5 block">CTA Button Text</label>

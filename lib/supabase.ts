@@ -1,7 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
+import { recoveryTokenFromHash } from './password-recovery';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+
+// Read before the client starts, because the client removes the link data from the URL.
+export const recoveryLinkToken = typeof window === 'undefined' ? null : recoveryTokenFromHash(window.location.hash);
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
@@ -108,9 +112,6 @@ export const PLAN_CONFIG: Record<Plan, {
       'Private creations',
       'Enhanced quality',
       'Unlimited collections',
-      '10 personal AI models',
-      '2 simultaneous generations',
-      'Top-up tokens enabled',
     ],
   },
   premium: {
@@ -135,11 +136,6 @@ export const PLAN_CONFIG: Record<Plan, {
       'Private creations',
       'Enhanced quality',
       'Unlimited collections',
-      '20 personal AI models',
-      '3 simultaneous generations',
-      'Queue limit: 10',
-      'Top-up tokens enabled',
-      'Unlimited relaxed image generation',
     ],
   },
   ultimate: {
@@ -164,12 +160,6 @@ export const PLAN_CONFIG: Record<Plan, {
       'Private creations',
       'Enhanced quality',
       'Unlimited collections',
-      '50 personal AI models',
-      '6 simultaneous generations',
-      'Queue limit: 20',
-      'Top-up tokens enabled',
-      'Unlimited relaxed image generation',
-      'Unlimited relaxed video generation',
     ],
   },
 };

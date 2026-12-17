@@ -19,22 +19,31 @@ export default function ReviewsPage() {
   const [stats, setStats] = useState({ customers: 0, campaigns: 0, sent: 0, reviewed: 0, pending: 0, rate: '0' });
   const [recentCampaigns, setRecentCampaigns] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
-      if (!workspace) return;
-      const [custRes, campRes, reqRes] = await Promise.all([
-        supabase.from('review_customers').select('id', { count: 'exact' }).eq('workspace_id', workspace.id),
-        supabase.from('review_campaigns').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(5),
-        supabase.from('review_requests').select('status').eq('workspace_id', workspace.id),
+      if (!workspace) { setLoading(false); return; }
+      const ws = workspace.id;
+      const countRequests = (statuses: string[]) =>
+        supabase.from('review_requests').select('id', { count: 'exact', head: true }).eq('workspace_id', ws).in('status', statuses);
+      const [custRes, campCountRes, campRes, sentRes, reviewedRes, pendingRes] = await Promise.all([
+        supabase.from('review_customers').select('id', { count: 'exact', head: true }).eq('workspace_id', ws),
+        supabase.from('review_campaigns').select('id', { count: 'exact', head: true }).eq('workspace_id', ws),
+        supabase.from('review_campaigns').select('*').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(5),
+        // Failed and bounced messages never count as sent.
+        countRequests(['sent', 'delivered', 'opened', 'clicked', 'reviewed']),
+        countRequests(['reviewed']),
+        countRequests(['pending']),
       ]);
-      const reqs = reqRes.data ?? [];
-      const sent = reqs.filter(r => r.status !== 'pending').length;
-      const reviewed = reqs.filter(r => r.status === 'reviewed').length;
-      const pending = reqs.filter(r => r.status === 'pending').length;
+      const err = custRes.error ?? campCountRes.error ?? campRes.error ?? sentRes.error ?? reviewedRes.error ?? pendingRes.error;
+      setLoadError(err ? err.message : null);
+      const sent = sentRes.count ?? 0;
+      const reviewed = reviewedRes.count ?? 0;
+      const pending = pendingRes.count ?? 0;
       setStats({
         customers: custRes.count ?? 0,
-        campaigns: campRes.data?.length ?? 0,
+        campaigns: campCountRes.count ?? 0,
         sent, reviewed, pending,
         rate: sent > 0 ? ((reviewed / sent) * 100).toFixed(1) : '0',
       });
@@ -75,7 +84,8 @@ export default function ReviewsPage() {
           <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
             <Star className="w-5 h-5 text-amber-500" />Review Center
           </h1>
-          <p className="text-xs text-gray-500 mt-0.5">Automate review collection across all channels</p>
+          <p className="text-xs text-gray-500 mt-0.5">Manage customers, templates and review campaigns</p>
+          {loadError && <p className="text-xs text-red-500 mt-1">Could not load some figures: {loadError}</p>}
         </div>
         <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" asChild>
           <Link href="/dashboard/reviews/campaigns"><Plus className="w-4 h-4 mr-1.5" />New Campaign</Link>
@@ -154,10 +164,10 @@ export default function ReviewsPage() {
         <h3 className="text-sm font-semibold text-gray-900 mb-4">How Review Automation Works</h3>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
           {[
-            { step: '1', title: 'Import Customers',  desc: 'Upload CSV or connect your CRM', icon: Users },
+            { step: '1', title: 'Import Customers',  desc: 'Upload a CSV or add customers', icon: Users },
             { step: '2', title: 'Create Template',   desc: 'Write WhatsApp/Email/SMS message', icon: Sparkles },
-            { step: '3', title: 'Launch Campaign',   desc: 'Schedule or send immediately', icon: Send },
-            { step: '4', title: 'Collect Reviews',   desc: 'Track conversions in real-time', icon: Star },
+            { step: '3', title: 'Launch Campaign',   desc: 'Create a review request for your customers', icon: Send },
+            { step: '4', title: 'Collect Reviews',   desc: 'Track conversions once sending is connected', icon: Star },
           ].map((s) => (
             <div key={s.step} className="flex items-start gap-3">
               <div className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">{s.step}</div>

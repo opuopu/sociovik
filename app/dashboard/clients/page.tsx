@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useToast } from '@/hooks/use-toast';
+import { RouteGuard } from '@/components/route-guard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Building, Plus, Search, MoreHorizontal, Globe, Mail, User,
@@ -41,7 +43,8 @@ const STATUS_COLORS = {
   archived: 'bg-yellow-50 text-yellow-700 border-yellow-200',
 };
 
-export default function ClientsPage() {
+function ClientsPageInner() {
+  const { toast } = useToast();
   const { user } = useAuth();
   const { workspace, canDo } = useWorkspace();
   const [clients, setClients] = useState<Client[]>([]);
@@ -67,12 +70,16 @@ export default function ClientsPage() {
 
   const loadClients = async () => {
     if (!workspace) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('clients')
       .select('*')
       .eq('workspace_id', workspace.id)
       .order('created_at', { ascending: false });
-    setClients(data ?? []);
+    if (error) {
+      toast({ title: 'Could not load clients', description: error.message, variant: 'destructive' });
+    } else {
+      setClients(data ?? []);
+    }
     setLoading(false);
   };
 
@@ -99,12 +106,21 @@ export default function ClientsPage() {
     if (!workspace || !form.company_name.trim()) return;
     setSaving(true);
     const payload = { ...form, workspace_id: workspace.id, created_by: user!.id };
+    let errMsg: string | null = null;
     if (editClient) {
-      await supabase.from('clients').update({ ...form, updated_at: new Date().toISOString() }).eq('id', editClient.id);
+      const { data, error } = await supabase.from('clients').update({ ...form, updated_at: new Date().toISOString() }).eq('id', editClient.id).select('id');
+      if (error) errMsg = error.message;
+      else if (!data || data.length === 0) errMsg = 'No client was updated. You may not have permission.';
     } else {
-      await supabase.from('clients').insert(payload);
+      const { error } = await supabase.from('clients').insert(payload);
+      if (error) errMsg = error.message;
     }
     setSaving(false);
+    if (errMsg) {
+      toast({ title: 'Could not save client', description: errMsg, variant: 'destructive' });
+      return;
+    }
+    toast({ title: editClient ? 'Client updated' : 'Client added' });
     setCreateOpen(false);
     setEditClient(null);
     resetForm();
@@ -112,8 +128,13 @@ export default function ClientsPage() {
   };
 
   const handleArchive = async (id: string) => {
-    await supabase.from('clients').update({ status: 'archived' }).eq('id', id);
+    const { data, error } = await supabase.from('clients').update({ status: 'archived' }).eq('id', id).select('id');
     setActionId(null);
+    if (error || !data || data.length === 0) {
+      toast({ title: 'Could not archive client', description: error?.message ?? 'No client was updated. You may not have permission.', variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Client archived' });
     loadClients();
   };
 
@@ -291,5 +312,13 @@ export default function ClientsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+export default function ClientsPage() {
+  return (
+    <RouteGuard require="manage_clients">
+      <ClientsPageInner />
+    </RouteGuard>
   );
 }

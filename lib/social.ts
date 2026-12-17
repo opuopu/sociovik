@@ -64,7 +64,9 @@ export const PLATFORM_META: Record<string, {
   },
 };
 
-export const ALL_PLATFORMS = Object.keys(PLATFORM_META);
+// WhatsApp has no publisher yet, so it cannot be newly connected. Existing
+// WhatsApp accounts still render through PLATFORM_META and can be removed.
+export const ALL_PLATFORMS = Object.keys(PLATFORM_META).filter((p) => p !== 'whatsapp');
 
 export type EdgeResult<T = Record<string, any>> = T & { error?: string };
 

@@ -1,0 +1,198 @@
+// Pure checks for uploaded media. No browser or Supabase imports, so they can be
+// tested on their own. The bucket repeats the type and size limits on the server.
+
+export const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
+/** How many leading bytes detectMediaType() needs. */
+export const SIGNATURE_BYTES = 16;
+
+export type MediaMime =
+  | 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'
+  | 'video/mp4' | 'video/quicktime';
+
+const EXTENSIONS: Record<MediaMime, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+};
+
+/** Value for <input type="file" accept>. */
+export const ACCEPTED_MEDIA = Object.keys(EXTENSIONS).join(',');
+
+const ALLOWED_TEXT = 'Use JPEG, PNG, WebP, GIF, MP4 or MOV.';
+
+// Other ISO media brands (HEIC, AVIF, M4A audio) share the same container, so
+// only known video brands are accepted.
+const MP4_BRANDS = ['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'mp41', 'mp42', 'avc1', 'M4V ', 'M4VH', 'M4VP', 'MSNV', 'dash'];
+
+function ascii(bytes: Uint8Array, start: number, end: number): string {
+  let out = '';
+  for (let i = start; i < end && i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+  return out;
+}
+
+function startsWith(bytes: Uint8Array, signature: number[]): boolean {
+  return bytes.length >= signature.length && signature.every((b, i) => bytes[i] === b);
+}
+
+/** The real type of a file from its first bytes, or null when it is not an allowed type. */
+export function detectMediaType(bytes: Uint8Array): MediaMime | null {
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  const head = ascii(bytes, 0, 6);
+  if (head === 'GIF87a' || head === 'GIF89a') return 'image/gif';
+  if (ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 12) === 'WEBP') return 'image/webp';
+  if (ascii(bytes, 4, 8) === 'ftyp') {
+    const brand = ascii(bytes, 8, 12);
+    if (brand === 'qt  ') return 'video/quicktime';
+    if (MP4_BRANDS.includes(brand)) return 'video/mp4';
+  }
+  return null;
+}
+
+export type MediaCheck = { ok: true; mime: MediaMime } | { ok: false; error: string };
+
+/** Check one file. `head` is the first SIGNATURE_BYTES bytes of its content. */
+export function checkMedia(file: { name: string; type: string; size: number }, head: Uint8Array): MediaCheck {
+  const fail = (reason: string): MediaCheck => ({ ok: false, error: `${file.name}: ${reason}` });
+
+  // Some systems report no type at all; the content check below still applies.
+  const declared = file.type.toLowerCase();
+  if (declared && !Object.prototype.hasOwnProperty.call(EXTENSIONS, declared)) {
+    return fail(`this file type is not supported. ${ALLOWED_TEXT}`);
+  }
+  if (file.size <= 0) return fail('the file is empty.');
+  if (file.size > MAX_MEDIA_BYTES) {
+    return fail(`the file is ${(file.size / (1024 * 1024)).toFixed(1)} MB. The limit is 50 MB.`);
+  }
+
+  const mime = detectMediaType(head);
+  if (!mime) return fail(`the content is not a supported image or video. ${ALLOWED_TEXT}`);
+  // MP4 and MOV are one container family and are often mislabelled; the detected type is used.
+  const bothVideo = declared.startsWith('video/') && mime.startsWith('video/');
+  if (declared && declared !== mime && !bothVideo) {
+    return fail(`the content is ${EXTENSIONS[mime].toUpperCase()} but the file is labelled ${declared}. Save it again in the right format.`);
+  }
+  return { ok: true, mime };
+}
+
+/** Storage path for a new upload. Nothing from the original file name is used. */
+export function mediaPath(userId: string, mime: MediaMime, id: string): string {
+  return `${userId}/${id}.${EXTENSIONS[mime]}`;
+}
+
+/**
+ * The storage path when `url` is a file in the user's own folder, else null.
+ * `publicBase` is the public URL of the bucket, ending in "/".
+ */
+export function ownMediaPath(url: string, publicBase: string, userId: string): string | null {
+  if (!userId || !url.startsWith(publicBase)) return null;
+  const parts = url.slice(publicBase.length).split('/');
+  if (parts.length !== 2 || parts[0] !== userId) return null;
+  return /^[0-9a-f-]{36}\.(jpg|png|webp|gif|mp4|mov)$/.test(parts[1]) ? parts.join('/') : null;
+}
+
+function urlExtension(url: string): string {
+  try {
+    return new URL(url).pathname.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function isVideoUrl(url: string): boolean {
+  return ['mp4', 'mov', 'm4v', 'webm'].includes(urlExtension(url));
+}
+
+/** Why Instagram may refuse this image, or null when it is a JPEG or a video. */
+export function instagramMediaWarning(url: string): string | null {
+  const ext = urlExtension(url);
+  if (ext === 'jpg' || ext === 'jpeg' || isVideoUrl(url)) return null;
+  if (['png', 'webp', 'gif'].includes(ext)) {
+    return `Instagram accepts only JPEG images. This one is ${ext.toUpperCase()}, so Instagram may reject the post.`;
+  }
+  return 'Instagram accepts only JPEG images. The type of this link could not be confirmed, so check that it is a JPEG.';
+}
+
+export interface PostMedia {
+  url: string;
+  /** Size in bytes when known (uploads and library items). Size limits are skipped without it. */
+  sizeBytes?: number | null;
+}
+
+export interface PlatformProblems {
+  /** Publishing to this platform would fail. */
+  blocking: string[];
+  /** Publishing may work but the result can differ from what is expected. */
+  warnings: string[];
+}
+
+const MB = 1024 * 1024;
+const MAX_ITEMS: Record<string, number> = { instagram: 10, telegram: 10, linkedin: 20, twitter: 20 };
+const SINGLE_FILE = ['threads', 'pinterest', 'tiktok', 'youtube'];
+const NO_MIXING = ['facebook', 'linkedin', 'twitter'];
+const TELEGRAM_CAPTION_LIMIT = 1024;
+
+const NAMES: Record<string, string> = {
+  instagram: 'Instagram', facebook: 'Facebook', twitter: 'X', linkedin: 'LinkedIn', threads: 'Threads',
+  pinterest: 'Pinterest', tiktok: 'TikTok', youtube: 'YouTube', telegram: 'Telegram',
+};
+
+/**
+ * Problems with this media for each chosen platform. Only platforms with a problem
+ * appear in the result. `captions` maps a platform to the text that will be posted there.
+ */
+export function mediaProblems(
+  platforms: string[],
+  media: PostMedia[],
+  captions: Record<string, string> = {},
+): Record<string, PlatformProblems> {
+  const out: Record<string, PlatformProblems> = {};
+  const items = media.map((m) => {
+    const ext = urlExtension(m.url);
+    return { ...m, ext, video: isVideoUrl(m.url), gif: ext === 'gif', webp: ext === 'webp' };
+  });
+  const videos = items.filter((m) => m.video);
+  const images = items.filter((m) => !m.video);
+  const gifs = items.filter((m) => m.gif);
+  const count = items.length;
+
+  for (const platform of Array.from(new Set(platforms))) {
+    const name = NAMES[platform] ?? platform;
+    const blocking: string[] = [];
+    const warnings: string[] = [];
+
+    if (count > 0) {
+      if (NO_MIXING.includes(platform) && images.length > 0 && videos.length > 0) {
+        blocking.push(`${name} does not allow images and a video in the same post. Remove one kind.`);
+      }
+      if (platform === 'linkedin') {
+        if (items.some((m) => m.ext === 'mov')) blocking.push('LinkedIn does not accept MOV files. Use MP4.');
+        if (images.length > 1 && images.some((m) => m.webp)) blocking.push('LinkedIn does not accept WebP images in a multi-image post. Use JPEG or PNG.');
+      }
+      if (SINGLE_FILE.includes(platform) && count > 1) blocking.push(`${name} takes one file per post. Remove the others.`);
+      if (platform === 'pinterest' && videos.length > 0) blocking.push('Pinterest video posts are not supported. Use one image.');
+      if ((platform === 'tiktok' || platform === 'youtube') && images.length > 0) blocking.push(`${name} needs a video. Images are not supported.`);
+      const max = MAX_ITEMS[platform];
+      if (max && count > max) blocking.push(`${name} allows at most ${max} files per post. This post has ${count}.`);
+      if (platform === 'telegram' && count > 1 && gifs.length > 0) blocking.push('Telegram albums cannot contain a GIF. Send the GIF on its own.');
+      if (platform === 'twitter') {
+        if (videos.length > 1) blocking.push('X allows only one video per post.');
+        if (gifs.length > 1) blocking.push('X allows only one GIF per post.');
+        if (images.some((m) => !m.gif && (m.sizeBytes ?? 0) > 5 * MB)) blocking.push('X images must be 5 MB or smaller.');
+        if (gifs.some((m) => (m.sizeBytes ?? 0) > 15 * MB)) blocking.push('X GIFs must be 15 MB or smaller.');
+      }
+      if (platform === 'telegram' && (captions[platform] ?? '').length > TELEGRAM_CAPTION_LIMIT) {
+        warnings.push(`Telegram captions on media are limited to ${TELEGRAM_CAPTION_LIMIT} characters, so the text may be cut or sent as a separate message.`);
+      }
+      if (platform === 'instagram') {
+        const odd = images.map((m) => instagramMediaWarning(m.url)).find((w) => w !== null);
+        if (odd) warnings.push(odd);
+      }
+    }
+    if (blocking.length || warnings.length) out[platform] = { blocking, warnings };
+  }
+  return out;
+}

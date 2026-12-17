@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { PLATFORMS } from '@/lib/ai-engine';
+import { GeneratedMedia } from '@/components/ai/generated-media';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,66 +25,68 @@ interface LibraryItem {
   is_favourite: boolean;
   use_count: number;
   created_at: string;
+  generation: { output_url: string | null; image_url: string | null; studio_type: string | null } | null;
 }
+
+const mediaUrl = (item: LibraryItem) => item.generation?.output_url || item.generation?.image_url || null;
 
 export default function LibraryPage() {
   const { user } = useAuth();
-  const { workspace } = useWorkspace();
+  const { workspace, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [filterPlatform, setFilterPlatform] = useState('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const fetchItems = async () => {
-    if (!user || !workspace) return;
-    let query = supabase
+    if (!user || workspaceLoading) return;
+    if (!workspace) { setItems([]); setLoading(false); return; }
+    // Items saved before workspaces existed have no workspace_id, so their owner still sees them
+    const { data, error } = await supabase
       .from('ai_content_library')
-      .select('*')
+      .select('*, generation:ai_generations(output_url, image_url, studio_type)')
+      .or(`workspace_id.eq.${workspace.id},and(workspace_id.is.null,user_id.eq.${user.id})`)
       .order('created_at', { ascending: false });
-    // Prefer workspace-scoped records; fall back to user-scoped for legacy data
-    const { data: wsData } = await supabase
-      .from('ai_content_library')
-      .select('id')
-      .eq('workspace_id', workspace.id)
-      .limit(1);
-    if ((wsData ?? []).length > 0) {
-      query = query.eq('workspace_id', workspace.id);
-    } else {
-      query = query.eq('user_id', user.id);
-    }
-    const { data, error } = await query;
-    if (error) console.error('[Library] Fetch error:', error.message);
-    setItems(data ?? []);
+    setLoadError(error?.message ?? '');
+    setItems((data ?? []) as LibraryItem[]);
     setLoading(false);
   };
 
-  useEffect(() => { fetchItems(); }, [user, workspace]);
+  useEffect(() => { fetchItems(); }, [user, workspace, workspaceLoading]);
+
+  const showError = (title: string, message: string) => toast({ title, description: message, variant: 'destructive' });
 
   const handleCopy = async (item: LibraryItem) => {
     await navigator.clipboard.writeText(item.content);
     setCopiedId(item.id);
     setTimeout(() => setCopiedId(null), 2000);
-    await supabase.from('ai_content_library').update({ use_count: item.use_count + 1 }).eq('id', item.id);
+    const useCount = (item.use_count ?? 0) + 1;
+    const { error } = await supabase.from('ai_content_library').update({ use_count: useCount }).eq('id', item.id);
+    if (!error) setItems((prev) => prev.map((i) => i.id === item.id ? { ...i, use_count: useCount } : i));
     toast({ title: 'Copied to clipboard' });
   };
 
   const toggleFavourite = async (item: LibraryItem) => {
     const newVal = !item.is_favourite;
-    await supabase.from('ai_content_library').update({ is_favourite: newVal }).eq('id', item.id);
+    const { error } = await supabase.from('ai_content_library').update({ is_favourite: newVal }).eq('id', item.id);
+    if (error) { showError('Could not update the favourite', error.message); return; }
     setItems((prev) => prev.map((i) => i.id === item.id ? { ...i, is_favourite: newVal } : i));
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('ai_content_library').delete().eq('id', id);
+    if (!window.confirm('Remove this item from your library?')) return;
+    const { error } = await supabase.from('ai_content_library').delete().eq('id', id);
+    if (error) { showError('Could not remove the item', error.message); return; }
     setItems((prev) => prev.filter((i) => i.id !== id));
     toast({ title: 'Removed from library' });
   };
 
   const filtered = items.filter((item) => {
-    const matchSearch = !search || item.content.toLowerCase().includes(search.toLowerCase()) || item.title.toLowerCase().includes(search.toLowerCase());
+    const matchSearch = !search || item.content?.toLowerCase().includes(search.toLowerCase()) || item.title?.toLowerCase().includes(search.toLowerCase());
     const matchPlatform = filterPlatform === 'all' || item.platform === filterPlatform;
     return matchSearch && matchPlatform;
   });
@@ -150,6 +153,11 @@ export default function LibraryPage() {
       {loading ? (
         <div className="flex justify-center py-20">
           <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="text-center py-12 bg-red-50 rounded-2xl border border-red-100 px-6">
+          <p className="text-sm font-medium text-red-700">Could not load your library</p>
+          <p className="text-xs text-red-600 mt-1">{loadError}</p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 bg-gray-50 rounded-2xl border border-dashed border-gray-200 text-center px-6">
@@ -257,6 +265,7 @@ function LibraryCard({ item, copiedId, onCopy, onFav, onDelete, platformColor, l
             </button>
           </div>
         </div>
+        {mediaUrl(item) && <div className="mb-2"><GeneratedMedia url={mediaUrl(item)!} type={item.generation?.studio_type ?? null} /></div>}
         <p className="text-sm text-gray-700 line-clamp-3 leading-relaxed">{item.content}</p>
         {item.title && (
           <p className="text-xs font-medium text-gray-500 mt-1 truncate">{item.title}</p>

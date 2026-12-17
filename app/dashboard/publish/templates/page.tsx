@@ -52,8 +52,12 @@ export default function TemplatesPage() {
 
   const loadTemplates = async () => {
     if (!workspace) return;
-    const { data } = await supabase.from('post_templates').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
-    setTemplates((data ?? []) as PostTemplate[]);
+    const { data, error } = await supabase.from('post_templates').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
+    if (error) {
+      toast({ title: 'Could not load templates', description: error.message, variant: 'destructive' });
+    } else {
+      setTemplates((data ?? []) as PostTemplate[]);
+    }
     setLoading(false);
   };
 
@@ -61,8 +65,12 @@ export default function TemplatesPage() {
 
   const handleSeed = async () => {
     if (!workspace) return;
-    for (const tmpl of STARTER_TEMPLATES) {
-      await supabase.from('post_templates').insert({ ...tmpl, workspace_id: workspace.id });
+    const { error } = await supabase.from('post_templates').insert(
+      STARTER_TEMPLATES.map((tmpl) => ({ ...tmpl, workspace_id: workspace.id }))
+    );
+    if (error) {
+      toast({ title: 'Could not add starter templates', description: error.message, variant: 'destructive' });
+      return;
     }
     loadTemplates();
     toast({ title: `${STARTER_TEMPLATES.length} starter templates added` });
@@ -92,26 +100,38 @@ export default function TemplatesPage() {
       tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
       is_active: true,
     };
+    let errMsg: string | null = null;
     if (editTemplate) {
-      await supabase.from('post_templates').update(payload).eq('id', editTemplate.id);
+      const { data, error } = await supabase.from('post_templates').update(payload).eq('id', editTemplate.id).select('id');
+      if (error) errMsg = error.message;
+      else if (!data || data.length === 0) errMsg = 'No template was updated.';
     } else {
-      await supabase.from('post_templates').insert(payload);
+      const { error } = await supabase.from('post_templates').insert(payload);
+      if (error) errMsg = error.message;
     }
     setSaving(false);
+    if (errMsg) {
+      toast({ title: 'Could not save template', description: errMsg, variant: 'destructive' });
+      return;
+    }
     setCreateOpen(false);
     loadTemplates();
     toast({ title: editTemplate ? 'Template updated' : 'Template created' });
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('post_templates').delete().eq('id', id);
+    const { data, error } = await supabase.from('post_templates').delete().eq('id', id).select('id');
+    if (error || !data || data.length === 0) {
+      toast({ title: 'Could not delete template', description: error?.message ?? 'No template was deleted.', variant: 'destructive' });
+      return;
+    }
     loadTemplates();
     toast({ title: 'Template deleted' });
   };
 
   const handleDuplicate = async (tmpl: PostTemplate) => {
     if (!workspace) return;
-    await supabase.from('post_templates').insert({
+    const { error } = await supabase.from('post_templates').insert({
       workspace_id: workspace.id,
       name: `${tmpl.name} (Copy)`,
       template_type: tmpl.template_type,
@@ -119,6 +139,10 @@ export default function TemplatesPage() {
       platforms: tmpl.platforms,
       tags: tmpl.tags,
     });
+    if (error) {
+      toast({ title: 'Could not duplicate template', description: error.message, variant: 'destructive' });
+      return;
+    }
     loadTemplates();
     toast({ title: 'Template duplicated' });
   };

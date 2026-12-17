@@ -1,12 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { Zap, Twitter, Instagram, Linkedin, Youtube, Facebook } from 'lucide-react';
+import { Zap, Instagram, Facebook } from 'lucide-react';
 
 const footerLinks = {
   company: [
     { label: 'About Us', href: '/about' },
-    { label: 'Blog', href: '/blog' },
     { label: 'FAQ', href: '/faq' },
     { label: 'Careers', href: '/careers' },
     { label: 'Contact Us', href: '/contact' },
@@ -28,11 +27,8 @@ const footerLinks = {
 };
 
 const socialLinks = [
-  { icon: Twitter, href: 'https://twitter.com/sociovik', label: 'Twitter' },
-  { icon: Instagram, href: 'https://instagram.com/sociovik', label: 'Instagram' },
-  { icon: Linkedin, href: 'https://linkedin.com/company/sociovik', label: 'LinkedIn' },
-  { icon: Youtube, href: 'https://youtube.com/@sociovik', label: 'YouTube' },
-  { icon: Facebook, href: 'https://facebook.com/sociovik', label: 'Facebook' },
+  { icon: Instagram, href: 'https://www.instagram.com/sociovike', label: 'Instagram' },
+  { icon: Facebook, href: 'https://www.facebook.com/profile.php?id=61592067834136', label: 'Facebook' },
 ];
 
 export function Footer() {

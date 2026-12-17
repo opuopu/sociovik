@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { resetRequestNotSent } from '@/lib/password-recovery';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,7 +24,10 @@ export default function ForgotPasswordPage() {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/reset-password`,
       });
-      if (error) throw error;
+      if (resetRequestNotSent(error)) {
+        throw new Error('The request could not be sent. Check your connection and try again.');
+      }
+      // The same answer for every email, so this page does not show which accounts exist.
       setSent(true);
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' });
@@ -52,7 +56,7 @@ export default function ForgotPasswordPage() {
               </div>
               <h2 className="text-xl font-bold text-gray-900 mb-2">Check your email</h2>
               <p className="text-gray-500 text-sm mb-6">
-                We sent a password reset link to <strong>{email}</strong>. Check your inbox and follow the instructions.
+                If an account exists for <strong>{email}</strong>, we sent a reset link to it. If nothing arrives in a few minutes, check your spam folder and try again.
               </p>
               <Link href="/login" className="text-blue-600 hover:underline text-sm font-medium flex items-center justify-center gap-1">
                 <ArrowLeft className="w-4 h-4" /> Back to sign in
@@ -62,7 +66,7 @@ export default function ForgotPasswordPage() {
             <>
               <div className="mb-6">
                 <h1 className="text-2xl font-bold text-gray-900 mb-1">Reset your password</h1>
-                <p className="text-gray-500 text-sm">Enter your email and we'll send you a reset link.</p>
+                <p className="text-gray-500 text-sm">Enter your email and we&apos;ll send you a reset link.</p>
               </div>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>

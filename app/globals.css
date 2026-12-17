@@ -102,3 +102,30 @@
     animation: pulseDot 1.8s ease-in-out infinite;
   }
 }
+
+/* Print / PDF on the Reports page: only the report is printed. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #report-preview,
+  #report-preview * {
+    visibility: visible;
+  }
+  #report-preview {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  #report-preview * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

@@ -3,7 +3,7 @@
 // status 'publishing' (or 'draft'); everything else is read from that row.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { publishPost } from "../_shared/publisher.ts";
+import { blockUnsafeRetry, MAY_BE_LIVE, publishPost, type PublishResult } from "../_shared/publisher.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -77,10 +77,26 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Post is already being published or is not in draft/publishing status" }, 409);
     }
 
-    const result = await publishPost(admin, postId);
-
     const metadata = { ...(post.metadata ?? {}) } as Record<string, unknown>;
+    let result: PublishResult;
+    if (post.status === "publishing" && metadata.publish_now_final_at) {
+      // An earlier run stopped after it started the final request: do not send it again.
+      result = { ok: false, error: `Publishing was interrupted. ${MAY_BE_LIVE}`, retryable: false };
+    } else {
+      result = blockUnsafeRetry(
+        await publishPost(admin, postId, {
+          beforeFinalCall: async () => {
+            const at = new Date().toISOString();
+            const { data, error } = await admin.from("publishing_posts")
+              .update({ metadata: { ...metadata, publish_now_at: at, publish_now_final_at: at } })
+              .eq("id", postId).eq("status", "publishing").select("id").maybeSingle();
+            if (error || !data) throw new Error("progress not saved");
+          },
+        }),
+      );
+    }
     delete metadata.publish_now_at;
+    delete metadata.publish_now_final_at;
     const now = new Date().toISOString();
 
     const update = result.ok

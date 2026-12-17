@@ -176,20 +176,6 @@ export const STATUS_CONFIG: Record<PostStatus, { label: string; bg: string; text
   pending_approval: { label: 'Pending Approval',  bg: 'bg-purple-50',   text: 'text-purple-700', border: 'border-purple-100' },
 };
 
-// ── AI Optimal Posting Times ──────────────────────────────────────────────────
-
-export const OPTIMAL_TIMES: Record<string, { time: string; day: string; reason: string }> = {
-  instagram:       { time: '19:00', day: 'Wednesday', reason: 'Peak engagement window for visual content' },
-  facebook:        { time: '13:00', day: 'Thursday',  reason: 'Lunch-hour browsing peak' },
-  twitter:         { time: '09:00', day: 'Tuesday',   reason: 'Morning news consumption window' },
-  linkedin:        { time: '08:30', day: 'Tuesday',   reason: 'Pre-work professional browsing' },
-  youtube:         { time: '17:00', day: 'Saturday',  reason: 'Weekend leisure viewing peak' },
-  tiktok:          { time: '21:00', day: 'Friday',    reason: 'Evening entertainment peak' },
-  threads:         { time: '18:00', day: 'Wednesday', reason: 'After-work conversation window' },
-  pinterest:       { time: '20:00', day: 'Saturday',  reason: 'Weekend discovery browsing' },
-  google_business: { time: '10:00', day: 'Monday',    reason: 'Weekly business search peak' },
-};
-
 export const CONTENT_TYPES: { value: ContentType; label: string }[] = [
   { value: 'post',     label: 'Post' },
   { value: 'image',    label: 'Image' },

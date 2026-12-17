@@ -13,3 +13,23 @@ verify_jwt = true
 # Called by pg_cron + pg_net; checks the x-cron-secret header against CRON_SECRET.
 [functions.scheduler]
 verify_jwt = false
+
+# Called every hour in the same way and with the same header as the scheduler.
+[functions.sync-metrics]
+verify_jwt = false
+
+# The hourly cron job sends x-cron-secret; the user actions check the JWT in code.
+[functions.send-email]
+verify_jwt = false
+
+# Called by Razorpay, which sends no JWT; checks the X-Razorpay-Signature header.
+[functions.razorpay-webhook]
+verify_jwt = false
+
+# Checkout and cancel: user calls only.
+[functions.razorpay-payments]
+verify_jwt = true
+
+# User calls check the login in code; the cron job that collects finished files sends x-cron-secret.
+[functions.ai-generate]
+verify_jwt = false

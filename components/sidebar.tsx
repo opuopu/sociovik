@@ -14,7 +14,7 @@ import {
   Send, X, Menu, Users, UserCheck,
   FolderOpen, Bell, Image, FileBarChart, CheckSquare,
   Building, Users2, Layers, Star, MessageSquare, ListChecks,
-  Inbox, MessagesSquare,
+  Inbox, Mail, MessagesSquare,
 } from 'lucide-react';
 import { WorkspaceSwitcher } from './workspace-switcher';
 import { useState, useEffect } from 'react';
@@ -33,6 +33,7 @@ const NAV_MASTER_ADMIN = [
     items: [
       { href: '/admin/workspaces', label: 'Workspaces', icon: Layers },
       { href: '/admin/users',      label: 'Users',      icon: Users2 },
+      { href: '/admin/messages', label: 'Messages', icon: Mail },
       { href: '/admin/ai-settings', label: 'AI Studio', icon: Sparkles },
     ],
   },
@@ -42,6 +43,8 @@ const NAV_MASTER_ADMIN = [
       { href: '/dashboard/projects', label: 'Projects', icon: FolderOpen },
       { href: '/dashboard/schedule', label: 'Calendar',  icon: Calendar },
       { href: '/dashboard/library',  label: 'Content',   icon: Library },
+      { href: '/dashboard/accounts', label: 'Social Accounts', icon: Globe },
+      { href: '/dashboard/publish',  label: 'Publish Hub', icon: Send },
     ],
   },
   {
@@ -104,7 +107,7 @@ const NAV_ADMIN = [
     items: [
       { href: '/dashboard/collaboration',          label: 'Activity',   icon: MessagesSquare },
       { href: '/dashboard/collaboration/tasks',     label: 'Tasks',      icon: ListChecks },
-      { href: '/dashboard/collaboration/approvals', label: 'Approvals',  icon: CheckSquare },
+      { href: '/dashboard/collaboration/approvals', label: 'Client Links',  icon: CheckSquare },
     ],
   },
   {
@@ -165,13 +168,13 @@ const NAV_MANAGER = [
     items: [
       { href: '/dashboard/collaboration',          label: 'Activity',  icon: MessagesSquare },
       { href: '/dashboard/collaboration/tasks',     label: 'Tasks',     icon: ListChecks },
-      { href: '/dashboard/collaboration/approvals', label: 'Approvals', icon: CheckSquare },
+      { href: '/dashboard/collaboration/approvals', label: 'Client Links', icon: CheckSquare },
     ],
   },
   {
     label: 'More',
     items: [
-      { href: '/dashboard/notifications', label: 'Inbox', icon: Bell },
+      { href: '/dashboard/notifications', label: 'Notifications', icon: Bell },
     ],
   },
 ];
@@ -198,14 +201,14 @@ const NAV_CONTENT_CREATOR = [
       { href: '/dashboard/projects',                label: 'Projects',      icon: FolderOpen },
       { href: '/dashboard/schedule',                label: 'Calendar',      icon: Calendar },
       { href: '/dashboard/media',                   label: 'Media Library', icon: Image },
-      { href: '/dashboard/collaboration/approvals', label: 'Approvals',     icon: CheckSquare },
+      { href: '/dashboard/collaboration/approvals', label: 'Client Links',     icon: CheckSquare },
       { href: '/dashboard/inbox',                   label: 'Inbox',         icon: Inbox },
     ],
   },
   {
     label: 'More',
     items: [
-      { href: '/dashboard/notifications', label: 'Inbox', icon: Bell },
+      { href: '/dashboard/notifications', label: 'Notifications', icon: Bell },
     ],
   },
 ];

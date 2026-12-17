@@ -147,7 +147,8 @@ async function callRefresh(platform: string, accessToken: string, refreshToken: 
   return { accessToken: d.access_token, refreshToken: d.refresh_token || undefined, expiresIn: d.expires_in };
 }
 
-async function markExpired(admin: SupabaseClient, account: SocialAccountRow, reason: string): Promise<never> {
+async function markExpired(admin: SupabaseClient, account: SocialAccountRow, reason: string, keepStatus = false): Promise<never> {
+  if (keepStatus) throw new ReconnectRequiredError(account.id, account.platform, reason);
   const { error } = await admin.from("social_accounts")
     .update({ connection_status: "expired", updated_at: new Date().toISOString() })
     .eq("id", account.id);
@@ -167,10 +168,13 @@ function pickToken(platform: string, accessToken: string, extra: Record<string, 
  * Returns a usable access token for the account, refreshing it when it expires within 5 minutes.
  * `extra` merges plaintext extra_data with decrypted extra_data_encrypted (e.g. channel_id, page_access_token).
  * Throws ReconnectRequiredError (and sets connection_status='expired') when the user must reconnect.
+ * With `keepStatus` the status is left alone: background reads must never disconnect an account,
+ * because a short outage at the network looks the same as a refused refresh.
  */
 export async function getValidAccessToken(
   admin: SupabaseClient,
   account: SocialAccountRow,
+  { keepStatus = false }: { keepStatus?: boolean } = {},
 ): Promise<{ token: string; extra?: Record<string, unknown> }> {
   if (account.connection_status && account.connection_status !== "connected") {
     throw new ReconnectRequiredError(account.id, account.platform, `status is ${account.connection_status}`);
@@ -178,17 +182,17 @@ export async function getValidAccessToken(
 
   const accessToken = await decryptToken(account.access_token_encrypted ?? "");
   const extra = { ...(account.extra_data ?? {}), ...(await decryptExtra(account.extra_data_encrypted)) };
-  if (!accessToken) return markExpired(admin, account, "no stored access token");
+  if (!accessToken) return markExpired(admin, account, "no stored access token", keepStatus);
 
   if (!needsRefresh(account.token_expires_at)) {
     return { token: pickToken(account.platform, accessToken, extra), extra };
   }
 
   const strategy = refreshStrategy(account.platform);
-  if (strategy === "reconnect") return markExpired(admin, account, "token expired and cannot be refreshed");
+  if (strategy === "reconnect") return markExpired(admin, account, "token expired and cannot be refreshed", keepStatus);
 
   const refreshToken = await decryptToken(account.refresh_token_encrypted ?? "");
-  if (strategy === "refresh_token" && !refreshToken) return markExpired(admin, account, "no refresh token");
+  if (strategy === "refresh_token" && !refreshToken) return markExpired(admin, account, "no refresh token", keepStatus);
 
   let result: RefreshResult | null = null;
   try {
@@ -208,7 +212,7 @@ export async function getValidAccessToken(
       const token = await decryptToken(fresh.access_token_encrypted);
       return { token: pickToken(account.platform, token, extra), extra };
     }
-    return markExpired(admin, account, "token refresh failed");
+    return markExpired(admin, account, "token refresh failed", keepStatus);
   }
 
   const newRefresh = result.refreshToken ?? refreshToken;

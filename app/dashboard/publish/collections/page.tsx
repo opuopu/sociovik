@@ -34,8 +34,12 @@ export default function CollectionsPage() {
       supabase.from('post_collections').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
       supabase.from('publishing_posts').select('id, title, content, platform, status, published_at').eq('user_id', user.id).order('created_at', { ascending: false }).limit(100),
     ]);
-    setCollections((colRes.data ?? []) as PostCollection[]);
-    setAllPosts((postRes.data ?? []) as PublishingPost[]);
+    if (colRes.error || postRes.error) {
+      toast({ title: 'Could not load collections', description: (colRes.error ?? postRes.error)!.message, variant: 'destructive' });
+    } else {
+      setCollections((colRes.data ?? []) as PostCollection[]);
+      setAllPosts((postRes.data ?? []) as PublishingPost[]);
+    }
     setLoading(false);
   };
 
@@ -44,7 +48,7 @@ export default function CollectionsPage() {
   const handleCreate = async () => {
     if (!workspace || !form.name.trim()) return;
     setSaving(true);
-    const { data } = await supabase.from('post_collections').insert({
+    const { data, error } = await supabase.from('post_collections').insert({
       workspace_id: workspace.id,
       name: form.name,
       description: form.description || null,
@@ -52,6 +56,10 @@ export default function CollectionsPage() {
       post_ids: [],
     }).select().single();
     setSaving(false);
+    if (error || !data) {
+      toast({ title: 'Could not create collection', description: error?.message ?? 'The collection was not created.', variant: 'destructive' });
+      return;
+    }
     if (data) {
       setCreateOpen(false);
       setForm({ name: '', description: '', cover_image: '' });
@@ -61,7 +69,11 @@ export default function CollectionsPage() {
   };
 
   const handleDeleteCollection = async (id: string) => {
-    await supabase.from('post_collections').delete().eq('id', id);
+    const { data, error } = await supabase.from('post_collections').delete().eq('id', id).select('id');
+    if (error || !data || data.length === 0) {
+      toast({ title: 'Could not delete collection', description: error?.message ?? 'No collection was deleted.', variant: 'destructive' });
+      return;
+    }
     if (activeCollection?.id === id) setActiveCollection(null);
     loadData();
     toast({ title: 'Collection deleted' });
@@ -69,13 +81,17 @@ export default function CollectionsPage() {
 
   const handleDuplicate = async (col: PostCollection) => {
     if (!workspace) return;
-    await supabase.from('post_collections').insert({
+    const { error } = await supabase.from('post_collections').insert({
       workspace_id: workspace.id,
       name: `${col.name} (Copy)`,
       description: col.description,
       post_ids: col.post_ids,
       cover_image: col.cover_image,
     });
+    if (error) {
+      toast({ title: 'Could not duplicate collection', description: error.message, variant: 'destructive' });
+      return;
+    }
     loadData();
     toast({ title: 'Collection duplicated' });
   };
@@ -87,7 +103,11 @@ export default function CollectionsPage() {
       return;
     }
     const newIds = [...activeCollection.post_ids, postId];
-    await supabase.from('post_collections').update({ post_ids: newIds }).eq('id', activeCollection.id);
+    const { data, error } = await supabase.from('post_collections').update({ post_ids: newIds }).eq('id', activeCollection.id).select('id');
+    if (error || !data || data.length === 0) {
+      toast({ title: 'Could not add post', description: error?.message ?? 'The collection was not updated.', variant: 'destructive' });
+      return;
+    }
     setActiveCollection({ ...activeCollection, post_ids: newIds });
     loadData();
   };
@@ -95,7 +115,11 @@ export default function CollectionsPage() {
   const handleRemovePost = async (postId: string) => {
     if (!activeCollection) return;
     const newIds = activeCollection.post_ids.filter((id) => id !== postId);
-    await supabase.from('post_collections').update({ post_ids: newIds }).eq('id', activeCollection.id);
+    const { data, error } = await supabase.from('post_collections').update({ post_ids: newIds }).eq('id', activeCollection.id).select('id');
+    if (error || !data || data.length === 0) {
+      toast({ title: 'Could not remove post', description: error?.message ?? 'The collection was not updated.', variant: 'destructive' });
+      return;
+    }
     setActiveCollection({ ...activeCollection, post_ids: newIds });
     loadData();
   };

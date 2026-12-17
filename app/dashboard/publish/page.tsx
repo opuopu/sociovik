@@ -20,6 +20,7 @@ export default function PublishPlannerPage() {
   const { workspace } = useWorkspace();
   const [posts, setPosts] = useState<PublishingPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [queueCount, setQueueCount] = useState(0);
 
   useEffect(() => {
     const load = async () => {
@@ -31,18 +32,25 @@ export default function PublishPlannerPage() {
         .order('created_at', { ascending: false })
         .limit(200);
       setPosts(data ?? []);
+      if (workspace) {
+        const { count } = await supabase
+          .from('post_queue_items')
+          .select('id', { count: 'exact', head: true })
+          .eq('workspace_id', workspace.id)
+          .eq('status', 'queued');
+        setQueueCount(count ?? 0);
+      }
       setLoading(false);
     };
     load();
-  }, [user]);
+  }, [user, workspace]);
 
   const counts = {
     draft:     posts.filter((p) => p.status === 'draft').length,
     scheduled: posts.filter((p) => p.status === 'scheduled').length,
-    queued:    posts.filter((p) => p.status === 'queued').length,
+    queued:    queueCount,
     published: posts.filter((p) => p.status === 'published').length,
     failed:    posts.filter((p) => p.status === 'failed').length,
-    pending:   posts.filter((p) => p.status === 'pending_approval').length,
   };
 
   const today = new Date().toISOString().split('T')[0];
@@ -76,14 +84,13 @@ export default function PublishPlannerPage() {
       </div>
 
       {/* Stats row */}
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
         {[
           { label: 'Drafts',    value: counts.draft,     color: 'text-gray-700',  bg: 'bg-gray-50' },
           { label: 'Scheduled', value: counts.scheduled, color: 'text-blue-700',  bg: 'bg-blue-50' },
           { label: 'Queued',    value: counts.queued,    color: 'text-amber-700', bg: 'bg-amber-50' },
           { label: 'Published', value: counts.published, color: 'text-green-700', bg: 'bg-green-50' },
           { label: 'Failed',    value: counts.failed,    color: 'text-red-700',   bg: 'bg-red-50' },
-          { label: 'Approval',  value: counts.pending,   color: 'text-purple-700', bg: 'bg-purple-50' },
         ].map((s) => (
           <div key={s.label} className={`${s.bg} rounded-xl p-3 text-center`}>
             <p className={`text-2xl font-bold ${s.color}`}>{s.value}</p>
@@ -121,7 +128,7 @@ export default function PublishPlannerPage() {
         <Card className="border-gray-100 shadow-none">
           <div className="flex items-center justify-between p-4 border-b border-gray-50">
             <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-              <Zap className="w-4 h-4 text-blue-600" /> Today's Posts
+              <Zap className="w-4 h-4 text-blue-600" /> Today&apos;s Posts
             </h3>
             <Badge className="text-xs bg-blue-50 text-blue-700 border-0">{todayPosts.length}</Badge>
           </div>
@@ -219,19 +226,6 @@ export default function PublishPlannerPage() {
         </div>
       )}
 
-      {/* Approval pending alert */}
-      {counts.pending > 0 && (
-        <div className="flex items-center gap-3 p-4 bg-purple-50 border border-purple-100 rounded-xl">
-          <TrendingUp className="w-5 h-5 text-purple-500 flex-shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-purple-800">{counts.pending} post{counts.pending !== 1 ? 's' : ''} awaiting approval</p>
-            <p className="text-xs text-purple-600">Review and approve these posts before they can be published.</p>
-          </div>
-          <Button variant="outline" size="sm" className="border-purple-200 text-purple-700 hover:bg-purple-100" asChild>
-            <Link href="/dashboard/approvals">Review</Link>
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useToast } from '@/hooks/use-toast';
+import { RouteGuard } from '@/components/route-guard';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   FolderOpen, Plus, Search, MoreHorizontal, Calendar, Building,
@@ -43,7 +45,8 @@ const STATUS_CONFIG = {
 
 const PROJECT_COLORS = ['#3B82F6','#10B981','#F59E0B','#EF4444','#8B5CF6','#EC4899','#14B8A6','#F97316'];
 
-export default function ProjectsPage() {
+function ProjectsPageInner() {
+  const { toast } = useToast();
   const { user } = useAuth();
   const { workspace, canDo } = useWorkspace();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -58,7 +61,7 @@ export default function ProjectsPage() {
   const canManage = canDo('manage_projects');
 
   const [form, setForm] = useState({
-    name: '', description: '', client_id: '', status: 'active' as const,
+    name: '', description: '', client_id: 'none', status: 'active' as const,
     due_date: '', color: PROJECT_COLORS[0],
   });
 
@@ -68,18 +71,22 @@ export default function ProjectsPage() {
       supabase.from('projects').select('*, client:clients(company_name)').eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
       supabase.from('clients').select('id, company_name').eq('workspace_id', workspace.id).eq('status', 'active'),
     ]);
-    setProjects(projRes.data ?? []);
-    setClientOptions(clientRes.data ?? []);
+    if (projRes.error || clientRes.error) {
+      toast({ title: 'Could not load projects', description: (projRes.error ?? clientRes.error)!.message, variant: 'destructive' });
+    } else {
+      setProjects(projRes.data ?? []);
+      setClientOptions(clientRes.data ?? []);
+    }
     setLoading(false);
   };
 
   useEffect(() => { loadData(); }, [workspace]);
 
-  const resetForm = () => setForm({ name: '', description: '', client_id: '', status: 'active', due_date: '', color: PROJECT_COLORS[0] });
+  const resetForm = () => setForm({ name: '', description: '', client_id: 'none', status: 'active', due_date: '', color: PROJECT_COLORS[0] });
 
   const openEdit = (p: Project) => {
     setEditProject(p);
-    setForm({ name: p.name, description: p.description ?? '', client_id: p.client_id ?? '', status: p.status as 'active', due_date: p.due_date ?? '', color: p.color });
+    setForm({ name: p.name, description: p.description ?? '', client_id: p.client_id ?? 'none', status: p.status as 'active', due_date: p.due_date ?? '', color: p.color });
     setCreateOpen(true);
   };
 
@@ -88,16 +95,25 @@ export default function ProjectsPage() {
     setSaving(true);
     const payload = {
       name: form.name, description: form.description || null,
-      client_id: form.client_id || null, status: form.status,
+      client_id: form.client_id && form.client_id !== 'none' ? form.client_id : null, status: form.status,
       due_date: form.due_date || null, color: form.color,
       workspace_id: workspace.id, created_by: user!.id,
     };
+    let errMsg: string | null = null;
     if (editProject) {
-      await supabase.from('projects').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', editProject.id);
+      const { data, error } = await supabase.from('projects').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', editProject.id).select('id');
+      if (error) errMsg = error.message;
+      else if (!data || data.length === 0) errMsg = 'No project was updated. You may not have permission.';
     } else {
-      await supabase.from('projects').insert(payload);
+      const { error } = await supabase.from('projects').insert(payload);
+      if (error) errMsg = error.message;
     }
     setSaving(false);
+    if (errMsg) {
+      toast({ title: 'Could not save project', description: errMsg, variant: 'destructive' });
+      return;
+    }
+    toast({ title: editProject ? 'Project updated' : 'Project created' });
     setCreateOpen(false);
     setEditProject(null);
     resetForm();
@@ -105,8 +121,13 @@ export default function ProjectsPage() {
   };
 
   const handleStatusChange = async (id: string, status: Project['status']) => {
-    await supabase.from('projects').update({ status }).eq('id', id);
+    const { data, error } = await supabase.from('projects').update({ status }).eq('id', id).select('id');
     setActionId(null);
+    if (error || !data || data.length === 0) {
+      toast({ title: 'Could not change project status', description: error?.message ?? 'No project was updated. You may not have permission.', variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Project status updated' });
     loadData();
   };
 
@@ -230,7 +251,7 @@ export default function ProjectsPage() {
                 <Select value={form.client_id} onValueChange={(v) => setForm({ ...form, client_id: v })}>
                   <SelectTrigger className="h-10 border-gray-200"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">None</SelectItem>
+                    <SelectItem value="none">None</SelectItem>
                     {clientOptions.map((c) => <SelectItem key={c.id} value={c.id}>{c.company_name}</SelectItem>)}
                   </SelectContent>
                 </Select>
@@ -258,5 +279,13 @@ export default function ProjectsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+export default function ProjectsPage() {
+  return (
+    <RouteGuard require="manage_projects">
+      <ProjectsPageInner />
+    </RouteGuard>
   );
 }

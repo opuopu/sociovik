@@ -25,14 +25,17 @@ export default function ReviewAnalyticsPage() {
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
-      if (!workspace) return;
+      if (!workspace) { setLoading(false); return; }
       const [campRes, reqRes] = await Promise.all([
         supabase.from('review_campaigns').select('*').eq('workspace_id', workspace.id),
         supabase.from('review_requests').select('status, created_at, channel').eq('workspace_id', workspace.id),
       ]);
+      const err = campRes.error ?? reqRes.error;
+      setLoadError(err ? err.message : null);
       setCampaigns(campRes.data ?? []);
       setRequests(reqRes.data ?? []);
       setLoading(false);
@@ -89,6 +92,7 @@ export default function ReviewAnalyticsPage() {
       <div>
         <h1 className="text-xl font-bold text-gray-900">Review Analytics</h1>
         <p className="text-xs text-gray-500 mt-0.5">Campaign performance and review collection metrics</p>
+        {loadError && <p className="text-xs text-red-500 mt-1">Could not load analytics: {loadError}</p>}
       </div>
 
       {/* KPI row */}

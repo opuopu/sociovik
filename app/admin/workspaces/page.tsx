@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useToast } from '@/hooks/use-toast';
 import {
   Layers, Search, RefreshCw, Globe, Users, Calendar,
   Building, Clock, Trash2, Eye
@@ -24,6 +25,7 @@ interface Workspace {
 }
 
 export default function AdminWorkspacesPage() {
+  const { toast } = useToast();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -55,7 +57,17 @@ export default function AdminWorkspacesPage() {
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this workspace? This cannot be undone.')) return;
-    await supabase.from('workspaces').delete().eq('id', id);
+    // A delete that the access rules block returns no rows and no error.
+    const { data, error } = await supabase.from('workspaces').delete().eq('id', id).select('id');
+    if (error || !data?.length) {
+      toast({
+        title: 'Workspace not deleted',
+        description: error?.message ?? 'It was already removed, or you are not allowed to delete it.',
+        variant: 'destructive',
+      });
+    } else {
+      toast({ title: 'Workspace deleted' });
+    }
     loadWorkspaces();
   };
 

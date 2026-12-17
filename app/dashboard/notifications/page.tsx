@@ -1,9 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { toSameOriginPath } from '@/lib/collaboration';
+import { useToast } from '@/hooks/use-toast';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -58,6 +61,8 @@ const TYPE_COLORS: Partial<Record<NotificationType, { bg: string; text: string; 
 
 export default function NotificationsPage() {
   const { user } = useAuth();
+  const router = useRouter();
+  const { toast } = useToast();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
@@ -70,26 +75,45 @@ export default function NotificationsPage() {
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(50);
-    const { data } = await query;
-    setNotifications(data ?? []);
+    const { data, error } = await query;
+    if (error) toast({ title: 'Failed to load notifications', description: error.message, variant: 'destructive' });
+    else setNotifications(data ?? []);
     setLoading(false);
   };
 
   useEffect(() => { loadNotifications(); }, [user]);
 
   const markRead = async (id: string) => {
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    if (error) {
+      toast({ title: 'Failed to mark as read', description: error.message, variant: 'destructive' });
+      return;
+    }
     setNotifications((prev) => prev.map((n) => n.id === id ? { ...n, is_read: true } : n));
+  };
+
+  const openNotification = (notif: Notification) => {
+    if (!notif.is_read) markRead(notif.id);
+    const path = toSameOriginPath(notif.action_url);
+    if (path) router.push(path);
   };
 
   const markAllRead = async () => {
     if (!user) return;
-    await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
+    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
+    if (error) {
+      toast({ title: 'Failed to mark all as read', description: error.message, variant: 'destructive' });
+      return;
+    }
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
   };
 
   const deleteNotification = async (id: string) => {
-    await supabase.from('notifications').delete().eq('id', id);
+    const { error } = await supabase.from('notifications').delete().eq('id', id);
+    if (error) {
+      toast({ title: 'Failed to delete notification', description: error.message, variant: 'destructive' });
+      return;
+    }
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   };
 
@@ -157,7 +181,7 @@ export default function NotificationsPage() {
                     <div className={`w-9 h-9 ${colors.bg} rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5`}>
                       <TypeIcon className={`w-4 h-4 ${colors.icon}`} />
                     </div>
-                    <div className="flex-1 min-w-0">
+                    <button type="button" onClick={() => openNotification(notif)} className="flex-1 min-w-0 text-left">
                       <div className="flex items-start gap-2">
                         <p className={`text-sm font-semibold ${notif.is_read ? 'text-gray-700' : 'text-gray-900'} flex-1`}>{notif.title}</p>
                         {!notif.is_read && <div className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0 mt-1.5" />}
@@ -166,7 +190,7 @@ export default function NotificationsPage() {
                       <p className="text-xs text-gray-400 mt-1">
                         {new Date(notif.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </p>
-                    </div>
+                    </button>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       {!notif.is_read && (
                         <button onClick={() => markRead(notif.id)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors" title="Mark read">

@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { safeReturnPath } from '@/lib/safe-return-path';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -18,6 +19,13 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [nextPath, setNextPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNextPath(safeReturnPath(new URLSearchParams(window.location.search).get('next')));
+  }, []);
+
+  const nextQuery = nextPath ? `?next=${encodeURIComponent(nextPath)}` : '';
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,6 +34,11 @@ export default function LoginPage() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
+
+      if (nextPath) {
+        router.push(nextPath);
+        return;
+      }
 
       const { data: userData } = await supabase.auth.getUser();
       if (userData.user) {
@@ -54,7 +67,7 @@ export default function LoginPage() {
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/onboarding` },
+        options: { redirectTo: `${window.location.origin}${nextPath ?? '/onboarding'}` },
       });
       if (error) throw error;
     } catch (err: any) {
@@ -152,8 +165,8 @@ export default function LoginPage() {
         </div>
 
         <p className="text-center text-sm text-gray-500 mt-6">
-          Don't have an account?{' '}
-          <Link href="/signup" className="text-blue-600 hover:underline font-medium">Sign up free</Link>
+          Don&apos;t have an account?{' '}
+          <Link href={`/signup${nextQuery}`} className="text-blue-600 hover:underline font-medium">Sign up free</Link>
         </p>
       </div>
     </div>

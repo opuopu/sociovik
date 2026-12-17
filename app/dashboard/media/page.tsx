@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { ACCEPTED_MEDIA } from '@/lib/media-checks';
+import { deleteMedia, uploadMedia } from '@/lib/media-upload';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   Image, Upload, Search, RefreshCw, Grid, List, Tag, Film,
-  FileText, Music, File, Plus, Trash2, Download, X
+  FileText, Music, File, Link as LinkIcon, Trash2, X, AlertCircle
 } from 'lucide-react';
 
 type FileType = 'image' | 'video' | 'document' | 'audio' | 'other';
@@ -63,41 +65,89 @@ export default function MediaPage() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ name: '', file_url: '', file_type: 'image' as FileType, alt_text: '', tags: '' });
 
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [notice, setNotice] = useState('');
+  const [addError, setAddError] = useState('');
+  const [toDelete, setToDelete] = useState<MediaItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const canUpload = canDo('upload_media');
 
   const loadItems = async () => {
     if (!workspace) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('media_library')
       .select('*, client:clients(company_name)')
       .eq('workspace_id', workspace.id)
       .order('created_at', { ascending: false });
-    setItems(data ?? []);
+    if (error) setErrors((prev) => [...prev, `Could not load the library: ${error.message}`]);
+    else setItems(data ?? []);
     setLoading(false);
   };
 
   useEffect(() => { loadItems(); }, [workspace]);
 
   const handleAdd = async () => {
-    if (!workspace || !form.name.trim() || !form.file_url.trim()) return;
+    if (!user || !workspace || !form.name.trim() || !form.file_url.trim()) return;
     setSaving(true);
-    await supabase.from('media_library').insert({
+    setAddError('');
+    const { error } = await supabase.from('media_library').insert({
       workspace_id: workspace.id,
       name: form.name,
       file_url: form.file_url,
       file_type: form.file_type,
       alt_text: form.alt_text || null,
       tags: form.tags ? form.tags.split(',').map((t) => t.trim()).filter(Boolean) : [],
-      uploaded_by: user!.id,
+      uploaded_by: user.id,
     });
     setSaving(false);
+    if (error) { setAddError(`Could not add the asset: ${error.message}`); return; }
     setAddOpen(false);
     setForm({ name: '', file_url: '', file_type: 'image', alt_text: '', tags: '' });
     loadItems();
   };
 
-  const handleDelete = async (id: string) => {
-    await supabase.from('media_library').delete().eq('id', id);
+  const handleFiles = async (files: File[]) => {
+    if (files.length === 0 || uploading) return;
+    setNotice('');
+    if (!canUpload) { setErrors(['Your role cannot upload media to this workspace.']); return; }
+    if (!user || !workspace) { setErrors(['Your workspace is still loading. Try again in a moment.']); return; }
+    setErrors([]);
+    setUploading(true);
+    const result = await uploadMedia(files, user.id, workspace.id);
+    setUploading(false);
+    setErrors(result.errors);
+    if (result.uploaded.length > 0) {
+      setNotice(`${result.uploaded.length} file${result.uploaded.length !== 1 ? 's' : ''} uploaded.`);
+      loadItems();
+    }
+  };
+
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+
+  const handleDrop = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setDragging(false);
+    handleFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const handleDelete = async () => {
+    if (!user || !toDelete) return;
+    setDeleting(true);
+    setErrors([]);
+    setNotice('');
+    try {
+      const info = await deleteMedia(toDelete, user.id);
+      setNotice(info ?? `"${toDelete.name}" deleted.`);
+    } catch (err: any) {
+      setErrors([err?.message ?? 'Could not delete this item.']);
+    }
+    setDeleting(false);
+    setToDelete(null);
     loadItems();
   };
 
@@ -116,7 +166,16 @@ export default function MediaPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in">
+    <div
+      className={`p-6 lg:p-8 max-w-6xl animate-fade-in rounded-xl ${dragging ? 'ring-2 ring-inset ring-blue-500 bg-blue-50/40' : ''}`}
+      onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
+      onDrop={handleDrop}
+    >
+      <input
+        ref={fileInputRef} type="file" multiple accept={ACCEPTED_MEDIA} className="hidden" aria-label="Upload media files"
+        onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; handleFiles(files); }}
+      />
       <div className="flex items-start justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
@@ -125,11 +184,36 @@ export default function MediaPage() {
           <p className="text-gray-500 mt-1 text-sm">{items.length} assets in your workspace.</p>
         </div>
         {canUpload && (
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setAddOpen(true)}>
-            <Plus className="w-4 h-4 mr-1.5" /> Add Asset
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" className="h-9 border-gray-200" onClick={() => { setAddError(''); setAddOpen(true); }}>
+              <LinkIcon className="w-4 h-4 mr-1.5" /> Add by URL
+            </Button>
+            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
+              {uploading ? <RefreshCw className="w-4 h-4 mr-1.5 animate-spin" /> : <Upload className="w-4 h-4 mr-1.5" />}
+              {uploading ? 'Uploading…' : 'Upload'}
+            </Button>
+          </div>
         )}
       </div>
+
+      {canUpload && (
+        <p className="text-xs text-gray-500 mb-4">
+          Drag files anywhere onto this page, or use Upload. JPEG, PNG, WebP, GIF, MP4 or MOV, up to 50 MB each. Anyone with a file&apos;s link can open it.
+        </p>
+      )}
+      {errors.length > 0 && (
+        <div role="alert" className="flex items-start gap-2 p-3 mb-4 bg-red-50 rounded-lg text-sm text-red-700">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <ul className="flex-1 min-w-0 space-y-1 break-words">{errors.map((msg, i) => <li key={i}>{msg}</li>)}</ul>
+          <button onClick={() => setErrors([])} aria-label="Dismiss errors"><X className="w-4 h-4" /></button>
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="flex items-start gap-2 p-3 mb-4 bg-green-50 rounded-lg text-sm text-green-700">
+          <span className="flex-1 min-w-0 break-words">{notice}</span>
+          <button onClick={() => setNotice('')} aria-label="Dismiss message"><X className="w-4 h-4" /></button>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
@@ -185,9 +269,9 @@ export default function MediaPage() {
             <Image className="w-8 h-8 text-blue-300" />
           </div>
           <p className="text-base font-semibold text-gray-700 mb-1">{search ? 'No media found' : 'No media yet'}</p>
-          <p className="text-sm text-gray-400 mb-4">Upload images, videos, and documents to your workspace library.</p>
+          <p className="text-sm text-gray-400 mb-4">Upload images and videos to your workspace library.</p>
           {canUpload && !search && (
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setAddOpen(true)}>
+            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
               <Upload className="w-4 h-4 mr-1.5" /> Upload First Asset
             </Button>
           )}
@@ -203,16 +287,17 @@ export default function MediaPage() {
                 {ft === 'image' ? (
                   <div className="aspect-square bg-gray-50 relative overflow-hidden">
                     <img src={item.file_url} alt={item.alt_text ?? item.name} className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-all flex items-center justify-center opacity-0 group-hover:opacity-100">
-                      {canUpload && (
-                        <button onClick={() => handleDelete(item.id)} className="p-1.5 bg-red-500 text-white rounded-lg"><Trash2 className="w-3.5 h-3.5" /></button>
-                      )}
-                    </div>
                   </div>
                 ) : (
                   <div className={`aspect-square ${tc.bg} flex items-center justify-center`}>
                     <TypeIcon className={`w-10 h-10 ${tc.text}`} />
                   </div>
+                )}
+                {canUpload && (
+                  <button onClick={() => setToDelete(item)} aria-label={`Delete ${item.name}`}
+                    className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 )}
                 <div className="p-2">
                   <p className="text-xs font-medium text-gray-900 truncate">{item.name}</p>
@@ -248,7 +333,7 @@ export default function MediaPage() {
                       {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                     </span>
                     {canUpload && (
-                      <button onClick={() => handleDelete(item.id)} className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md opacity-0 group-hover:opacity-100 transition-all">
+                      <button onClick={() => setToDelete(item)} aria-label={`Delete ${item.name}`} className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     )}
@@ -263,7 +348,7 @@ export default function MediaPage() {
       {/* Add Asset Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Add Media Asset</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Add Media by URL</DialogTitle></DialogHeader>
           <div className="space-y-4 mt-2">
             <div>
               <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Asset Name *</label>
@@ -296,12 +381,27 @@ export default function MediaPage() {
               <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Tags <span className="text-gray-400 font-normal">(comma-separated)</span></label>
               <Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="summer, banner, campaign" className="h-10 border-gray-200" />
             </div>
+            {addError && <p role="alert" className="text-xs text-red-600">{addError}</p>}
             <div className="flex gap-2 pt-1">
               <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setAddOpen(false)}>Cancel</Button>
               <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleAdd} disabled={!form.name.trim() || !form.file_url.trim() || saving}>
                 {saving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Add Asset'}
               </Button>
             </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirmation */}
+      <Dialog open={!!toDelete} onOpenChange={(open) => { if (!open && !deleting) setToDelete(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>Delete this media?</DialogTitle></DialogHeader>
+          <p className="text-sm text-gray-600 break-words">
+            &quot;{toDelete?.name}&quot; will be deleted. Drafts and scheduled posts that use it will no longer have the file and may fail to publish.
+          </p>
+          <div className="flex gap-2 pt-1">
+            <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setToDelete(null)} disabled={deleting}>Cancel</Button>
+            <Button variant="destructive" className="flex-1 h-10" onClick={handleDelete} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete'}</Button>
           </div>
         </DialogContent>
       </Dialog>

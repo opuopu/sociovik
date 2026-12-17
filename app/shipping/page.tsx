@@ -53,7 +53,7 @@ export default function ShippingPage() {
                 <h2 className="text-lg font-semibold text-gray-900">Service Availability</h2>
               </div>
               <p className="text-gray-500 text-sm leading-relaxed">
-                SocioVik is available globally via web browser at sociovik.com. As a cloud-based platform, the Service is accessible 24/7 from any device with an internet connection. We maintain a 99.9% uptime SLA for all paid plans.
+                SocioVik is available globally via web browser at sociovik.com. As a cloud-based platform, the Service is accessible 24/7 from any device with an internet connection.
               </p>
             </div>
 

@@ -36,7 +36,7 @@ VALUES (
   now(),
   true,
   '',
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmODU3NGUyYi1jMmQ4LTQyZjctOGJkNi1iNTlkMGFhZTA1ZGIiLCJpc3MiOiJuOG4iLCJhdWQiOiJwdWJsaWMtYXBpIiwianRpIjoiZWU4MDU3OTUtNjIxMS00NTM0LTgzN2ItZGVhOGIyN2Y4MDdhIiwiaWF0IjoxNzgwMzkzODY3fQ.2ISrbMDZwnAfepmDXWP0GddtU2g9hxdE_RTJ8PM2FDU',
+  '',
   6,
   now(),
   now()

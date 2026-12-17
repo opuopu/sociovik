@@ -14,7 +14,7 @@ const faqs = [
     questions: [
       {
         q: 'What is SocioVik?',
-        a: 'SocioVik is an AI-powered social media management platform that helps creators, marketers, and businesses generate content, schedule posts, and analyze performance across all major social platforms.',
+        a: 'SocioVik is an AI-powered social media management platform that helps creators, marketers, and businesses generate content, schedule posts, and track performance on their connected social accounts.',
       },
       {
         q: 'Is there a free plan?',
@@ -22,7 +22,7 @@ const faqs = [
       },
       {
         q: 'Which social media platforms are supported?',
-        a: 'SocioVik supports Twitter/X, Instagram, LinkedIn, Facebook, YouTube, Threads, TikTok, Pinterest, and Indian platforms including WhatsApp, Telegram, ShareChat, Moj, Josh, and Chingari.',
+        a: 'You can connect Facebook, Instagram, YouTube and Telegram today. LinkedIn, X, Threads, Pinterest and TikTok are coming soon.',
       },
     ],
   },
@@ -30,16 +30,16 @@ const faqs = [
     category: 'AI & Content Generation',
     questions: [
       {
-        q: 'What AI providers does SocioVik use?',
-        a: 'SocioVik integrates with multiple leading AI providers including OpenAI (GPT-4), Google Gemini, OpenRouter, Flux (for image generation), SageMind, and NanoBanana. You can choose your preferred provider.',
+        q: 'How does AI generation work?',
+        a: 'SocioVik uses AI models to write captions and post copy and to create images. The models are set up by SocioVik, so there is nothing for you to configure.',
       },
       {
         q: 'What is a token?',
-        a: 'Tokens are the unit of AI usage in SocioVik. Each content generation consumes tokens based on the length and complexity of the output. Free users get 150 daily tokens; paid plans get monthly token banks.',
+        a: 'Tokens are the unit of AI usage in SocioVik. Each content generation consumes tokens. Free users get 150 daily tokens; paid plans get monthly token banks.',
       },
       {
         q: 'Can I generate images with AI?',
-        a: 'Yes! SocioVik supports AI image generation through Flux and other image-capable providers. Image generation is available on paid plans.',
+        a: 'Yes. SocioVik can generate images with AI. Each generation uses tokens from your balance.',
       },
     ],
   },
@@ -56,7 +56,7 @@ const faqs = [
       },
       {
         q: 'Do unused tokens roll over?',
-        a: 'Monthly tokens on paid plans do not roll over to the next month. Daily tokens on the Free plan reset every 24 hours.',
+        a: 'Yes. On paid plans, unused tokens stay in your token balance when your plan renews. Daily tokens on the Free plan reset every 24 hours.',
       },
     ],
   },
@@ -65,7 +65,7 @@ const faqs = [
     questions: [
       {
         q: 'Is my content safe with SocioVik?',
-        a: 'Absolutely. We use bank-grade encryption for all data. Your generated content, social account credentials, and personal data are securely stored and never shared with third parties.',
+        a: 'Your social account access tokens are stored encrypted, and your data is protected by access rules so it is visible only to you and the people you invite to your workspace.',
       },
       {
         q: 'Do you store my social media passwords?',
@@ -88,7 +88,7 @@ export default function FAQPage() {
         <div className="max-w-2xl mx-auto">
           <Badge variant="secondary" className="mb-6 bg-blue-50 text-blue-700 border-blue-100">FAQ</Badge>
           <h1 className="text-5xl font-bold text-gray-900 mb-4">Frequently asked questions</h1>
-          <p className="text-xl text-gray-500">Can't find what you're looking for? <Link href="/contact" className="text-blue-600 hover:underline">Contact us</Link>.</p>
+          <p className="text-xl text-gray-500">Can&apos;t find what you&apos;re looking for? <Link href="/contact" className="text-blue-600 hover:underline">Contact us</Link>.</p>
         </div>
       </section>
 

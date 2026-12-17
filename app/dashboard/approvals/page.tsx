@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { loadActiveMembers, notifyMember, MemberOption } from '@/lib/collaboration';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   CheckSquare, Plus, Search, RefreshCw, ChevronDown, Clock,
-  ArrowRight, MessageSquare, Send, ThumbsUp, ThumbsDown, AlertCircle, Eye, AlertTriangle
+  ArrowRight, MessageSquare, Send, ThumbsUp, ThumbsDown, AlertCircle, Eye, AlertTriangle, Link as LinkIcon
 } from 'lucide-react';
 
 import { useToast } from '@/hooks/use-toast';
@@ -51,6 +53,17 @@ const STATUS_CONFIG: Record<ApprovalStatus, { bg: string; text: string; border: 
   failed:         { bg: 'bg-red-50',     text: 'text-red-700',    border: 'border-red-200',    label: 'Failed' },
 };
 
+// approval_logs.action accepts only these three values; to_status keeps the detail.
+const LOG_ACTIONS: Partial<Record<ApprovalStatus, 'submit' | 'approve' | 'reject'>> = {
+  pending_review: 'submit',
+  approved: 'approve',
+  needs_changes: 'reject',
+  rejected: 'reject',
+};
+
+// Roles the database lets approve or reject.
+const REVIEWER_ROLES = ['admin', 'manager', 'client'];
+
 const PLATFORMS = ['instagram','facebook','linkedin','twitter','tiktok','youtube','pinterest','threads','general'];
 
 export default function ApprovalsPage() {
@@ -59,6 +72,7 @@ export default function ApprovalsPage() {
   const { toast } = useToast();
   const [items, setItems] = useState<ApprovalItem[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
+  const [members, setMembers] = useState<MemberOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -71,17 +85,21 @@ export default function ApprovalsPage() {
   const canCreate = canDo('create_content');
   const canSubmit = canDo('submit_approval');
 
-  const [form, setForm] = useState({ title: '', content: '', platform: 'general', client_id: '', notes: '' });
+  const [form, setForm] = useState({ title: '', content: '', platform: 'general', client_id: 'none', assigned_to: 'none', notes: '' });
 
   const loadData = async () => {
     if (!workspace) return;
     const query = supabase.from('approval_workflows').select('*, client:clients(company_name)').eq('workspace_id', workspace.id);
-    const [itemsRes, clientsRes] = await Promise.all([
+    const [itemsRes, clientsRes, membersRes] = await Promise.all([
       query.order('created_at', { ascending: false }),
       supabase.from('clients').select('id, company_name').eq('workspace_id', workspace.id).eq('status', 'active'),
+      loadActiveMembers(workspace.id),
     ]);
-    setItems(itemsRes.data ?? []);
-    setClients(clientsRes.data ?? []);
+    const loadError = itemsRes.error?.message ?? clientsRes.error?.message ?? membersRes.error;
+    if (loadError) toast({ title: 'Failed to load approvals', description: loadError, variant: 'destructive' });
+    if (!itemsRes.error) setItems(itemsRes.data ?? []);
+    if (!clientsRes.error) setClients(clientsRes.data ?? []);
+    setMembers(membersRes.members);
     setLoading(false);
   };
 
@@ -95,7 +113,8 @@ export default function ApprovalsPage() {
       title: form.title,
       content: form.content || null,
       platform: form.platform,
-      client_id: form.client_id || null,
+      client_id: form.client_id === 'none' ? null : form.client_id,
+      assigned_to: form.assigned_to === 'none' ? null : form.assigned_to,
       notes: form.notes || null,
       created_by: user!.id,
       status: 'draft',
@@ -106,27 +125,35 @@ export default function ApprovalsPage() {
       return;
     }
     setCreateOpen(false);
-    setForm({ title: '', content: '', platform: 'general', client_id: '', notes: '' });
+    setForm({ title: '', content: '', platform: 'general', client_id: 'none', assigned_to: 'none', notes: '' });
     loadData();
   };
 
   const handleStatusUpdate = async (item: ApprovalItem, newStatus: ApprovalStatus) => {
     setSaving(true);
-    const { error: updateError } = await supabase.from('approval_workflows').update({
+    const { data: updated, error: updateError } = await supabase.from('approval_workflows').update({
       status: newStatus,
       rejection_reason: newStatus === 'rejected' ? (comment || null) : null,
       notes: comment || item.notes,
       updated_at: new Date().toISOString(),
-    }).eq('id', item.id);
+    }).eq('id', item.id).eq('status', item.status).select('id');
 
     if (updateError) {
       setSaving(false);
       toast({ title: 'Failed to update status', description: updateError.message, variant: 'destructive' });
       return;
     }
+    // Row level security and a status changed by someone else both update no rows without an error.
+    if (!updated?.length) {
+      setSaving(false);
+      toast({ title: 'Status was not changed', description: 'Someone else may have updated this item, or you do not have access to change it.', variant: 'destructive' });
+      loadData();
+      return;
+    }
 
     // Log the action
-    await supabase.from('approval_logs').insert({
+    const { error: logError } = await supabase.from('approval_logs').insert({
+      action: LOG_ACTIONS[newStatus],
       workflow_id: item.id,
       workspace_id: workspace!.id,
       user_id: user!.id,
@@ -136,6 +163,28 @@ export default function ApprovalsPage() {
       from_status: item.status,
       to_status: newStatus,
       comment: comment || null,
+    });
+
+    let notifyError: string | null = null;
+    if (newStatus === 'pending_review' && item.assigned_to && item.assigned_to !== user!.id) {
+      notifyError = await notifyMember({
+        userId: item.assigned_to,
+        workspaceId: workspace!.id,
+        type: 'approval_request',
+        title: 'Approval requested',
+        message: `"${item.title}" is waiting for your review in ${workspace!.name}.`,
+        actionUrl: '/dashboard/approvals',
+      });
+    }
+
+    const problems = [
+      logError && `History was not recorded: ${logError.message}`,
+      notifyError && `The reviewer was not notified: ${notifyError}`,
+    ].filter(Boolean).join(' ');
+    toast({
+      title: `Status changed to ${STATUS_CONFIG[newStatus].label}`,
+      description: problems || undefined,
+      variant: problems ? 'destructive' : 'default',
     });
 
     setSaving(false);
@@ -150,6 +199,9 @@ export default function ApprovalsPage() {
     const matchStatus = filterStatus === 'all' || item.status === filterStatus;
     return matchSearch && matchStatus;
   });
+
+  const reviewers = members.filter((m) => REVIEWER_ROLES.includes(m.role));
+  const memberName = (id: string) => members.find((m) => m.user_id === id)?.name ?? 'Former member';
 
   const statusCounts = {
     pending_review: items.filter((i) => i.status === 'pending_review').length,
@@ -166,11 +218,16 @@ export default function ApprovalsPage() {
           </h1>
           <p className="text-gray-500 mt-1 text-sm">Review and approve content before it goes live.</p>
         </div>
-        {canCreate && (
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setCreateOpen(true)}>
-            <Plus className="w-4 h-4 mr-1.5" /> New Content
+        <div className="flex gap-2">
+          <Button variant="outline" className="h-9 border-gray-200" asChild>
+            <Link href="/dashboard/collaboration/approvals"><LinkIcon className="w-4 h-4 mr-1.5" /> Client review links</Link>
           </Button>
-        )}
+          {canCreate && (
+            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setCreateOpen(true)}>
+              <Plus className="w-4 h-4 mr-1.5" /> New Content
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Summary cards */}
@@ -244,6 +301,7 @@ export default function ApprovalsPage() {
                         <div className="flex items-center gap-3">
                           <Badge className={`text-[10px] border ${sc.bg} ${sc.text} ${sc.border}`}>{sc.label}</Badge>
                           {item.platform && <span className="text-xs text-gray-400 capitalize">{item.platform}</span>}
+                          {item.assigned_to && <span className="text-xs text-gray-400">Reviewer: {memberName(item.assigned_to)}</span>}
                           <span className="text-xs text-gray-400 flex items-center gap-1">
                             <Clock className="w-3 h-3" />
                             {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
@@ -255,7 +313,7 @@ export default function ApprovalsPage() {
                           <Eye className="w-3.5 h-3.5 mr-1" /> Review
                         </Button>
                         {canSubmit && item.status === 'draft' && (
-                          <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => handleStatusUpdate(item, 'pending_review')}>
+                          <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => handleStatusUpdate(item, 'pending_review')} disabled={saving}>
                             <Send className="w-3.5 h-3.5 mr-1" /> Submit
                           </Button>
                         )}
@@ -295,11 +353,22 @@ export default function ApprovalsPage() {
                 <Select value={form.client_id} onValueChange={(v) => setForm({ ...form, client_id: v })}>
                   <SelectTrigger className="h-10 border-gray-200"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">None</SelectItem>
+                    <SelectItem value="none">None</SelectItem>
                     {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.company_name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Reviewer</label>
+              <Select value={form.assigned_to} onValueChange={(v) => setForm({ ...form, assigned_to: v })}>
+                <SelectTrigger className="h-10 border-gray-200"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Any approver</SelectItem>
+                  {reviewers.map((m) => <SelectItem key={m.user_id} value={m.user_id}>{m.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-gray-400 mt-1">A chosen reviewer is notified when you submit the draft.</p>
             </div>
             <div className="flex gap-2 pt-1">
               <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setCreateOpen(false)}>Cancel</Button>

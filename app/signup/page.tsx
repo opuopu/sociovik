@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { safeReturnPath } from '@/lib/safe-return-path';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -19,6 +20,13 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [nextPath, setNextPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNextPath(safeReturnPath(new URLSearchParams(window.location.search).get('next')));
+  }, []);
+
+  const nextQuery = nextPath ? `?next=${encodeURIComponent(nextPath)}` : '';
   const [success, setSuccess] = useState(false);
 
   const handleSignup = async (e: React.FormEvent) => {
@@ -30,12 +38,19 @@ export default function SignupPage() {
     }
     setLoading(true);
     try {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: { full_name: fullName } },
+        options: {
+          data: { full_name: fullName },
+          ...(nextPath ? { emailRedirectTo: `${window.location.origin}${nextPath}` } : {}),
+        },
       });
       if (error) throw error;
+      if (data.session && nextPath) {
+        router.push(nextPath);
+        return;
+      }
       setSuccess(true);
     } catch (err: any) {
       toast({ title: 'Sign up failed', description: err.message, variant: 'destructive' });
@@ -49,7 +64,7 @@ export default function SignupPage() {
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/onboarding` },
+        options: { redirectTo: `${window.location.origin}${nextPath ?? '/onboarding'}` },
       });
       if (error) throw error;
     } catch (err: any) {
@@ -67,7 +82,7 @@ export default function SignupPage() {
           </div>
           <h2 className="text-2xl font-bold text-gray-900 mb-2">Account created!</h2>
           <p className="text-gray-500 mb-4">We sent a verification link to <strong>{email}</strong>. Check your inbox and click the link to verify your account.</p>
-          <Link href="/login" className="text-blue-600 hover:underline text-sm font-medium">
+          <Link href={`/login${nextQuery}`} className="text-blue-600 hover:underline text-sm font-medium">
             Back to sign in
           </Link>
         </div>
@@ -179,7 +194,7 @@ export default function SignupPage() {
 
         <p className="text-center text-sm text-gray-500 mt-6">
           Already have an account?{' '}
-          <Link href="/login" className="text-blue-600 hover:underline font-medium">Sign in</Link>
+          <Link href={`/login${nextQuery}`} className="text-blue-600 hover:underline font-medium">Sign in</Link>
         </p>
       </div>
     </div>

@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
+import { toCsv } from '@/lib/real-analytics';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Activity, Search, Filter, RefreshCw, MessageSquare, CheckSquare, Plus, FileText, User, Download } from 'lucide-react';
@@ -29,13 +30,17 @@ export default function ActivityLogPage() {
   const [filterAction, setFilterAction] = useState('all');
   const [filterEntity, setFilterEntity] = useState('all');
   const [page, setPage] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const PAGE = 30;
 
   const load = async (reset = false) => {
     if (!workspace) return;
     if (reset) setLoading(true);
     const from = reset ? 0 : page * PAGE;
-    const { data } = await supabase.from('collab_activity').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).range(from, from + PAGE - 1);
+    const { data, error, count } = await supabase.from('collab_activity').select('*', { count: 'exact' }).eq('workspace_id', workspace.id).order('created_at', { ascending: false }).range(from, from + PAGE - 1);
+    setLoadError(error ? error.message : null);
+    if (count !== null) setTotal(count);
     if (reset) setActivity(data ?? []);
     else setActivity(prev => [...prev, ...(data ?? [])]);
     setPage(reset ? 1 : page + 1);
@@ -45,9 +50,10 @@ export default function ActivityLogPage() {
   useEffect(() => { load(true); }, [workspace]);
 
   const handleExport = () => {
-    const csv = ['action,entity_type,entity_title,created_at', ...activity.map(a =>
-      `"${a.action}","${a.entity_type ?? ''}","${a.entity_title ?? ''}","${a.created_at}"`
-    )].join('\n');
+    const csv = toCsv([
+      ['action', 'entity_type', 'entity_title', 'created_at'],
+      ...filtered.map(a => [a.action, a.entity_type, a.entity_title, a.created_at]),
+    ]);
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = 'activity-log.csv'; a.click();
@@ -73,7 +79,8 @@ export default function ActivityLogPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-bold text-gray-900">Audit Log</h1>
-          <p className="text-xs text-gray-500 mt-0.5">{activity.length} events recorded</p>
+          <p className="text-xs text-gray-500 mt-0.5">{total ?? activity.length} events recorded{activity.length < (total ?? 0) ? ` · ${activity.length} loaded` : ''}</p>
+          {loadError && <p className="text-xs text-red-500 mt-1">Could not load activity: {loadError}</p>}
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" className="h-9 border-gray-200 text-xs" onClick={handleExport}>
@@ -146,7 +153,9 @@ export default function ActivityLogPage() {
               </div>
             </div>
           ))}
-          <Button variant="outline" className="w-full h-9 border-gray-200 text-sm" onClick={() => load(false)}>Load More</Button>
+          {activity.length < (total ?? 0) && (
+            <Button variant="outline" className="w-full h-9 border-gray-200 text-sm" onClick={() => load(false)}>Load More</Button>
+          )}
         </div>
       )}
     </div>

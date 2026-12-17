@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { loadActiveMembers, notifyMember, MemberOption } from '@/lib/collaboration';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,63 +35,113 @@ export default function TasksPage() {
   const { workspace } = useWorkspace();
   const { toast } = useToast();
   const [tasks, setTasks] = useState<any[]>([]);
-  const [members, setMembers] = useState<any[]>([]);
+  const [members, setMembers] = useState<MemberOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
-  const [form, setForm] = useState({ title: '', description: '', priority: 'normal', assigned_to: '', due_date: '', status: 'todo', tags: '' });
+  const [form, setForm] = useState({ title: '', description: '', priority: 'normal', assigned_to: 'none', due_date: '', status: 'todo', tags: '' });
 
   const load = async () => {
     if (!workspace) return;
     const [taskRes, memberRes] = await Promise.all([
       supabase.from('collab_tasks').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
-      supabase.from('workspace_members').select('user_id, role, profiles(full_name, email)').eq('workspace_id', workspace.id).eq('status', 'active'),
+      loadActiveMembers(workspace.id),
     ]);
-    setTasks(taskRes.data ?? []);
-    setMembers(memberRes.data ?? []);
+    const loadError = taskRes.error?.message ?? memberRes.error;
+    if (loadError) toast({ title: 'Failed to load tasks', description: loadError, variant: 'destructive' });
+    if (!taskRes.error) setTasks(taskRes.data ?? []);
+    setMembers(memberRes.members);
     setLoading(false);
   };
 
   useEffect(() => { load(); }, [workspace]);
 
+  const memberName = (id: string) => members.find(m => m.user_id === id)?.name ?? 'Former member';
+
+  const logActivity = async (action: string, task: { id: string; title?: string }) => {
+    if (!workspace || !user) return null;
+    const { error } = await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user.id, action, entity_type: 'task', entity_id: task.id, entity_title: task.title ?? null });
+    return error ? `Activity was not recorded: ${error.message}` : null;
+  };
+
+  const notifyAssignee = async (task: { title: string; assigned_to: string | null }) => {
+    if (!workspace || !task.assigned_to || task.assigned_to === user?.id) return null;
+    const error = await notifyMember({
+      userId: task.assigned_to,
+      workspaceId: workspace.id,
+      type: 'task_assigned',
+      title: 'Task assigned to you',
+      message: `"${task.title}" in ${workspace.name}.`,
+      actionUrl: '/dashboard/collaboration/tasks',
+    });
+    return error ? `The assignee was not notified: ${error}` : null;
+  };
+
+  // One toast for the saved change, plus any follow-up step that failed.
+  const reportSaved = (title: string, problems: (string | null)[]) => {
+    const description = problems.filter(Boolean).join(' ');
+    toast({ title, description: description || undefined, variant: description ? 'destructive' : 'default' });
+  };
+
   const handleCreate = async () => {
     if (!workspace || !form.title.trim()) return;
     setSaving(true);
-    const { data } = await supabase.from('collab_tasks').insert({
+    const { data, error } = await supabase.from('collab_tasks').insert({
       workspace_id: workspace.id,
       title: form.title,
       description: form.description || null,
       priority: form.priority,
-      assigned_to: form.assigned_to || null,
+      assigned_to: form.assigned_to === 'none' ? null : form.assigned_to,
       due_date: form.due_date || null,
       status: form.status,
       tags: form.tags.split(',').map(t => t.trim()).filter(Boolean),
       created_by: user!.id,
     }).select().single();
-    setSaving(false);
-    if (data) {
-      setTasks(prev => [data, ...prev]);
-      await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user!.id, action: 'created', entity_type: 'task', entity_id: data.id, entity_title: data.title });
+    if (error) {
+      setSaving(false);
+      toast({ title: 'Failed to create task', description: error.message, variant: 'destructive' });
+      return;
     }
+    setTasks(prev => [data, ...prev]);
+    const problems = await Promise.all([logActivity('created', data), notifyAssignee(data)]);
+    setSaving(false);
     setCreateOpen(false);
-    setForm({ title: '', description: '', priority: 'normal', assigned_to: '', due_date: '', status: 'todo', tags: '' });
-    toast({ title: 'Task created' });
+    setForm({ title: '', description: '', priority: 'normal', assigned_to: 'none', due_date: '', status: 'todo', tags: '' });
+    reportSaved('Task created', problems);
   };
 
   const handleStatusChange = async (id: string, newStatus: string) => {
     const completed_at = newStatus === 'done' ? new Date().toISOString() : null;
-    await supabase.from('collab_tasks').update({ status: newStatus, completed_at, updated_at: new Date().toISOString() }).eq('id', id);
-    setTasks(prev => prev.map(t => t.id === id ? { ...t, status: newStatus } : t));
-    if (workspace && user) {
-      await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user.id, action: newStatus === 'done' ? 'completed' : 'updated', entity_type: 'task', entity_id: id });
+    const { data, error } = await supabase.from('collab_tasks').update({ status: newStatus, completed_at, updated_at: new Date().toISOString() }).eq('id', id).select().maybeSingle();
+    if (error || !data) {
+      toast({ title: 'Failed to update task', description: error?.message ?? 'The task no longer exists, or you do not have access to change it.', variant: 'destructive' });
+      return;
     }
+    setTasks(prev => prev.map(t => t.id === id ? data : t));
+    const problem = await logActivity(newStatus === 'done' ? 'completed' : 'updated', data);
+    if (problem) reportSaved('Task updated', [problem]);
+  };
+
+  const handleAssign = async (id: string, value: string) => {
+    const { data, error } = await supabase.from('collab_tasks').update({ assigned_to: value === 'none' ? null : value, updated_at: new Date().toISOString() }).eq('id', id).select().maybeSingle();
+    if (error || !data) {
+      toast({ title: 'Failed to assign task', description: error?.message ?? 'The task no longer exists, or you do not have access to change it.', variant: 'destructive' });
+      return;
+    }
+    setTasks(prev => prev.map(t => t.id === id ? data : t));
+    const problems = await Promise.all([logActivity(data.assigned_to ? 'assigned' : 'updated', data), notifyAssignee(data)]);
+    reportSaved(data.assigned_to ? `Assigned to ${memberName(data.assigned_to)}` : 'Assignee removed', problems);
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('collab_tasks').delete().eq('id', id);
+    const { data, error } = await supabase.from('collab_tasks').delete().eq('id', id).select('id');
+    if (error || !data?.length) {
+      toast({ title: 'Failed to delete task', description: error?.message ?? 'The task no longer exists, or you do not have access to delete it.', variant: 'destructive' });
+      return;
+    }
     setTasks(prev => prev.filter(t => t.id !== id));
     toast({ title: 'Task deleted' });
   };
@@ -100,6 +151,17 @@ export default function TasksPage() {
     if (search && !t.title.toLowerCase().includes(search.toLowerCase())) return false;
     return true;
   });
+
+  const assigneeSelect = (task: any, className: string) => (
+    <Select value={task.assigned_to ?? 'none'} onValueChange={v => handleAssign(task.id, v)}>
+      <SelectTrigger aria-label="Assignee" className={className}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="none" className="text-xs">Unassigned</SelectItem>
+        {task.assigned_to && !members.some(m => m.user_id === task.assigned_to) && <SelectItem value={task.assigned_to} className="text-xs">{memberName(task.assigned_to)}</SelectItem>}
+        {members.map(m => <SelectItem key={m.user_id} value={m.user_id} className="text-xs">{m.name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
 
   const TaskCard = ({ task }: { task: any }) => {
     const pc = PRIORITY_CONFIG[task.priority] ?? PRIORITY_CONFIG.normal;
@@ -126,7 +188,8 @@ export default function TasksPage() {
             <span key={tag} className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">{tag}</span>
           ))}
         </div>
-        <div className="mt-2 pt-2 border-t border-gray-50">
+        <div className="mt-2 pt-2 border-t border-gray-50 space-y-1.5">
+          {assigneeSelect(task, 'h-6 text-[11px] border-gray-200 px-2 py-0')}
           <Select value={task.status} onValueChange={v => handleStatusChange(task.id, v)}>
             <SelectTrigger className="h-6 text-[11px] border-gray-200 px-2 py-0"><SelectValue /></SelectTrigger>
             <SelectContent>{STATUS_COLS.map(s => <SelectItem key={s.id} value={s.id} className="text-xs">{s.label}</SelectItem>)}</SelectContent>
@@ -219,6 +282,7 @@ export default function TasksPage() {
                   </div>
                 </div>
                 <Badge className={`text-[10px] border ${sc.bg} ${sc.color} ${sc.border} flex-shrink-0 capitalize`}>{sc.label}</Badge>
+                {assigneeSelect(task, 'h-7 w-36 border-gray-200 text-xs flex-shrink-0')}
                 <Select value={task.status} onValueChange={v => handleStatusChange(task.id, v)}>
                   <SelectTrigger className="h-7 w-28 border-gray-200 text-xs flex-shrink-0"><SelectValue /></SelectTrigger>
                   <SelectContent>{STATUS_COLS.map(s => <SelectItem key={s.id} value={s.id} className="text-xs">{s.label}</SelectItem>)}</SelectContent>
@@ -253,6 +317,15 @@ export default function TasksPage() {
                   <SelectContent>{STATUS_COLS.map(s => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
+            </div>
+            <div><label className="text-xs font-semibold text-gray-700 mb-1.5 block">Assignee</label>
+              <Select value={form.assigned_to} onValueChange={v => setForm({ ...form, assigned_to: v })}>
+                <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Unassigned</SelectItem>
+                  {members.map(m => <SelectItem key={m.user_id} value={m.user_id}>{m.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
             <div><label className="text-xs font-semibold text-gray-700 mb-1.5 block">Due Date</label>
               <input type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} className="w-full h-10 px-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" /></div>

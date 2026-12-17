@@ -7,6 +7,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { useToast } from '@/hooks/use-toast';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   Users2, Search, RefreshCw, ShieldCheck, UserX, Clock,
@@ -32,29 +37,44 @@ const PLAN_BADGE: Record<string, string> = {
 };
 
 export default function AdminUsersPage() {
+  const { toast } = useToast();
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
   const [actionId, setActionId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmUser, setConfirmUser] = useState<UserProfile | null>(null);
 
   const loadUsers = async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('users_profile')
       .select('*')
       .order('created_at', { ascending: false });
-    setUsers(data ?? []);
+    if (error) {
+      toast({ title: 'Could not load users', description: error.message, variant: 'destructive' });
+    } else {
+      setUsers(data ?? []);
+    }
     setLoading(false);
   };
 
   useEffect(() => { loadUsers(); }, []);
 
-  const handleToggleAdmin = async (userId: string, current: boolean) => {
+  const handleToggleAdmin = async (target: UserProfile) => {
     setSaving(true);
-    await supabase.from('users_profile').update({ is_admin: !current }).eq('id', userId);
+    const makeAdmin = !target.is_admin;
+    const { error } = await supabase.rpc('admin_set_user_admin', { p_user_id: target.id, p_is_admin: makeAdmin });
     setSaving(false);
-    setActionId(null);
+    setConfirmUser(null);
+    if (error) {
+      toast({ title: 'Could not change admin access', description: error.message, variant: 'destructive' });
+      return;
+    }
+    toast({
+      title: makeAdmin ? 'Admin access given' : 'Admin access removed',
+      description: target.email ?? target.full_name ?? undefined,
+    });
     loadUsers();
   };
 
@@ -170,7 +190,7 @@ export default function AdminUsersPage() {
                       {isOpen && (
                         <div className="absolute right-0 top-full mt-1 bg-white border border-gray-100 rounded-xl shadow-lg z-20 py-1 w-44">
                           <button
-                            onClick={() => handleToggleAdmin(u.id, u.is_admin)}
+                            onClick={() => { setActionId(null); setConfirmUser(u); }}
                             disabled={saving}
                             className="w-full text-left px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50 flex items-center gap-2"
                           >
@@ -189,6 +209,30 @@ export default function AdminUsersPage() {
           )}
         </CardContent>
       </Card>
+
+      <AlertDialog open={confirmUser !== null} onOpenChange={(open) => { if (!open && !saving) setConfirmUser(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmUser?.is_admin ? 'Remove admin access?' : 'Give admin access?'}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmUser?.email ?? confirmUser?.full_name ?? 'This user'}{' '}
+              {confirmUser?.is_admin
+                ? 'will no longer be able to open the admin area.'
+                : 'will be able to see all users and change platform settings.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); if (confirmUser) handleToggleAdmin(confirmUser); }}
+              disabled={saving}
+              className={confirmUser?.is_admin ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'}
+            >
+              {saving ? 'Saving...' : confirmUser?.is_admin ? 'Remove Admin' : 'Make Admin'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

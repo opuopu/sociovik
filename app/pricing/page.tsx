@@ -1,18 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Navbar } from '@/components/navbar';
 import { Footer } from '@/components/footer';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/lib/auth-context';
 import { CheckCircle, Zap, ArrowRight, HelpCircle } from 'lucide-react';
 
 const plans = [
   {
     id: 'free',
     name: 'Free',
-    priceUSD: 0,
+    priceINR: 0,
     period: 'forever',
     tokenType: 'Fast Tokens: 150/day',
     tokenBank: '150',
@@ -32,7 +34,7 @@ const plans = [
   {
     id: 'essential',
     name: 'Essential',
-    priceUSD: 12,
+    priceINR: 999,
     period: '/month',
     tokenType: 'Fast Tokens: 8,500/month',
     tokenBank: '25,500',
@@ -43,9 +45,6 @@ const plans = [
       'Private creations',
       'Enhanced quality',
       'Unlimited collections',
-      '10 personal AI models',
-      '2 simultaneous generations',
-      'Top-up tokens enabled',
     ],
     cta: 'Get Essential',
     ctaHref: '/signup',
@@ -54,7 +53,7 @@ const plans = [
   {
     id: 'premium',
     name: 'Premium',
-    priceUSD: 30,
+    priceINR: 2499,
     period: '/month',
     tokenType: 'Fast Tokens: 25,000/month',
     tokenBank: '75,000',
@@ -65,11 +64,6 @@ const plans = [
       'Private creations',
       'Enhanced quality',
       'Unlimited collections',
-      '20 personal AI models',
-      '3 simultaneous generations',
-      'Queue limit: 10',
-      'Top-up tokens enabled',
-      'Unlimited relaxed image generation',
     ],
     cta: 'Get Premium',
     ctaHref: '/signup',
@@ -78,7 +72,7 @@ const plans = [
   {
     id: 'ultimate',
     name: 'Ultimate',
-    priceUSD: 60,
+    priceINR: 4999,
     period: '/month',
     tokenType: 'Fast Tokens: 60,000/month',
     tokenBank: '180,000',
@@ -89,12 +83,6 @@ const plans = [
       'Private creations',
       'Enhanced quality',
       'Unlimited collections',
-      '50 personal AI models',
-      '6 simultaneous generations',
-      'Queue limit: 20',
-      'Top-up tokens enabled',
-      'Unlimited relaxed image generation',
-      'Unlimited relaxed video generation',
     ],
     cta: 'Get Ultimate',
     ctaHref: '/signup',
@@ -113,7 +101,7 @@ const faqs = [
   },
   {
     q: 'Can I upgrade or downgrade my plan?',
-    a: 'Yes, you can upgrade at any time and the new plan takes effect immediately. Downgrades take effect at the next billing cycle.',
+    a: 'Yes, you can upgrade at any time and the new plan takes effect immediately. Moving to a lower paid plan is not available online yet. Please contact us.',
   },
   {
     q: 'What payment methods are accepted?',
@@ -123,13 +111,38 @@ const faqs = [
     q: 'Do tokens roll over?',
     a: 'Yes! For paid plans, unused tokens roll over up to your Token Bank cap. For the Free plan, tokens reset daily at midnight.',
   },
-  {
-    q: 'What is a relaxed generation?',
-    a: 'Relaxed generations are lower-priority generations that use your token bank without counting against simultaneous generation limits. Premium and Ultimate plans get unlimited relaxed image and/or video generations.',
-  },
 ];
 
+function useCms(slug: string): Record<string, unknown> {
+  const [content, setContent] = useState<Record<string, unknown>>({});
+  useEffect(() => {
+    let alive = true;
+    supabase
+      .from('cms_pages')
+      .select('content')
+      .eq('slug', slug)
+      .eq('is_published', true)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!alive || error || !data) return;
+        const c = data.content;
+        if (c && typeof c === 'object' && !Array.isArray(c)) setContent(c as Record<string, unknown>);
+      });
+    return () => { alive = false; };
+  }, [slug]);
+  return content;
+}
+
+// Plain text only: non-strings are ignored and the value is rendered as a text node.
+function cmsText(v: unknown, max = 300): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
+}
+
 export default function PricingPage() {
+  const { user } = useAuth();
+  const cms = useCms('pricing');
+  const heading = cmsText(cms.heading, 120);
+  const subheading = cmsText(cms.subheading, 300);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
   return (
@@ -141,10 +154,10 @@ export default function PricingPage() {
         <div className="max-w-3xl mx-auto">
           <Badge className="mb-4 bg-blue-50 text-blue-700 border-blue-100 text-xs px-3 py-1">Pricing</Badge>
           <h1 className="text-4xl sm:text-5xl font-bold text-gray-900 mb-4 leading-tight">
-            Simple, transparent pricing
+            {heading ?? 'Pricing'}
           </h1>
           <p className="text-lg text-gray-500 max-w-xl mx-auto">
-            Start free, scale as you grow. No hidden fees, no surprises. Every plan includes AI content generation for all major social platforms.
+            {subheading ?? 'Every plan includes AI content generation.'}
           </p>
         </div>
       </section>
@@ -160,7 +173,7 @@ export default function PricingPage() {
               <p className="font-semibold text-gray-900 mb-1">How tokens work</p>
               <p className="text-sm text-gray-600">
                 Every AI generation costs <span className="font-semibold text-blue-700">50 tokens</span>. Free users get 150 tokens/day (3 generations). Paid plans get a monthly allocation with a rollover Token Bank.{' '}
-                <span className="text-blue-600 font-medium">Unused tokens never expire up to your bank cap.</span>
+                <span className="text-blue-600 font-medium">Unused tokens carry over up to your bank cap.</span>
               </p>
             </div>
           </div>
@@ -193,7 +206,7 @@ export default function PricingPage() {
                 <div className="mb-4">
                   <div className="flex items-end gap-1">
                     <span className="text-3xl font-bold text-gray-900">
-                      {plan.priceUSD === 0 ? '$0' : `$${plan.priceUSD}`}
+                      {`₹${plan.priceINR.toLocaleString('en-IN')}`}
                     </span>
                     <span className="text-sm text-gray-400 pb-1">{plan.period}</span>
                   </div>
@@ -210,7 +223,7 @@ export default function PricingPage() {
                   ))}
                 </ul>
 
-                <Link href={plan.ctaHref}>
+                <Link href={plan.id !== 'free' && user ? '/billing' : plan.ctaHref}>
                   <Button
                     className={`w-full h-10 font-medium ${
                       plan.highlight
@@ -243,18 +256,12 @@ export default function PricingPage() {
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {[
-                  ['Price', '$0', '$12/mo', '$30/mo', '$60/mo'],
+                  ['Price', '₹0', '₹999/mo', '₹2,499/mo', '₹4,999/mo'],
                   ['Fast Tokens', '150/day', '8,500/mo', '25,000/mo', '60,000/mo'],
                   ['Token Bank', '150', '25,500', '75,000', '180,000'],
                   ['Private creations', '✗', '✓', '✓', '✓'],
                   ['Enhanced quality', '✗', '✓', '✓', '✓'],
                   ['Collections', '1', 'Unlimited', 'Unlimited', 'Unlimited'],
-                  ['Personal AI models', '0', '10', '20', '50'],
-                  ['Simultaneous generations', '1', '2', '3', '6'],
-                  ['Queue limit', '1', '5', '10', '20'],
-                  ['Top-up tokens', '✗', '✓', '✓', '✓'],
-                  ['Relaxed image gen', '✗', '✗', 'Unlimited', 'Unlimited'],
-                  ['Relaxed video gen', '✗', '✗', '✗', 'Unlimited'],
                 ].map(([feature, ...values]) => (
                   <tr key={feature}>
                     <td className="py-3 pr-4 text-gray-600">{feature}</td>
@@ -307,7 +314,7 @@ export default function PricingPage() {
       <section className="py-20 px-4 text-center">
         <div className="max-w-xl mx-auto">
           <h2 className="text-3xl font-bold text-gray-900 mb-4">Ready to grow your social presence?</h2>
-          <p className="text-gray-500 mb-8">Join thousands of creators and brands using SocioVik to create better content faster.</p>
+          <p className="text-gray-500 mb-8">Create an account and try SocioVik on the free plan.</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Link href="/signup">
               <Button className="h-11 px-8 bg-blue-600 hover:bg-blue-700 text-white font-medium">

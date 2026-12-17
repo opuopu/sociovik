@@ -33,7 +33,7 @@ INSERT INTO ai_providers (slug, name, api_key, model_id, is_enabled, is_default,
 VALUES (
   'fal',
   'Fal.ai',
-  '37f5e8c0-24e7-45fd-8f90-9b3654d2d7d1:d6453d46dd53b296c3c8b5c5ca517d5d',
+  '',
   'fal-ai/flux-pro/v1.1',
   true,
   true,

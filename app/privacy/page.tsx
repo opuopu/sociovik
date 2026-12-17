@@ -15,7 +15,7 @@ const sections = [
   },
   {
     title: '3. AI-Generated Content',
-    content: 'Prompts and content you generate through SocioVik may be processed by third-party AI providers (OpenAI, Google, etc.) subject to their respective privacy policies. We do not use your content to train our own models without explicit consent.',
+    content: 'Prompts and content you generate through SocioVik may be processed by third-party AI providers subject to their respective privacy policies. We do not use your content to train our own models without explicit consent.',
   },
   {
     title: '4. Social Media Connections',
@@ -23,7 +23,7 @@ const sections = [
   },
   {
     title: '5. Data Storage & Security',
-    content: 'Your data is stored on Supabase (PostgreSQL) with bank-grade encryption at rest and in transit. We implement industry-standard security measures including row-level security (RLS) to ensure your data is accessible only to you.',
+    content: 'Your data is stored on Supabase (PostgreSQL). Social account access tokens are stored encrypted. We use row-level security (RLS) so your data is accessible only to you and the members of your workspace.',
   },
   {
     title: '6. Cookies',
@@ -39,7 +39,7 @@ const sections = [
   },
   {
     title: '9. Third-Party Services',
-    content: 'SocioVik integrates with third-party services including Razorpay (payments), Supabase (database), and AI providers. These services have their own privacy policies, and we encourage you to review them.',
+    content: 'SocioVik integrates with third-party services including Razorpay (payments), Supabase (database), and AI model providers. These services have their own privacy policies, and we encourage you to review them.',
   },
   {
     title: '10. Contact',

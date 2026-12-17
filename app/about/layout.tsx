@@ -3,11 +3,11 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'About Us',
   description:
-    'SocioVik is an AI-powered social media management platform helping 50,000+ creators and businesses create, schedule, and publish content across all platforms.',
+    'SocioVik is an AI-powered social media management platform that helps creators and businesses create, schedule, and publish content.',
   alternates: { canonical: '/about' },
   openGraph: {
     title: 'About SocioVik — AI-Powered Social Media Management',
-    description: 'Helping 50,000+ creators and businesses grow their social presence with AI.',
+    description: 'Create, schedule, and publish social media content with AI.',
     url: 'https://www.sociovik.com/about',
   },
 };

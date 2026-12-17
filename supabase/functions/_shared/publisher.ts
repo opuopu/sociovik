@@ -91,8 +91,12 @@ export function decideAfterAttempt(input: {
 
 // ── Error mapping ────────────────────────────────────────────
 
+/** Shown when the final request was sent but its outcome is not known. */
+export const MAY_BE_LIVE = "The post may already be live. Check the account before you try again.";
+
 export class PublishError extends Error {
-  constructor(message: string, readonly retryable: boolean, readonly auth = false) {
+  /** `outcomeUnknown`: if this came from the request that makes the post public, the post may be live. */
+  constructor(message: string, readonly retryable: boolean, readonly auth = false, readonly outcomeUnknown = false) {
     super(message);
     this.name = "PublishError";
   }
@@ -103,7 +107,8 @@ export interface ErrorClass {
   auth: boolean;
 }
 
-const META_RETRYABLE_CODES = new Set([1, 2, 4, 17, 32, 341, 613]);
+// 9007: Instagram media container is not ready yet (nothing was published)
+const META_RETRYABLE_CODES = new Set([1, 2, 4, 17, 32, 341, 613, 9007]);
 
 // deno-lint-ignore no-explicit-any
 export function classifyHttpError(platform: string, status: number, body: any): ErrorClass {
@@ -147,7 +152,10 @@ function httpError(platform: string, status: number, body: any, fallback: string
   const msg = body?.error?.message ?? body?.description ?? body?.detail ?? body?.title ??
     body?.message ?? body?.error_description ?? fallback;
   const cls = classifyHttpError(platform, status, body);
-  return new PublishError(redact(`${fallback}: ${String(msg)} (HTTP ${status})`), cls.retryable, cls.auth);
+  // Meta codes 1 and 2 are "unknown error" and "temporary issue": the outcome is not known either.
+  const metaUnknown = ["facebook", "instagram", "threads"].includes(platform) && [1, 2].includes(Number(body?.error?.code));
+  const unknown = status >= 500 || status === 408 || metaUnknown;
+  return new PublishError(redact(`${fallback}: ${String(msg)} (HTTP ${status})`), cls.retryable, cls.auth, unknown);
 }
 
 // deno-lint-ignore no-explicit-any
@@ -187,11 +195,163 @@ export interface PublishContext {
   content: string;
   mediaUrls: string[];
   linkUrl: string;
+  /** Time (ms) by which uploads and processing must be done. Set by publishToPlatform(). */
+  deadline?: number;
+  /** Runs right before the request that can make the post public. If it throws, nothing is sent. */
+  beforeFinalCall?: () => Promise<void>;
 }
 
 export interface PlatformResult {
   id: string;
   permalink: string;
+}
+
+// ── Media helpers ────────────────────────────────────────────
+
+/**
+ * Time allowed for uploads and processing before the post itself is sent. With
+ * FINAL_POST_MS on top it stays under the 150 s limit of an edge function.
+ */
+export const MEDIA_BUDGET_MS = 100_000;
+const FINAL_POST_MS = 30_000;
+const MB = 1024 * 1024;
+
+const EXTENSION_TYPES: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+};
+
+export interface MediaItem {
+  url: string;
+  kind: "image" | "video" | "unknown";
+  /** MIME type, or "" when it could not be found. */
+  type: string;
+}
+
+function typeFromUrl(url: string): string {
+  try {
+    const ext = new URL(url).pathname.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+    return EXTENSION_TYPES[ext] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function kindOf(type: string): MediaItem["kind"] {
+  return type.startsWith("image/") ? "image" : type.startsWith("video/") ? "video" : "unknown";
+}
+
+/** Type and size from a HEAD request. Never throws: a failed check gives empty values. */
+async function headMedia(url: string): Promise<{ type: string; size: number | null }> {
+  try {
+    const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(10_000) });
+    await res.body?.cancel();
+    if (!res.ok) return { type: "", size: null };
+    const size = Number(res.headers.get("content-length") ?? "");
+    return {
+      type: (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase(),
+      size: size > 0 ? size : null,
+    };
+  } catch {
+    return { type: "", size: null };
+  }
+}
+
+/** Image or video, from the file type in the URL, else from the content type of a HEAD request. */
+export async function detectMedia(url: string): Promise<MediaItem> {
+  const type = typeFromUrl(url) || (await headMedia(url)).type;
+  return { url, kind: kindOf(type), type };
+}
+
+function timeLimit(c: PublishContext): number {
+  return c.deadline ?? Date.now() + MEDIA_BUDGET_MS;
+}
+
+const TOO_SLOW = "The media took too long to upload or process. Nothing was posted.";
+
+/** fetch() for steps before the post exists. A timeout here is safe to retry. */
+async function prepFetch(c: PublishContext, url: string, init: RequestInit = {}): Promise<Response> {
+  const left = timeLimit(c) - Date.now();
+  if (left <= 0) throw new PublishError(TOO_SLOW, true);
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(left) });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "TimeoutError") throw new PublishError(TOO_SLOW, true);
+    throw e;
+  }
+}
+
+function jsonInit(body: unknown, headers: Record<string, string> = {}): RequestInit {
+  return { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) };
+}
+
+/**
+ * Send the request that makes a media post public. When the outcome is unknown
+ * (no reply, server error) the error is not retryable, because the post may be
+ * live and a second try would publish it twice.
+ */
+async function finalPost(
+  c: PublishContext,
+  platform: string,
+  url: string,
+  init: RequestInit,
+  fallback: string,
+  // deno-lint-ignore no-explicit-any
+): Promise<{ res: Response; data: any }> {
+  if (Date.now() >= timeLimit(c)) throw new PublishError(TOO_SLOW, true);
+  await c.beforeFinalCall?.();
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(Math.max(timeLimit(c) + FINAL_POST_MS - Date.now(), 1)) });
+  } catch {
+    throw new PublishError(`${fallback}: no reply from the network. ${MAY_BE_LIVE}`, false, false, true);
+  }
+  const data = await readJson(res);
+  if (res.ok && !(platform === "telegram" && !data.ok)) return { res, data };
+  const err = httpError(platform, res.status, data, fallback);
+  if (err.retryable && err.outcomeUnknown) {
+    throw new PublishError(`${err.message}. ${MAY_BE_LIVE}`, false, false, true);
+  }
+  throw err;
+}
+
+/** Open a media file for streaming. `size` is exact; files without a length are read into memory. */
+async function openMedia(c: PublishContext, url: string): Promise<{ reader: ChunkReader; size: number }> {
+  const src = await prepFetch(c, url);
+  if (!src.ok || !src.body) {
+    await src.body?.cancel();
+    throw new PublishError(`Could not download the media file (HTTP ${src.status})`, src.status === 429 || src.status >= 500);
+  }
+  const reader = new ChunkReader(src.body.getReader());
+  let size = Number(src.headers.get("content-length") ?? "");
+  if (!(size > 0)) {
+    await reader.fill(Infinity);
+    size = reader.length;
+  }
+  if (size === 0) throw new PublishError("The media file is empty", false);
+  return { reader, size };
+}
+
+/** Take exactly `n` bytes, or fail when the download stopped early. */
+async function takeExact(reader: ChunkReader, n: number): Promise<Uint8Array<ArrayBuffer>> {
+  await reader.fill(n);
+  if (reader.length < n) throw new PublishError("The media download stopped early. Nothing was posted.", true);
+  return reader.take(n);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function refuseMixed(name: string, media: MediaItem[]): void {
+  if (media.length > 1 && media.some((m) => m.kind === "video")) {
+    throw new PublishError(`${name} cannot combine a video with other media in one post. Use one video, or images only.`, false);
+  }
 }
 
 async function postJson(url: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
@@ -202,8 +362,118 @@ async function postJson(url: string, body: unknown, headers: Record<string, stri
   });
 }
 
-async function publishToTwitter(c: PublishContext): Promise<PlatformResult> {
-  const res = await postJson("https://api.twitter.com/2/tweets", { text: c.content.slice(0, 280) }, {
+/** postJson() for the request that makes a text or single-image post public. */
+async function postFinalJson(
+  c: PublishContext,
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
+  await c.beforeFinalCall?.();
+  return await postJson(url, body, headers);
+}
+
+// ── X: media upload (v2), then the post ──────────────────────
+
+const X_MEDIA_URL = "https://api.x.com/2/media/upload";
+const X_CHUNK_BYTES = 4 * MB;
+
+// deno-lint-ignore no-explicit-any
+async function xMediaCall(c: PublishContext, url: string, init: RequestInit): Promise<any> {
+  const headers = { ...(init.headers as Record<string, string> ?? {}), Authorization: `Bearer ${c.token}` };
+  const res = await prepFetch(c, url, { ...init, headers });
+  const data = await readJson(res);
+  if (res.ok) return data;
+  const err = httpError("twitter", res.status, data, "X media upload failed");
+  if (res.status === 402 || res.status === 403) {
+    throw new PublishError(
+      `${err.message}. X did not allow the media upload, so nothing was posted. The X app needs an access level ` +
+        "that includes media upload and the media.write permission; reconnect the account after adding it.",
+      false,
+    );
+  }
+  throw err;
+}
+
+async function uploadXImage(c: PublishContext, m: MediaItem): Promise<string> {
+  const { reader, size } = await openMedia(c, m.url);
+  if (size > 5 * MB) throw new PublishError("X accepts images up to 5 MB. Nothing was posted.", false);
+  const form = new FormData();
+  form.append("media", new Blob([await takeExact(reader, size)], { type: m.type }), "image");
+  form.append("media_category", "tweet_image");
+  const data = await xMediaCall(c, X_MEDIA_URL, { method: "POST", body: form });
+  return String(data.data?.id ?? "");
+}
+
+async function uploadXChunked(c: PublishContext, m: MediaItem, category: "tweet_video" | "tweet_gif"): Promise<string> {
+  const { reader, size } = await openMedia(c, m.url);
+  if (category === "tweet_gif" && size > 15 * MB) {
+    throw new PublishError("X accepts GIFs up to 15 MB. Nothing was posted.", false);
+  }
+  const init = await xMediaCall(c, `${X_MEDIA_URL}/initialize`, jsonInit({
+    media_type: m.type,
+    total_bytes: size,
+    media_category: category,
+  }));
+  const id = String(init.data?.id ?? "");
+  if (!id) return "";
+
+  for (let offset = 0, segment = 0; offset < size; segment++) {
+    const chunk = await takeExact(reader, Math.min(X_CHUNK_BYTES, size - offset));
+    const form = new FormData();
+    form.append("segment_index", String(segment));
+    form.append("media", new Blob([chunk]), "chunk");
+    await xMediaCall(c, `${X_MEDIA_URL}/${id}/append`, { method: "POST", body: form });
+    offset += chunk.length;
+  }
+
+  let info = (await xMediaCall(c, `${X_MEDIA_URL}/${id}/finalize`, { method: "POST" })).data?.processing_info;
+  while (info && info.state !== "succeeded") {
+    if (info.state === "failed") {
+      throw new PublishError(redact(`X could not process the file: ${String(info.error?.message ?? "unknown reason")}`), false);
+    }
+    const wait = Math.max(Number(info.check_after_secs) || 2, 1) * 1000;
+    if (Date.now() + wait >= timeLimit(c)) throw new PublishError("X is still processing the file. Nothing was posted.", true);
+    await sleep(wait);
+    info = (await xMediaCall(c, `${X_MEDIA_URL}?command=STATUS&media_id=${id}`, {})).data?.processing_info;
+  }
+  return id;
+}
+
+async function publishMediaToTwitter(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
+  refuseMixed("X", media);
+  const isGif = (m: MediaItem) => m.type === "image/gif";
+  if (media.length > 1 && media.some(isGif)) {
+    throw new PublishError("X takes one GIF on its own, not together with other media", false);
+  }
+  if (media.length > 20) throw new PublishError("X takes up to 20 images in one post", false);
+
+  const ids: string[] = [];
+  for (const m of media) {
+    const id = m.kind === "video"
+      ? await uploadXChunked(c, m, "tweet_video")
+      : isGif(m)
+      ? await uploadXChunked(c, m, "tweet_gif")
+      : await uploadXImage(c, m);
+    if (!id) throw new PublishError("X did not return a media id. Nothing was posted.", true);
+    ids.push(id);
+  }
+  const body: Row = { media: { media_ids: ids } };
+  if (c.content) body.text = c.content.slice(0, 280);
+  const { data } = await finalPost(
+    c,
+    "twitter",
+    "https://api.twitter.com/2/tweets",
+    jsonInit(body, { Authorization: `Bearer ${c.token}` }),
+    "X publish failed",
+  );
+  const id = String(data.data?.id ?? "");
+  return { id, permalink: id ? `https://twitter.com/i/web/status/${id}` : "" };
+}
+
+async function publishToTwitter(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
+  if (media.length > 0) return await publishMediaToTwitter(c, media);
+  const res = await postFinalJson(c, "https://api.twitter.com/2/tweets", { text: c.content.slice(0, 280) }, {
     Authorization: `Bearer ${c.token}`,
   });
   const data = await readJson(res);
@@ -212,13 +482,52 @@ async function publishToTwitter(c: PublishContext): Promise<PlatformResult> {
   return { id, permalink: id ? `https://twitter.com/i/web/status/${id}` : "" };
 }
 
-async function publishToFacebook(c: PublishContext): Promise<PlatformResult> {
+/** file_url makes Meta download the video, so it does not pass through this function. */
+async function publishFacebookVideo(c: PublishContext, pageId: string, token: string, url: string): Promise<PlatformResult> {
+  const host = META_GRAPH_URL.replace("//graph.", "//graph-video.");
+  const { data } = await finalPost(
+    c,
+    "facebook",
+    `${host}/${pageId}/videos`,
+    jsonInit({ file_url: url, description: c.content, access_token: token }),
+    "Facebook video post failed",
+  );
+  const id = String(data.id ?? data.video_id ?? "");
+  return { id, permalink: id ? `https://www.facebook.com/${pageId}/videos/${id}` : "" };
+}
+
+/** Upload every photo unpublished, then attach them all to one feed post. */
+async function publishFacebookPhotos(c: PublishContext, pageId: string, token: string): Promise<PlatformResult> {
+  const photoIds: string[] = [];
+  for (const url of c.mediaUrls) {
+    const res = await prepFetch(c, `${META_GRAPH_URL}/${pageId}/photos`, jsonInit({ url, published: false, access_token: token }));
+    const data = await readJson(res);
+    if (!res.ok) throw httpError("facebook", res.status, data, "Facebook photo upload failed");
+    if (!data.id) throw new PublishError("Facebook did not return a photo id. Nothing was posted.", true);
+    photoIds.push(String(data.id));
+  }
+  const { data } = await finalPost(
+    c,
+    "facebook",
+    `${META_GRAPH_URL}/${pageId}/feed`,
+    jsonInit({ message: c.content, attached_media: photoIds.map((id) => ({ media_fbid: id })), access_token: token }),
+    "Facebook publish failed",
+  );
+  const id = String(data.id ?? "");
+  return { id, permalink: id ? `https://www.facebook.com/${id}` : "" };
+}
+
+async function publishToFacebook(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
   const pageId = c.account.page_id || c.account.external_id;
   const token = c.extra.page_access_token || c.token;
   if (!pageId) throw new PublishError("Facebook Page is not set on this account. Reconnect it.", false);
 
+  refuseMixed("Facebook", media);
+  if (media[0]?.kind === "video") return await publishFacebookVideo(c, pageId, token, media[0].url);
+  if (media.length > 1) return await publishFacebookPhotos(c, pageId, token);
+
   if (c.mediaUrls.length > 0) {
-    const res = await postJson(`${META_GRAPH_URL}/${pageId}/photos`, {
+    const res = await postFinalJson(c, `${META_GRAPH_URL}/${pageId}/photos`, {
       url: c.mediaUrls[0],
       message: c.content,
       access_token: token,
@@ -231,16 +540,69 @@ async function publishToFacebook(c: PublishContext): Promise<PlatformResult> {
 
   const body: Row = { message: c.content, access_token: token };
   if (c.linkUrl) body.link = c.linkUrl;
-  const res = await postJson(`${META_GRAPH_URL}/${pageId}/feed`, body);
+  const res = await postFinalJson(c, `${META_GRAPH_URL}/${pageId}/feed`, body);
   const data = await readJson(res);
   if (!res.ok) throw httpError("facebook", res.status, data, "Facebook publish failed");
   return { id: String(data.id ?? ""), permalink: `https://www.facebook.com/${data.id}` };
 }
 
-async function publishToInstagram(c: PublishContext): Promise<PlatformResult> {
+async function createInstagramContainer(c: PublishContext, igId: string, token: string, body: Row): Promise<string> {
+  const res = await prepFetch(c, `${META_GRAPH_URL}/${igId}/media`, jsonInit({ ...body, access_token: token }));
+  const data = await readJson(res);
+  if (!res.ok) throw httpError("instagram", res.status, data, "Instagram media container failed");
+  return String(data.id ?? "");
+}
+
+/** One video as a reel, or 2 to 10 items as a carousel. */
+async function publishInstagramMedia(c: PublishContext, igId: string, token: string, media: MediaItem[]): Promise<PlatformResult> {
+  const until = timeLimit(c);
+  let creationId: string;
+  if (media.length === 1) {
+    creationId = await createInstagramContainer(c, igId, token, {
+      media_type: "REELS",
+      video_url: media[0].url,
+      caption: c.content,
+      share_to_feed: true,
+    });
+    await waitForInstagramContainer(creationId, token, { what: "video", until });
+  } else {
+    const children: string[] = [];
+    for (const m of media) {
+      children.push(
+        await createInstagramContainer(c, igId, token, {
+          ...(m.kind === "video" ? { media_type: "VIDEO", video_url: m.url } : { image_url: m.url }),
+          is_carousel_item: true,
+        }),
+      );
+    }
+    for (const [i, id] of children.entries()) {
+      await waitForInstagramContainer(id, token, { what: media[i].kind === "video" ? "video" : "image", until });
+    }
+    creationId = await createInstagramContainer(c, igId, token, {
+      media_type: "CAROUSEL",
+      children: children.join(","),
+      caption: c.content,
+    });
+    await waitForInstagramContainer(creationId, token, { what: "carousel", until });
+  }
+
+  const { data } = await finalPost(
+    c,
+    "instagram",
+    `${META_GRAPH_URL}/${igId}/media_publish`,
+    jsonInit({ creation_id: creationId, access_token: token }),
+    "Instagram publish failed",
+  );
+  const id = String(data.id ?? "");
+  return { id, permalink: await instagramPermalink(id, token) };
+}
+
+async function publishToInstagram(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
   const igId = c.account.external_id;
   const token = c.extra.page_access_token || c.token;
   if (c.mediaUrls.length === 0) throw new PublishError("Instagram needs at least one image", false);
+  if (media.length > 10) throw new PublishError("Instagram takes up to 10 images or videos in one post", false);
+  if (media.length > 1 || media[0].kind === "video") return await publishInstagramMedia(c, igId, token, media);
 
   const cRes = await postJson(`${META_GRAPH_URL}/${igId}/media`, {
     image_url: c.mediaUrls[0],
@@ -250,13 +612,70 @@ async function publishToInstagram(c: PublishContext): Promise<PlatformResult> {
   const container = await readJson(cRes);
   if (!cRes.ok) throw httpError("instagram", cRes.status, container, "Instagram media container failed");
 
-  const pRes = await postJson(`${META_GRAPH_URL}/${igId}/media_publish`, {
+  await waitForInstagramContainer(String(container.id ?? ""), token);
+
+  const pRes = await postFinalJson(c, `${META_GRAPH_URL}/${igId}/media_publish`, {
     creation_id: container.id,
     access_token: token,
   });
   const pub = await readJson(pRes);
   if (!pRes.ok) throw httpError("instagram", pRes.status, pub, "Instagram publish failed");
-  return { id: String(pub.id ?? ""), permalink: `https://www.instagram.com/p/${pub.id}` };
+  const id = String(pub.id ?? "");
+  return { id, permalink: await instagramPermalink(id, token) };
+}
+
+/**
+ * Instagram downloads the media in the background; publishing before it is FINISHED fails.
+ * A single image gets 12 checks. With `until`, checks go on until that time.
+ */
+async function waitForInstagramContainer(
+  id: string,
+  token: string,
+  { what = "image", until }: { what?: string; until?: number } = {},
+): Promise<void> {
+  if (!id) throw new PublishError("Instagram did not return a media container", true);
+  const pause = what === "video" ? 5_000 : 2_000;
+  for (let attempt = 0; until ? attempt === 0 || Date.now() + pause < until : attempt < 12; attempt++) {
+    if (attempt > 0) await sleep(pause);
+    let res: Response;
+    try {
+      res = await fetch(`${META_GRAPH_URL}/${id}?fields=status_code,status`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      continue; // network problem: ask again
+    }
+    const data = await readJson(res);
+    if (!res.ok) {
+      const err = httpError("instagram", res.status, data, "Instagram media check failed");
+      if (err.retryable) continue;
+      throw err;
+    }
+    if (data.status_code === "FINISHED" || data.status_code === "PUBLISHED") return;
+    if (data.status_code === "ERROR" || data.status_code === "EXPIRED") {
+      throw new PublishError(redact(`Instagram could not process the ${what}: ${String(data.status ?? data.status_code)}`), false);
+    }
+  }
+  throw new PublishError(`Instagram is still processing the ${what}`, true);
+}
+
+/**
+ * The media id is not part of the public link, so ask Meta for it. The post is
+ * already live here: a failed lookup must never fail (and so repeat) the post.
+ */
+async function instagramPermalink(id: string, token: string): Promise<string> {
+  if (!id) return "";
+  try {
+    const res = await fetch(`${META_GRAPH_URL}/${id}?fields=permalink`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const data = await readJson(res);
+    return res.ok && typeof data.permalink === "string" ? data.permalink : "";
+  } catch {
+    return "";
+  }
 }
 
 // ── LinkedIn: versioned Posts API (replaces the legacy ugcPosts endpoint) ──
@@ -281,8 +700,62 @@ export function escapeLittleText(text: string): string {
   return text.replace(/[\\|{}@\[\]()<>*_~]/g, (ch) => `\\${ch}`);
 }
 
-async function uploadLinkedInImage(c: PublishContext, owner: string): Promise<string> {
-  const src = await fetch(c.mediaUrls[0]);
+/** Videos API: start, send the parts LinkedIn asks for, finish. LinkedIn takes MP4 only. */
+async function uploadLinkedInVideo(c: PublishContext, owner: string, url: string): Promise<string> {
+  const { reader, size } = await openMedia(c, url);
+  const init = await prepFetch(c, `${LINKEDIN_API}/videos?action=initializeUpload`, jsonInit({
+    initializeUploadRequest: { owner, fileSizeBytes: size, uploadCaptions: false, uploadThumbnail: false },
+  }, linkedInHeaders(c.token)));
+  const initData = await readJson(init);
+  if (!init.ok) throw httpError("linkedin", init.status, initData, "LinkedIn video upload could not start");
+  const value: Row = initData.value ?? {};
+  const video = String(value.video ?? "");
+  const parts: Row[] = Array.isArray(value.uploadInstructions) ? value.uploadInstructions : [];
+  if (!video || parts.length === 0) throw new PublishError("LinkedIn did not return a video upload URL", true);
+
+  const uploadedPartIds: string[] = [];
+  for (const part of parts) {
+    const bytes = await takeExact(reader, Number(part.lastByte) - Number(part.firstByte) + 1);
+    const put = await prepFetch(c, String(part.uploadUrl), {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: bytes,
+    });
+    if (!put.ok) throw httpError("linkedin", put.status, await readJson(put), "LinkedIn video upload failed");
+    await put.body?.cancel();
+    const etag = (put.headers.get("etag") ?? "").replace(/^"|"$/g, "");
+    if (!etag) throw new PublishError("LinkedIn did not confirm a part of the video. Nothing was posted.", true);
+    uploadedPartIds.push(etag);
+  }
+
+  const done = await prepFetch(c, `${LINKEDIN_API}/videos?action=finalizeUpload`, jsonInit({
+    finalizeUploadRequest: { video, uploadToken: String(value.uploadToken ?? ""), uploadedPartIds },
+  }, linkedInHeaders(c.token)));
+  if (!done.ok) throw httpError("linkedin", done.status, await readJson(done), "LinkedIn video upload could not finish");
+  await done.body?.cancel();
+  await waitForLinkedInVideo(c, video);
+  return video;
+}
+
+/**
+ * Wait until the video is processed. w_member_social may be write-only, so when
+ * reading the status is refused, post anyway: LinkedIn finishes processing itself.
+ */
+async function waitForLinkedInVideo(c: PublishContext, video: string): Promise<void> {
+  const until = Math.min(timeLimit(c) - 5_000, Date.now() + 60_000);
+  while (Date.now() < until) {
+    const res = await prepFetch(c, `${LINKEDIN_API}/videos/${encodeURIComponent(video)}`, { headers: linkedInHeaders(c.token) });
+    const data = await readJson(res);
+    if (!res.ok || data.status === "AVAILABLE") return;
+    if (data.status === "PROCESSING_FAILED") {
+      throw new PublishError(redact(`LinkedIn could not process the video: ${String(data.processingFailureReason ?? "unknown reason")}`), false);
+    }
+    await sleep(3_000);
+  }
+}
+
+async function uploadLinkedInImage(c: PublishContext, owner: string, url: string): Promise<string> {
+  const src = await fetch(url);
   if (!src.ok) {
     await src.body?.cancel();
     throw new PublishError(`Could not download the image (HTTP ${src.status})`, src.status === 429 || src.status >= 500);
@@ -308,7 +781,19 @@ async function uploadLinkedInImage(c: PublishContext, owner: string): Promise<st
   return image;
 }
 
-async function publishToLinkedIn(c: PublishContext): Promise<PlatformResult> {
+function checkLinkedInMedia(media: MediaItem[]): void {
+  refuseMixed("LinkedIn", media);
+  if (media[0]?.kind === "video" && media[0].type !== "video/mp4") {
+    throw new PublishError("LinkedIn accepts only MP4 videos. Save the video as MP4 and try again.", false);
+  }
+  if (media.length > 20) throw new PublishError("LinkedIn takes up to 20 images in one post", false);
+  if (media.length > 1 && media.some((m) => m.type === "image/webp")) {
+    throw new PublishError("LinkedIn accepts only JPEG, PNG and GIF images in a post with several images", false);
+  }
+}
+
+async function publishToLinkedIn(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
+  checkLinkedInMedia(media);
   const author = `urn:li:person:${c.account.external_id}`;
   const body: Row = {
     author,
@@ -319,8 +804,28 @@ async function publishToLinkedIn(c: PublishContext): Promise<PlatformResult> {
     isReshareDisabledByAuthor: false,
   };
 
+  if (media[0]?.kind === "video" || media.length > 1) {
+    if (media.length === 1) {
+      const title = String(c.post.title ?? "").trim();
+      body.content = { media: { ...(title ? { title } : {}), id: await uploadLinkedInVideo(c, author, media[0].url) } };
+    } else {
+      const images: { id: string }[] = [];
+      for (const m of media) images.push({ id: await uploadLinkedInImage(c, author, m.url) });
+      body.content = { multiImage: { images } };
+    }
+    const { res, data } = await finalPost(
+      c,
+      "linkedin",
+      `${LINKEDIN_API}/posts`,
+      jsonInit(body, linkedInHeaders(c.token)),
+      "LinkedIn publish failed",
+    );
+    const id = String(res.headers.get("x-restli-id") ?? data.id ?? "");
+    return { id, permalink: id ? `https://www.linkedin.com/feed/update/${id}` : "" };
+  }
+
   if (c.mediaUrls.length > 0) {
-    body.content = { media: { id: await uploadLinkedInImage(c, author) } };
+    body.content = { media: { id: await uploadLinkedInImage(c, author, c.mediaUrls[0]) } };
   } else if (c.linkUrl) {
     // The Posts API does not scrape links, so the article title is set here.
     let title = String(c.post.title ?? "").trim();
@@ -334,15 +839,60 @@ async function publishToLinkedIn(c: PublishContext): Promise<PlatformResult> {
     body.content = { article: { source: c.linkUrl, title: title.slice(0, 400) } };
   }
 
-  const res = await postJson(`${LINKEDIN_API}/posts`, body, linkedInHeaders(c.token));
+  const res = await postFinalJson(c, `${LINKEDIN_API}/posts`, body, linkedInHeaders(c.token));
   const data = await readJson(res);
   if (!res.ok) throw httpError("linkedin", res.status, data, "LinkedIn publish failed");
   const id = String(res.headers.get("x-restli-id") ?? data.id ?? "");
   return { id, permalink: id ? `https://www.linkedin.com/feed/update/${id}` : "" };
 }
 
-async function publishToThreads(c: PublishContext): Promise<PlatformResult> {
+async function publishThreadsVideo(c: PublishContext, userId: string, url: string): Promise<PlatformResult> {
+  const base = "https://graph.threads.net/v1.0";
+  const cRes = await prepFetch(c, `${base}/${userId}/threads`, jsonInit({
+    text: c.content,
+    access_token: c.token,
+    media_type: "VIDEO",
+    video_url: url,
+  }));
+  const container = await readJson(cRes);
+  if (!cRes.ok) throw httpError("threads", cRes.status, container, "Threads container failed");
+  if (!container.id) throw new PublishError("Threads did not return a media container", true);
+
+  while (true) {
+    const res = await prepFetch(
+      c,
+      `${base}/${container.id}?fields=status,error_message&access_token=${encodeURIComponent(c.token)}`,
+    );
+    const data = await readJson(res);
+    if (!res.ok) {
+      const err = httpError("threads", res.status, data, "Threads media check failed");
+      if (!err.retryable) throw err;
+    }
+    if (data.status === "FINISHED") break;
+    if (data.status === "ERROR" || data.status === "EXPIRED") {
+      throw new PublishError(redact(`Threads could not process the video: ${String(data.error_message ?? data.status)}`), false);
+    }
+    if (Date.now() + 5_000 >= timeLimit(c)) throw new PublishError("Threads is still processing the video", true);
+    await sleep(5_000);
+  }
+
+  const { data } = await finalPost(
+    c,
+    "threads",
+    `${base}/${userId}/threads_publish`,
+    jsonInit({ creation_id: container.id, access_token: c.token }),
+    "Threads publish failed",
+  );
+  const id = String(data.id ?? "");
+  return { id, permalink: id ? `https://www.threads.net/t/${id}` : "" };
+}
+
+async function publishToThreads(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
   const userId = c.account.external_id;
+  if (media.length > 1) {
+    throw new PublishError("Posting several images or videos to Threads is not supported yet. Use one image or one video.", false);
+  }
+  if (media[0]?.kind === "video") return await publishThreadsVideo(c, userId, media[0].url);
   const containerBody: Row = {
     text: c.content,
     access_token: c.token,
@@ -354,7 +904,7 @@ async function publishToThreads(c: PublishContext): Promise<PlatformResult> {
   const cData = await readJson(cRes);
   if (!cRes.ok) throw httpError("threads", cRes.status, cData, "Threads container failed");
 
-  const pRes = await postJson(`https://graph.threads.net/v1.0/${userId}/threads_publish`, {
+  const pRes = await postFinalJson(c, `https://graph.threads.net/v1.0/${userId}/threads_publish`, {
     creation_id: cData.id,
     access_token: c.token,
   });
@@ -363,11 +913,17 @@ async function publishToThreads(c: PublishContext): Promise<PlatformResult> {
   return { id: String(pData.id ?? ""), permalink: `https://www.threads.net/t/${pData.id}` };
 }
 
-async function publishToPinterest(c: PublishContext): Promise<PlatformResult> {
+async function publishToPinterest(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
   if (c.mediaUrls.length === 0) throw new PublishError("Pinterest needs an image", false);
+  if (media.some((m) => m.kind === "video")) {
+    throw new PublishError("Posting a video to Pinterest is not supported yet. Use one image.", false);
+  }
+  if (media.length > 1) {
+    throw new PublishError("Posting several images to Pinterest is not supported yet. Use one image.", false);
+  }
   const boardId = c.extra.default_board_id ?? "";
   if (!boardId) throw new PublishError("No Pinterest board is set on this account", false);
-  const res = await postJson("https://api.pinterest.com/v5/pins", {
+  const res = await postFinalJson(c, "https://api.pinterest.com/v5/pins", {
     title: c.content.slice(0, 100),
     description: c.content,
     link: c.linkUrl || undefined,
@@ -379,39 +935,218 @@ async function publishToPinterest(c: PublishContext): Promise<PlatformResult> {
   return { id: String(data.id ?? ""), permalink: `https://www.pinterest.com/pin/${data.id}` };
 }
 
-async function publishToTikTok(c: PublishContext): Promise<PlatformResult> {
-  if (c.mediaUrls.length === 0) throw new PublishError("TikTok needs a video", false);
-  const res = await postJson("https://open.tiktokapis.com/v2/post/publish/video/init/", {
-    post_info: {
-      title: c.content.slice(0, 150),
-      privacy_level: "SELF_ONLY", // PUBLIC_TO_EVERYONE needs an audited app (review B22)
-      disable_duet: false,
-      disable_comment: false,
-      disable_stitch: false,
-    },
-    source_info: { source: "PULL_FROM_URL", video_url: c.mediaUrls[0] },
-  }, { Authorization: `Bearer ${c.token}` });
-  const data = await readJson(res);
-  if (!res.ok || (data.error?.code && data.error.code !== "ok")) {
-    throw httpError("tiktok", res.ok ? 400 : res.status, data, "TikTok publish failed");
-  }
-  return { id: String(data.data?.publish_id ?? ""), permalink: "" };
+// ── TikTok: direct post with a chunked file upload ───────────
+
+const TIKTOK_API = "https://open.tiktokapis.com/v2/post/publish";
+/** TikTok takes chunks of 5 to 64 MB; the last one also carries the rest of the file. */
+const TIKTOK_CHUNK_BYTES = 10 * MB;
+const TIKTOK_VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
+
+/** Bytes after the last full chunk are added to the last chunk. A file under two chunks is sent whole. */
+export function tiktokChunks(size: number): { chunkSize: number; count: number } {
+  const count = Math.floor(size / TIKTOK_CHUNK_BYTES);
+  return count < 2 ? { chunkSize: size, count: 1 } : { chunkSize: TIKTOK_CHUNK_BYTES, count };
 }
 
-async function publishToTelegram(c: PublishContext): Promise<PlatformResult> {
+/** JSON call made before the video is sent. TikTok can report an error with HTTP 200. */
+// deno-lint-ignore no-explicit-any
+async function tiktokCall(c: PublishContext, path: string, body?: unknown): Promise<any> {
+  const res = await prepFetch(c, `${TIKTOK_API}${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/json; charset=UTF-8" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await readJson(res);
+  const code = String(data.error?.code ?? "ok");
+  if (res.ok && code === "ok") return data.data ?? {};
+  let reason = [data.error?.message, code === "ok" ? "" : `[${code}]`].filter(Boolean).join(" ") || "no reason given";
+  if (code === "unaudited_client_can_only_post_to_private_accounts") {
+    reason += ". Until TikTok has audited the app, the TikTok account must be set to private and the video is visible only to its owner";
+  }
+  const status = !res.ok ? res.status : code === "rate_limit_exceeded" ? 429 : 400;
+  throw httpError("tiktok", status, { error: { message: reason } }, "TikTok publish failed");
+}
+
+/**
+ * TikTok checks the video after the upload and can still refuse it. Only a clear
+ * FAILED is an error: the video was sent, so any other doubt must not repeat it.
+ */
+async function checkTikTokResult(c: PublishContext, publishId: string): Promise<void> {
+  const until = Math.min(timeLimit(c), Date.now() + 20_000);
+  while (Date.now() < until) {
+    // deno-lint-ignore no-explicit-any
+    let data: any = {};
+    try {
+      const res = await fetch(`${TIKTOK_API}/status/fetch/`, {
+        ...jsonInit({ publish_id: publishId }, { Authorization: `Bearer ${c.token}` }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      data = await readJson(res);
+    } catch {
+      // network problem: ask again
+    }
+    if (data.data?.status === "PUBLISH_COMPLETE") return;
+    if (data.data?.status === "FAILED") {
+      const reason = String(data.data.fail_reason ?? "no reason given");
+      throw new PublishError(redact(`TikTok did not publish the video: ${reason}`), reason === "internal");
+    }
+    await sleep(3_000);
+  }
+}
+
+async function publishToTikTok(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
+  if (c.mediaUrls.length === 0) throw new PublishError("TikTok needs a video", false);
+  if (media.length > 1) throw new PublishError("TikTok takes one video per post", false);
+  if (media[0].kind === "image") throw new PublishError("TikTok needs a video, not an image", false);
+
+  // The privacy level must be one that TikTok offers for this account. An app
+  // that is not audited may only use SELF_ONLY, so that is the default.
+  const creator = await tiktokCall(c, "/creator_info/query/");
+  const privacy = String(c.post.metadata?.tiktok?.privacyLevel ?? "SELF_ONLY");
+  const options: string[] = Array.isArray(creator.privacy_level_options) ? creator.privacy_level_options : [];
+  if (!options.includes(privacy)) {
+    throw new PublishError(
+      `TikTok does not allow the privacy level ${privacy} for this account (allowed: ${options.join(", ") || "none"}). Nothing was posted.`,
+      false,
+    );
+  }
+
+  const { reader, size } = await openMedia(c, media[0].url);
+  const { chunkSize, count } = tiktokChunks(size);
+  const init = await tiktokCall(c, "/video/init/", {
+    post_info: {
+      title: c.content.slice(0, 2200),
+      privacy_level: privacy,
+      disable_duet: creator.duet_disabled === true,
+      disable_comment: creator.comment_disabled === true,
+      disable_stitch: creator.stitch_disabled === true,
+      brand_content_toggle: false,
+      brand_organic_toggle: false,
+    },
+    source_info: { source: "FILE_UPLOAD", video_size: size, chunk_size: chunkSize, total_chunk_count: count },
+  });
+  const publishId = String(init.publish_id ?? "");
+  const uploadUrl = String(init.upload_url ?? "");
+  if (!publishId || !uploadUrl) throw new PublishError("TikTok did not return an upload URL. Nothing was posted.", true);
+
+  const type = TIKTOK_VIDEO_TYPES.includes(media[0].type) ? media[0].type : "video/mp4";
+  for (let i = 0, offset = 0; i < count; i++) {
+    const last = i === count - 1;
+    const bytes = await takeExact(reader, last ? size - offset : chunkSize);
+    const put: RequestInit = {
+      method: "PUT",
+      headers: { "Content-Type": type, "Content-Range": contentRange(offset, bytes.length, size) },
+      body: bytes,
+    };
+    offset += bytes.length;
+    if (last) {
+      // TikTok starts posting as soon as it has the last chunk.
+      const { res } = await finalPost(c, "tiktok", uploadUrl, put, "TikTok video upload failed");
+      if (res.status === 206) {
+        throw new PublishError(`TikTok did not confirm the whole video. ${MAY_BE_LIVE}`, false, false, true);
+      }
+    } else {
+      const res = await prepFetch(c, uploadUrl, put);
+      await res.body?.cancel();
+      if (!res.ok) {
+        throw new PublishError(`TikTok video upload failed (HTTP ${res.status}). Nothing was posted.`, res.status !== 400);
+      }
+    }
+  }
+  await checkTikTokResult(c, publishId);
+  return { id: publishId, permalink: "" };
+}
+
+/**
+ * One video, or an album of 2 to 10 photos and videos. Telegram downloads files
+ * by URL up to 5 MB (photos) or 20 MB (videos); larger ones are uploaded, up to
+ * 10 MB and 50 MB.
+ */
+async function publishTelegramMedia(c: PublishContext, chatId: string, media: MediaItem[]): Promise<PlatformResult> {
+  if (media.length > 10) throw new PublishError("Telegram takes up to 10 images or videos in one post", false);
+  if (media.length > 1 && media.some((m) => m.type === "image/gif")) {
+    throw new PublishError("Telegram cannot put a GIF in an album. Post the GIF on its own.", false);
+  }
+
+  const heads = await Promise.all(media.map((m) => headMedia(m.url)));
+  let uploadBytes = 0;
+  const upload = media.map((m, i) => {
+    const size = heads[i].size ?? 0;
+    const video = m.kind === "video";
+    const max = video ? 50 : 10;
+    if (size > max * MB) {
+      throw new PublishError(`Telegram accepts ${video ? "videos" : "images"} up to ${max} MB. Nothing was posted.`, false);
+    }
+    // Only MP4 is sent by URL: for other video types Telegram may refuse the link.
+    const send = size > (video ? 20 : 5) * MB || (video && m.type !== "video/mp4");
+    if (send) uploadBytes += size;
+    return send;
+  });
+  if (uploadBytes > 50 * MB) {
+    throw new PublishError("These files are too large for one Telegram album (50 MB in total). Use fewer or smaller files.", false);
+  }
+
+  const form = new FormData();
+  const refs: string[] = [];
+  for (const [i, m] of media.entries()) {
+    if (!upload[i]) {
+      refs.push(m.url);
+      continue;
+    }
+    const { reader, size } = await openMedia(c, m.url);
+    if (size > 50 * MB) throw new PublishError("Telegram accepts files up to 50 MB. Nothing was posted.", false);
+    const name = `file${i}`;
+    const ext = Object.keys(EXTENSION_TYPES).find((e) => EXTENSION_TYPES[e] === m.type) ?? "bin";
+    form.append(name, new Blob([await takeExact(reader, size)], { type: m.type }), `${name}.${ext}`);
+    refs.push(`attach://${name}`);
+  }
+
+  const caption = c.content.slice(0, 1024);
+  const album = media.length > 1;
+  const fields: Row = album
+    ? {
+      chat_id: chatId,
+      media: media.map((m, i) => ({
+        type: m.kind === "video" ? "video" : "photo",
+        media: refs[i],
+        ...(i === 0 && caption ? { caption } : {}),
+      })),
+    }
+    : { chat_id: chatId, video: refs[0], caption, supports_streaming: true };
+  let init = jsonInit(fields);
+  if (upload.some(Boolean)) {
+    for (const [k, v] of Object.entries(fields)) form.append(k, typeof v === "string" ? v : JSON.stringify(v));
+    init = { method: "POST", body: form };
+  }
+  const { data } = await finalPost(
+    c,
+    "telegram",
+    `https://api.telegram.org/bot${c.token}/${album ? "sendMediaGroup" : "sendVideo"}`,
+    init,
+    "Telegram publish failed",
+  );
+  return telegramResult(album ? data.result?.[0] : data.result, chatId);
+}
+
+function telegramResult(message: Row | undefined, chatId: unknown): PlatformResult {
+  const messageId = String(message?.message_id ?? "");
+  const username = message?.chat?.username ?? (String(chatId).startsWith("@") ? String(chatId).slice(1) : "");
+  return { id: messageId, permalink: username && messageId ? `https://t.me/${username}/${messageId}` : "" };
+}
+
+async function publishToTelegram(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
   const chatId = c.extra.channelId ?? c.extra.channel_id ?? c.account.page_id ?? "";
   if (!chatId) throw new PublishError("No Telegram channel is set on this account. Reconnect it with a channel.", false);
+  if (media.length > 1 || media[0]?.kind === "video") return await publishTelegramMedia(c, chatId, media);
 
   const base = `https://api.telegram.org/bot${c.token}`;
   const res = c.mediaUrls.length > 0
-    ? await postJson(`${base}/sendPhoto`, { chat_id: chatId, photo: c.mediaUrls[0], caption: c.content.slice(0, 1024) })
-    : await postJson(`${base}/sendMessage`, { chat_id: chatId, text: c.content.slice(0, 4096) });
+    ? await postFinalJson(c, `${base}/sendPhoto`, { chat_id: chatId, photo: c.mediaUrls[0], caption: c.content.slice(0, 1024) })
+    : await postFinalJson(c, `${base}/sendMessage`, { chat_id: chatId, text: c.content.slice(0, 4096) });
   const data = await readJson(res);
   if (!res.ok || !data.ok) throw httpError("telegram", res.status, data, "Telegram publish failed");
 
-  const messageId = String(data.result?.message_id ?? "");
-  const username = data.result?.chat?.username ?? (String(chatId).startsWith("@") ? String(chatId).slice(1) : "");
-  return { id: messageId, permalink: username && messageId ? `https://t.me/${username}/${messageId}` : "" };
+  return telegramResult(data.result, chatId);
 }
 
 // ── YouTube: resumable upload ────────────────────────────────
@@ -482,6 +1217,7 @@ class ChunkReader {
 async function publishToYouTube(c: PublishContext): Promise<PlatformResult> {
   const videoUrl = c.mediaUrls[0];
   if (!videoUrl) throw new PublishError("YouTube needs a video file", false);
+  if (c.mediaUrls.length > 1) throw new PublishError("YouTube takes one video per post", false);
 
   const src = await fetch(videoUrl);
   if (!src.ok || !src.body) {
@@ -532,6 +1268,8 @@ async function publishToYouTube(c: PublishContext): Promise<PlatformResult> {
     const chunk = reader.take(YT_CHUNK_BYTES);
     const total = isLast ? offset + chunk.length : knownTotal;
 
+    // The video goes live once YouTube has the last chunk.
+    if (isLast) await c.beforeFinalCall?.();
     const res = await fetch(sessionUrl, {
       method: "PUT",
       headers: {
@@ -545,7 +1283,7 @@ async function publishToYouTube(c: PublishContext): Promise<PlatformResult> {
     if (res.status === 200 || res.status === 201) {
       const data = await readJson(res);
       const id = String(data.id ?? "");
-      if (!id) throw new PublishError("YouTube finished the upload without a video id", true);
+      if (!id) throw new PublishError("YouTube finished the upload without a video id", true, false, true);
       return { id, permalink: `https://www.youtube.com/watch?v=${id}` };
     }
     if (res.status === 308) {
@@ -563,29 +1301,36 @@ async function publishToYouTube(c: PublishContext): Promise<PlatformResult> {
 }
 
 /** Exported for tests; production code goes through publishPost(). */
-export function publishToPlatform(platform: string, c: PublishContext): Promise<PlatformResult> {
+export async function publishToPlatform(platform: string, ctx: PublishContext): Promise<PlatformResult> {
+  const c: PublishContext = { ...ctx, deadline: ctx.deadline ?? Date.now() + MEDIA_BUDGET_MS };
+  // YouTube checks the type of the file it downloads.
+  if (platform === "youtube") return await publishToYouTube(c);
+
+  const media = await Promise.all(c.mediaUrls.map(detectMedia));
+  // One file of unknown type is sent as before and the network decides. In a group it must be known.
+  if (media.length > 1 && media.some((m) => m.kind === "unknown")) {
+    throw new PublishError("The type of one media file could not be found. Use JPEG, PNG, WebP, GIF, MP4 or MOV files.", false);
+  }
   switch (platform) {
     case "twitter":
     case "x":
-      return publishToTwitter(c);
+      return await publishToTwitter(c, media);
     case "facebook":
-      return publishToFacebook(c);
+      return await publishToFacebook(c, media);
     case "instagram":
-      return publishToInstagram(c);
+      return await publishToInstagram(c, media);
     case "linkedin":
-      return publishToLinkedIn(c);
-    case "youtube":
-      return publishToYouTube(c);
+      return await publishToLinkedIn(c, media);
     case "threads":
-      return publishToThreads(c);
+      return await publishToThreads(c, media);
     case "pinterest":
-      return publishToPinterest(c);
+      return await publishToPinterest(c, media);
     case "tiktok":
-      return publishToTikTok(c);
+      return await publishToTikTok(c, media);
     case "telegram":
-      return publishToTelegram(c);
+      return await publishToTelegram(c, media);
     default:
-      return Promise.reject(new PublishError(`Publishing to ${platform} is not supported`, false));
+      throw new PublishError(`Publishing to ${platform} is not supported`, false);
   }
 }
 
@@ -599,6 +1344,22 @@ export interface PublishResult {
   retryable?: boolean;
   /** True when the account must be reconnected (connection_status is now 'expired'). */
   reconnectRequired?: boolean;
+  /** True when the final request was sent and nobody knows if the post is live. See blockUnsafeRetry(). */
+  outcomeUnknown?: boolean;
+}
+
+/** A post that may be live must not be sent again automatically: make the failure final and say why. */
+export function blockUnsafeRetry(r: PublishResult): PublishResult {
+  if (r.ok || !r.outcomeUnknown) return r;
+  const error = r.error?.includes(MAY_BE_LIVE) ? r.error : `${r.error ?? "Publish failed"}. ${MAY_BE_LIVE}`;
+  return { ...r, error, retryable: false };
+}
+
+export interface PublishOptions {
+  /** Time (ms) by which uploads and processing must be done. */
+  deadline?: number;
+  /** Must save that the final request is about to start. If it throws, nothing is sent. */
+  beforeFinalCall?: () => Promise<void>;
 }
 
 function fail(error: string, retryable: boolean, reconnectRequired = false): PublishResult {
@@ -623,8 +1384,9 @@ async function resolveExtra(account: Row, extra: Row | undefined): Promise<Row> 
  * Publish one publishing_posts row to its platform with the stored account token.
  * Never throws. Does not write post or queue status.
  */
-export async function publishPost(admin: SupabaseClient, postId: string): Promise<PublishResult> {
+export async function publishPost(admin: SupabaseClient, postId: string, opts: PublishOptions = {}): Promise<PublishResult> {
   let accountId: string | null = null;
+  let finalStarted = false;
   try {
     const { data: post, error: postErr } = await admin
       .from("publishing_posts").select("*").eq("id", postId).maybeSingle();
@@ -657,6 +1419,16 @@ export async function publishPost(admin: SupabaseClient, postId: string): Promis
       content: String(post.content ?? ""),
       mediaUrls: Array.isArray(post.media_urls) ? post.media_urls.filter(Boolean) : [],
       linkUrl: String(post.link_url ?? ""),
+      deadline: opts.deadline,
+      beforeFinalCall: async () => {
+        if (finalStarted) return;
+        try {
+          await opts.beforeFinalCall?.();
+        } catch {
+          throw new PublishError("Could not save the publishing progress. Nothing was posted.", true);
+        }
+        finalStarted = true;
+      },
     };
     const r = await publishToPlatform(String(post.platform), ctx);
     return { ok: true, externalId: r.id, permalink: r.permalink };
@@ -666,9 +1438,9 @@ export async function publishPost(admin: SupabaseClient, postId: string): Promis
         await admin.from("social_accounts").update({ connection_status: "expired" }).eq("id", accountId);
         return fail(e.message, false, true);
       }
-      return fail(e.message, e.retryable);
+      return { ...fail(e.message, e.retryable), ...(finalStarted && e.outcomeUnknown ? { outcomeUnknown: true } : {}) };
     }
     // Network errors and anything unexpected: retry later.
-    return fail(e instanceof Error ? e.message : String(e), true);
+    return { ...fail(e instanceof Error ? e.message : String(e), true), ...(finalStarted ? { outcomeUnknown: true } : {}) };
   }
 }

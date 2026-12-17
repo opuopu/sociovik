@@ -4,12 +4,14 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { APPROVAL_COLUMNS, loadActiveMembers, loadProfileNames } from '@/lib/collaboration';
+import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import {
   Activity, ListChecks, CheckSquare, MessageSquare, Clock,
-  User, FileText, ArrowRight, Plus, TrendingUp,
+  User, FileText, ArrowRight, Plus, TrendingUp, Link as LinkIcon,
 } from 'lucide-react';
 
 const ACTION_CONFIG: Record<string, { color: string; bg: string; icon: any }> = {
@@ -23,25 +25,63 @@ const ACTION_CONFIG: Record<string, { color: string; bg: string; icon: any }> = 
   completed:        { color: 'text-green-700', bg: 'bg-green-100',  icon: CheckSquare },
 };
 
+const OPEN_STATUSES = ['todo', 'in_progress', 'review'];
+
+// null means the count could not be loaded.
+type Counts = Record<'open' | 'inProgress' | 'approvals' | 'clientReviews' | 'today', number | null>;
+
 export default function CollaborationPage() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const { toast } = useToast();
   const { workspace } = useWorkspace();
   const [activity, setActivity] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [approvals, setApprovals] = useState<any[]>([]);
+  const [counts, setCounts] = useState<Counts>({ open: null, inProgress: null, approvals: null, clientReviews: null, today: null });
+  const [names, setNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const load = async () => {
       if (!workspace) return;
-      const [actRes, taskRes, apprRes] = await Promise.all([
-        supabase.from('collab_activity').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(30),
-        supabase.from('collab_tasks').select('*').eq('workspace_id', workspace.id).in('status', ['todo','in_progress']).order('created_at', { ascending: false }).limit(5),
-        supabase.from('collab_approvals').select('*').eq('workspace_id', workspace.id).eq('status', 'pending').order('created_at', { ascending: false }).limit(5),
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const countRows = (table: string) => supabase.from(table).select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id);
+      const [actRes, taskRes, apprRes, memberRes, openRes, progressRes, workflowRes, reviewRes, todayRes] = await Promise.all([
+        supabase.from('collab_activity').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(10),
+        supabase.from('collab_tasks').select('*').eq('workspace_id', workspace.id).in('status', OPEN_STATUSES).order('created_at', { ascending: false }).limit(5),
+        supabase.from('collab_approvals').select(APPROVAL_COLUMNS).eq('workspace_id', workspace.id).eq('status', 'pending').order('created_at', { ascending: false }).limit(5),
+        loadActiveMembers(workspace.id),
+        countRows('collab_tasks').in('status', OPEN_STATUSES),
+        countRows('collab_tasks').eq('status', 'in_progress'),
+        countRows('approval_workflows').eq('status', 'pending_review'),
+        countRows('collab_approvals').eq('status', 'pending'),
+        countRows('collab_activity').gte('created_at', startOfToday.toISOString()),
       ]);
+
+      // People who left the workspace can still appear in the feed.
+      const nameMap: Record<string, string> = {};
+      memberRes.members.forEach(m => { nameMap[m.user_id] = m.name; });
+      const missing = Array.from(new Set((actRes.data ?? []).map(a => a.user_id).filter(id => id && !nameMap[id])));
+      const former = await loadProfileNames(missing);
+
+      const queries = [actRes, taskRes, apprRes, openRes, progressRes, workflowRes, reviewRes, todayRes];
+      // Count requests have no response body, so their error message can be empty.
+      const failed = queries.find(r => r.error);
+      const loadError = failed ? failed.error?.message || 'Some figures could not be loaded.' : memberRes.error ?? former.error;
+      if (loadError) toast({ title: 'Failed to load collaboration data', description: loadError, variant: 'destructive' });
+
       setActivity(actRes.data ?? []);
       setTasks(taskRes.data ?? []);
       setApprovals(apprRes.data ?? []);
+      setCounts({
+        open: openRes.error ? null : openRes.count,
+        inProgress: progressRes.error ? null : progressRes.count,
+        approvals: workflowRes.error ? null : workflowRes.count,
+        clientReviews: reviewRes.error ? null : reviewRes.count,
+        today: todayRes.error ? null : todayRes.count,
+      });
+      setNames({ ...nameMap, ...former.names });
       setLoading(false);
     };
     load();
@@ -55,7 +95,11 @@ export default function CollaborationPage() {
     return `${Math.floor(diff / 86400000)}d ago`;
   };
 
-  const taskCounts = { todo: tasks.filter(t => t.status === 'todo').length, inProgress: tasks.filter(t => t.status === 'in_progress').length };
+  const actorName = (id: string | null) => {
+    if (!id) return 'Someone';
+    if (id === user?.id) return profile?.full_name || names[id] || 'You';
+    return names[id] ?? 'Former member';
+  };
 
   return (
     <div className="p-6 lg:p-8 max-w-6xl space-y-7 animate-fade-in">
@@ -70,39 +114,43 @@ export default function CollaborationPage() {
           <Button variant="outline" size="sm" className="h-9 border-gray-200" asChild>
             <Link href="/dashboard/collaboration/tasks"><ListChecks className="w-4 h-4 mr-1.5" />Tasks</Link>
           </Button>
+          <Button variant="outline" size="sm" className="h-9 border-gray-200" asChild>
+            <Link href="/dashboard/collaboration/approvals"><LinkIcon className="w-4 h-4 mr-1.5" />Client review links</Link>
+          </Button>
           <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" asChild>
-            <Link href="/dashboard/collaboration/approvals"><CheckSquare className="w-4 h-4 mr-1.5" />Approvals</Link>
+            <Link href="/dashboard/approvals"><CheckSquare className="w-4 h-4 mr-1.5" />Approvals</Link>
           </Button>
         </div>
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {[
-          { label: 'Open Tasks',       value: taskCounts.todo,       icon: ListChecks,  color: 'text-blue-600',   bg: 'bg-blue-50',   href: '/dashboard/collaboration/tasks' },
-          { label: 'In Progress',      value: taskCounts.inProgress, icon: TrendingUp,  color: 'text-amber-600',  bg: 'bg-amber-50',  href: '/dashboard/collaboration/tasks' },
-          { label: 'Pending Approvals',value: approvals.length,      icon: CheckSquare, color: 'text-purple-600', bg: 'bg-purple-50', href: '/dashboard/collaboration/approvals' },
-          { label: 'Activity Today',   value: activity.filter(a => new Date(a.created_at).toDateString() === new Date().toDateString()).length, icon: Activity, color: 'text-green-600', bg: 'bg-green-50', href: '/dashboard/collaboration/activity' },
+          { label: 'Open Tasks',       value: counts.open,       icon: ListChecks,  color: 'text-blue-600',   bg: 'bg-blue-50',   href: '/dashboard/collaboration/tasks' },
+          { label: 'In Progress',      value: counts.inProgress, icon: TrendingUp,  color: 'text-amber-600',  bg: 'bg-amber-50',  href: '/dashboard/collaboration/tasks' },
+          { label: 'Pending Approvals',value: counts.approvals,      icon: CheckSquare, color: 'text-purple-600', bg: 'bg-purple-50', href: '/dashboard/approvals' },
+          { label: 'Client Reviews',   value: counts.clientReviews,  icon: LinkIcon,    color: 'text-indigo-600', bg: 'bg-indigo-50', href: '/dashboard/collaboration/approvals' },
+          { label: 'Activity Today',   value: counts.today, icon: Activity, color: 'text-green-600', bg: 'bg-green-50', href: '/dashboard/collaboration/activity' },
         ].map(c => (
           <Link key={c.label} href={c.href} className={`${c.bg} rounded-xl p-4 hover:shadow-sm transition-all`}>
             <c.icon className={`w-5 h-5 ${c.color} mb-1.5`} />
-            <p className={`text-2xl font-bold ${c.color}`}>{c.value}</p>
+            <p className={`text-2xl font-bold ${c.color}`}>{c.value ?? '–'}</p>
             <p className="text-xs text-gray-500 mt-0.5">{c.label}</p>
           </Link>
         ))}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Pending Approvals */}
+        {/* Pending client reviews */}
         <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
           <div className="flex items-center justify-between p-4 border-b border-gray-50">
-            <h3 className="text-sm font-semibold text-gray-900">Pending Approvals</h3>
+            <h3 className="text-sm font-semibold text-gray-900">Pending Client Reviews</h3>
             <Link href="/dashboard/collaboration/approvals" className="text-xs text-blue-600 flex items-center gap-1 hover:underline">View all <ArrowRight className="w-3 h-3" /></Link>
           </div>
           {loading ? (
             <div className="flex justify-center py-8"><div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
           ) : approvals.length === 0 ? (
-            <div className="text-center py-8"><CheckSquare className="w-10 h-10 text-gray-200 mx-auto mb-2" /><p className="text-xs text-gray-400">No pending approvals</p></div>
+            <div className="text-center py-8"><CheckSquare className="w-10 h-10 text-gray-200 mx-auto mb-2" /><p className="text-xs text-gray-400">No pending client reviews</p></div>
           ) : (
             <div className="divide-y divide-gray-50">
               {approvals.map(a => (
@@ -161,7 +209,7 @@ export default function CollaborationPage() {
           </div>
         ) : (
           <div className="divide-y divide-gray-50">
-            {activity.slice(0, 10).map(a => {
+            {activity.map(a => {
               const cfg = ACTION_CONFIG[a.action] ?? ACTION_CONFIG.updated;
               const AIcon = cfg.icon;
               return (
@@ -171,7 +219,7 @@ export default function CollaborationPage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-gray-800">
-                      <span className="font-semibold">Someone</span> {a.action} <span className="font-medium">{a.entity_title ?? a.entity_id ?? a.entity_type}</span>
+                      <span className="font-semibold">{actorName(a.user_id)}</span> {a.action.replace('_', ' ')} <span className="font-medium">{a.entity_title ?? a.entity_id ?? a.entity_type}</span>
                     </p>
                     <p className="text-[10px] text-gray-400">{timeAgo(a.created_at)}</p>
                   </div>

@@ -7,70 +7,31 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CheckCircle, ArrowRight, Zap } from 'lucide-react';
 
-const aiProviders = [
+const aiFeatures = [
   {
-    name: 'OpenAI (GPT-4)',
-    slug: 'openai',
-    icon: '🤖',
-    description: 'Industry-leading large language model for text generation, captions, and copywriting.',
-    features: ['Text generation', 'Multiple tones', 'Platform optimization'],
-    status: 'Available',
+    name: 'AI text generation',
+    icon: '✍️',
+    description: 'Generate captions, post copy and ideas with AI, adapted to your tone and platform.',
+    features: ['Captions and post copy', 'Multiple tones', 'Platform optimization'],
   },
   {
-    name: 'Google Gemini',
-    slug: 'gemini',
-    icon: '✨',
-    description: 'Google\'s multimodal AI model with exceptional reasoning and creative capabilities.',
-    features: ['Text generation', 'Multilingual', 'Fast responses'],
-    status: 'Available',
-  },
-  {
-    name: 'OpenRouter',
-    slug: 'openrouter',
-    icon: '🔀',
-    description: 'Access to 50+ AI models through a single API — maximize variety and minimize cost.',
-    features: ['50+ AI models', 'Cost optimization', 'Fallback routing'],
-    status: 'Available',
-  },
-  {
-    name: 'Flux',
-    slug: 'flux',
+    name: 'AI image and media generation',
     icon: '🖼️',
-    description: 'State-of-the-art AI image generation for creating stunning visuals for your posts.',
-    features: ['Image generation', 'Image variations', 'Style control'],
-    status: 'Available',
-  },
-  {
-    name: 'SageMind',
-    slug: 'sagemind',
-    icon: '🧠',
-    description: 'Specialized AI provider optimized for marketing content and brand voice consistency.',
-    features: ['Marketing copy', 'Brand voice', 'Ad creative'],
-    status: 'Available',
-  },
-  {
-    name: 'NanoBanana',
-    slug: 'nanobanana',
-    icon: '🍌',
-    description: 'Lightweight, fast AI provider for quick content generation at scale.',
-    features: ['Fast generation', 'High volume', 'Cost effective'],
-    status: 'Available',
+    description: 'Create visuals for your posts with AI image and media generation.',
+    features: ['Image generation', 'Uses your token balance'],
   },
 ];
 
 const socialPlatforms = [
-  { name: 'Twitter / X', icon: '𝕏', description: 'Schedule and publish tweets, threads, and engage with your audience.' },
-  { name: 'Instagram', icon: '📷', description: 'Publish posts, reels, and stories with AI-generated captions and hashtags.' },
-  { name: 'LinkedIn', icon: '💼', description: 'Share professional content, articles, and grow your business network.' },
-  { name: 'Facebook', icon: '📘', description: 'Manage pages, publish posts, and reach your Facebook audience.' },
-  { name: 'YouTube', icon: '▶', description: 'Generate video descriptions, tags, and optimize your YouTube presence.' },
-  { name: 'Threads', icon: '🧵', description: 'Publish to Meta\'s text-based conversation platform.' },
-  { name: 'TikTok', icon: '🎵', description: 'Create captions and content for TikTok\'s short-video audience.' },
-  { name: 'Pinterest', icon: '📌', description: 'Publish pins with AI-optimized descriptions for maximum discovery.' },
-  { name: 'WhatsApp', icon: '💬', description: 'Broadcast messages and updates through WhatsApp Business.' },
-  { name: 'Telegram', icon: '✈️', description: 'Post to Telegram channels and groups via bot token integration.' },
-  { name: 'ShareChat', icon: '🇮🇳', description: 'Reach India\'s regional-language social media audience on ShareChat.' },
-  { name: 'Moj, Josh & Chingari', icon: '🎬', description: 'Publish to India\'s leading short-video platforms.' },
+  { name: 'Facebook', icon: '📘', description: 'Connect pages and publish posts to your Facebook audience.', live: true },
+  { name: 'Instagram', icon: '📷', description: 'Connect your account and publish posts to Instagram.', live: true },
+  { name: 'YouTube', icon: '▶', description: 'Connect your channel and publish to YouTube.', live: true },
+  { name: 'Telegram', icon: '✈️', description: 'Post to Telegram channels and groups via bot token integration.', live: true },
+  { name: 'LinkedIn', icon: '💼', description: 'Share professional content with your network.', live: false },
+  { name: 'Twitter / X', icon: '𝕏', description: 'Schedule and publish posts to X.', live: false },
+  { name: 'Threads', icon: '🧵', description: 'Publish to Meta\'s text-based conversation platform.', live: false },
+  { name: 'Pinterest', icon: '📌', description: 'Publish pins to your Pinterest boards.', live: false },
+  { name: 'TikTok', icon: '🎵', description: 'Publish to TikTok\'s short-video audience.', live: false },
 ];
 
 export default function IntegrationsPage() {
@@ -82,7 +43,7 @@ export default function IntegrationsPage() {
         <div className="max-w-2xl mx-auto">
           <Badge variant="secondary" className="mb-6 bg-blue-50 text-blue-700 border-blue-100">Integrations</Badge>
           <h1 className="text-5xl font-bold text-gray-900 mb-4">Connect everything you need</h1>
-          <p className="text-xl text-gray-500">SocioVik integrates with leading AI providers and all major social media platforms.</p>
+          <p className="text-xl text-gray-500">The AI tools and social platforms SocioVik works with.</p>
         </div>
       </section>
 
@@ -93,18 +54,18 @@ export default function IntegrationsPage() {
             <div className="w-8 h-8 bg-blue-50 rounded-lg flex items-center justify-center">
               <Zap className="w-4 h-4 text-blue-600" />
             </div>
-            <h2 className="text-2xl font-bold text-gray-900">AI Providers</h2>
+            <h2 className="text-2xl font-bold text-gray-900">AI</h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-20">
-            {aiProviders.map((provider) => (
-              <div key={provider.slug} className="p-5 border border-gray-100 rounded-xl hover:border-blue-100 hover:shadow-sm transition-all">
+            {aiFeatures.map((provider) => (
+              <div key={provider.name} className="p-5 border border-gray-100 rounded-xl hover:border-blue-100 hover:shadow-sm transition-all">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-3">
                     <span className="text-2xl">{provider.icon}</span>
                     <h3 className="font-semibold text-gray-900">{provider.name}</h3>
                   </div>
                   <span className="text-xs font-medium text-green-600 bg-green-50 px-2 py-0.5 rounded-full border border-green-100">
-                    {provider.status}
+                    Available
                   </span>
                 </div>
                 <p className="text-sm text-gray-500 mb-4">{provider.description}</p>
@@ -128,7 +89,12 @@ export default function IntegrationsPage() {
             {socialPlatforms.map((platform) => (
               <div key={platform.name} className="p-4 border border-gray-100 rounded-xl hover:border-blue-100 hover:shadow-sm transition-all">
                 <div className="text-2xl mb-2">{platform.icon}</div>
-                <h3 className="font-semibold text-gray-900 text-sm mb-1">{platform.name}</h3>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <h3 className="font-semibold text-gray-900 text-sm">{platform.name}</h3>
+                  {!platform.live && (
+                    <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-full">Coming soon</span>
+                  )}
+                </div>
                 <p className="text-xs text-gray-500 leading-relaxed">{platform.description}</p>
               </div>
             ))}
