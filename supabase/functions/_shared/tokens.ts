@@ -18,7 +18,7 @@ export const META_DIALOG_URL = `https://www.facebook.com/${META_GRAPH_VERSION}/d
  * IG professional account linked to a Page (Instagram API with Facebook Login).
  */
 export const META_SCOPES = {
-  facebook: "pages_show_list,pages_manage_posts,pages_read_engagement",
+  facebook: "pages_show_list,pages_manage_posts,pages_read_engagement,pages_read_user_content",
   instagram: "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement",
 } as const;
 
