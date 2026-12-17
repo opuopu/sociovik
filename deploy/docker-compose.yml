@@ -1,0 +1,16 @@
+# Production. The deploy workflow copies this file to /opt/sociovik/web/.
+# Nginx, the database, the network and env files on the server are managed by Ansible.
+name: sociovik-web
+
+services:
+  web:
+    image: ghcr.io/opuopu/sociovik-web:latest
+    container_name: sociovik-web
+    restart: always
+    ports:
+      - "127.0.0.1:3000:3000"
+
+networks:
+  default:
+    name: sociovik-net
+    external: true
