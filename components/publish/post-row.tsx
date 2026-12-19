@@ -75,6 +75,8 @@ export function PostRow({
     <div
       className={cn(
         'flex items-center gap-3 rounded-xl border bg-card p-3 shadow-card transition-shadow hover:shadow-card-hover sm:p-4',
+        // A row with details needs the full width on a phone, so its actions move below.
+        children && 'flex-wrap items-start sm:flex-nowrap sm:items-center',
         tone === 'danger' ? 'border-destructive/25' : 'border-border/70',
         className
       )}
@@ -90,7 +92,9 @@ export function PostRow({
         {children}
       </div>
       {aside}
-      {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+      {actions && (
+        <div className={cn('flex shrink-0 items-center gap-1', children && 'w-full justify-end sm:w-auto')}>{actions}</div>
+      )}
     </div>
   );
 }

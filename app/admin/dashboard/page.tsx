@@ -158,7 +158,8 @@ export default function AdminDashboardPage() {
                   </p>
                   <p className={`text-xs ${planCounts[plan] == null ? 'text-destructive' : 'text-muted-foreground'}`}>{planCounts[plan] == null ? 'Could not load' : 'users'}</p>
                 </div>
-                <PlanBadge plan={plan} />
+                {/* Repeats the name, so it goes where there is no room */}
+                <span className="hidden shrink-0 lg:inline-flex"><PlanBadge plan={plan} /></span>
               </CardContent>
             </Card>
           ))}
@@ -177,9 +178,9 @@ export default function AdminDashboardPage() {
               href={nav.href}
               className="flex min-h-12 items-center gap-2.5 rounded-xl border border-border/70 bg-card p-3 text-sm font-medium text-foreground shadow-card lift"
             >
-              <nav.icon className="h-4 w-4 text-primary" aria-hidden="true" />
+              <nav.icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
               {nav.label}
-              <ArrowUpRight className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <ArrowUpRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </Link>
           ))}
         </div>
@@ -242,7 +243,7 @@ export default function AdminDashboardPage() {
               ) : filteredLogs.length === 0 ? (
                 <EmptyState icon={Activity} title="No logs yet" className="py-8" />
               ) : (
-                <div className="divide-y divide-border/70">
+                <div tabIndex={0} role="region" aria-label="Generation logs" className="-mr-3 max-h-96 divide-y divide-border/70 overflow-y-auto pr-3 scrollbar-thin">
                   {filteredLogs.map((log) => (
                     <div key={log.id} className="py-2.5 flex items-start gap-3">
                       <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 mt-1.5 ${
@@ -259,7 +260,7 @@ export default function AdminDashboardPage() {
                       <div className="text-right flex-shrink-0">
                         <p className="text-xs text-muted-foreground">{log.latency_ms}ms</p>
                         <p className="text-xs text-muted-foreground">
-                          {new Date(log.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                          {new Date(log.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                         </p>
                       </div>
                     </div>
@@ -331,7 +332,7 @@ export default function AdminDashboardPage() {
                           {job.status}
                         </Badge>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          {new Date(job.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                          {new Date(job.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                         </p>
                       </div>
                     </div>

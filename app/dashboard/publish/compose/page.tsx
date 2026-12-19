@@ -963,7 +963,7 @@ export default function ComposePage() {
                 <li key={tmpl.id} className="flex items-center gap-4 py-4 pr-1 first:pt-0 last:pb-0">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-foreground">{tmpl.name}</p>
-                    <p className="mt-0.5 truncate text-sm text-muted-foreground">{tmpl.content.slice(0, 80)}</p>
+                    <p className="mt-0.5 truncate text-sm text-muted-foreground">{tmpl.content}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <Badge variant="neutral" className="capitalize">{tmpl.template_type}</Badge>
                       {tmpl.platforms.slice(0, 2).map((p) => (

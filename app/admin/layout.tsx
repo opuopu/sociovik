@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { adminAccess } from '@/lib/permissions';
 import Link from 'next/link';
-import { LayoutDashboard, Settings, ArrowLeft, ShieldAlert, Activity, Layers, Users2, Mail, Menu, X } from 'lucide-react';
+import { LayoutDashboard, Settings, ArrowLeft, ShieldAlert, Activity, FileText, Layers, Users2, Mail, Menu, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Logo } from '@/components/ux/logo';
@@ -19,6 +19,7 @@ const adminNav = [
   { href: '/admin/workspaces', label: 'Workspaces', icon: Layers },
   { href: '/admin/users', label: 'Users', icon: Users2 },
   { href: '/admin/messages', label: 'Messages', icon: Mail },
+  { href: '/admin/cms', label: 'Content', icon: FileText },
   { href: '/admin/ai-settings', label: 'AI Settings', icon: Settings },
   { href: '/admin/ai-diagnostics', label: 'Diagnostics', icon: Activity },
 ];
@@ -120,7 +121,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
-                    'flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors',
+                    'flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm transition-colors',
                     focusOnDark,
                     active
                       ? 'bg-sidebar-accent font-semibold text-sidebar-foreground'

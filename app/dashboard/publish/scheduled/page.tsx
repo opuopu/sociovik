@@ -161,7 +161,7 @@ export default function ScheduledPage() {
                     <PostRow
                       key={post.id}
                       platform={post.platform}
-                      title={post.title || post.content?.slice(0, 70)}
+                      title={post.title || post.content}
                       meta={
                         <>
                           {pc?.label} · {post.scheduled_at ? new Date(post.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}

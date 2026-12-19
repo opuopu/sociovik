@@ -117,7 +117,7 @@ export default function PublishPlannerPage() {
                   <PostRow
                     key={post.id}
                     platform={post.platform}
-                    title={post.title || post.content?.slice(0, 50)}
+                    title={post.title || post.content}
                     meta={post.scheduled_at ? new Date(post.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'No time set'}
                     status={post.status}
                   />
@@ -150,7 +150,7 @@ export default function PublishPlannerPage() {
                   <PostRow
                     key={post.id}
                     platform={post.platform}
-                    title={post.title || post.content?.slice(0, 50)}
+                    title={post.title || post.content}
                     meta={post.scheduled_at ? new Date(post.scheduled_at).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
                   />
                 ))}

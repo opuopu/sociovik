@@ -224,7 +224,7 @@ export default function CollectionsPage() {
                       <PostRow
                         key={post.id}
                         platform={post.platform}
-                        title={post.title || post.content?.slice(0, 60)}
+                        title={post.title || post.content}
                         meta={pc?.label}
                         status={post.status}
                         actions={
@@ -281,7 +281,7 @@ export default function CollectionsPage() {
               return (
                 <div key={post.id} className="flex items-center gap-3 rounded-xl border border-border/70 p-3 hover:bg-secondary">
                   <PlatformTile platform={post.platform} className="h-9 w-9" />
-                  <p className="min-w-0 flex-1 truncate text-sm text-foreground">{post.title || post.content?.slice(0, 60)}</p>
+                  <p className="min-w-0 flex-1 truncate text-sm text-foreground">{post.title || post.content}</p>
                   <Button size="sm" variant={inCollection ? 'outline' : 'default'}
                     className="h-10 shrink-0"
                     disabled={inCollection} onClick={() => handleAddPost(post.id)}>

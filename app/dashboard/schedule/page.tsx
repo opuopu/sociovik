@@ -90,14 +90,14 @@ function PostChip({ post, onOpen, showTitle }: { post: PublishingPost; onOpen: (
   const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
   const { icon: Icon, text } = STATUS_ICON[post.status] ?? STATUS_ICON.draft;
   return (
-    <button onClick={() => onOpen(post)} title={post.title || post.content?.slice(0, 80)}
+    <button onClick={() => onOpen(post)} title={post.title || post.content}
       className={`block w-full rounded-lg border border-border/70 bg-card p-1.5 text-left text-xs transition-[border-color,box-shadow] duration-150 hover:border-accent-foreground/30 hover:shadow-card-hover ${FOCUS}`}>
       <span className="flex items-center gap-1.5">
         <PlatformMark platform={post.platform} className="h-5 w-5 rounded text-xs" />
         <span className="truncate font-semibold tabular-nums text-foreground">{timeLabel(post.scheduled_at)}</span>
         <span className="sr-only">{pc?.label ?? post.platform}</span>
       </span>
-      {showTitle && <span className="mt-1.5 line-clamp-2 break-words leading-snug text-foreground/80">{(post.title ?? post.content ?? '').slice(0, 80)}</span>}
+      {showTitle && <span className="mt-1.5 line-clamp-2 break-words leading-snug text-foreground/80">{post.title || post.content}</span>}
       <span className={`mt-1 flex items-center gap-1 ${text} ${post.status === 'failed' ? 'font-semibold' : 'font-medium'}`}>
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span className="truncate">{statusLabel(post.status)}</span>
@@ -114,7 +114,7 @@ function PostRow({ post, onOpen, timeOnly }: { post: PublishingPost; onOpen: (po
       className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted sm:gap-4 sm:px-5 ${FOCUS} focus-visible:ring-inset`}>
       <PlatformMark platform={post.platform} className="h-10 w-10 rounded-lg text-sm" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-foreground">{post.title || post.content?.slice(0, 70)}</span>
+        <span className="block truncate text-sm font-semibold text-foreground">{post.title || post.content}</span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
           {pc?.label ?? post.platform} ·{' '}
           {timeOnly

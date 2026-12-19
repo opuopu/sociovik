@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ux/skeleton';
 import { Calendar, AlertCircle, Info, BarChart3, Eye, Heart, MessageCircle, Share2 } from 'lucide-react';
 import { PLATFORM_META, formatMetric, getDateRangeLabel, type DateRange, type Platform } from '@/lib/analytics';
+import { PLATFORM_PUBLISH_CONFIG } from '@/lib/publish';
 import {
   METRIC_KEYS, lastMetricsSync, metricTotals, metricsSupported, missingMetricText,
   type MetricKey, type PostMetricsRow, type PostRow,
@@ -17,11 +18,11 @@ export const DATE_RANGES: DateRange[] = [
 ];
 
 export function platformLabel(p: string): string {
-  return PLATFORM_META[p as Platform]?.label ?? p;
+  return PLATFORM_META[p as Platform]?.label ?? PLATFORM_PUBLISH_CONFIG[p]?.label ?? p;
 }
 
 export function platformColor(p: string): string {
-  return PLATFORM_META[p as Platform]?.color ?? 'hsl(var(--muted-foreground))';
+  return PLATFORM_META[p as Platform]?.color ?? PLATFORM_PUBLISH_CONFIG[p]?.color ?? 'hsl(var(--muted-foreground))';
 }
 
 // Shared chart styling: theme colours, readable ticks, quiet grid.

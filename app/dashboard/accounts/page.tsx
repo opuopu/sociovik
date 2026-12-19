@@ -7,6 +7,7 @@ import { initiateOAuth, connectWithToken, disconnectAccount, PLATFORM_META, ALL_
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -304,13 +305,12 @@ export default function AccountsPage() {
                       <div className="flex items-start gap-3">
                         {/* Avatar / icon */}
                         <div className="relative flex-shrink-0">
-                          {account.account_avatar_url ? (
-                            <img src={account.account_avatar_url} alt="" className="h-12 w-12 rounded-full object-cover" />
-                          ) : (
-                            <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center text-lg font-bold text-muted-foreground">
+                          <Avatar className="h-12 w-12">
+                            <AvatarImage src={account.account_avatar_url || undefined} alt="" referrerPolicy="no-referrer" className="object-cover" />
+                            <AvatarFallback className="bg-muted text-lg font-bold text-muted-foreground">
                               {meta?.icon ?? account.platform[0].toUpperCase()}
-                            </div>
-                          )}
+                            </AvatarFallback>
+                          </Avatar>
                           <div className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-card flex items-center justify-center border border-border text-xs font-bold" style={{ color: meta?.color }}>
                             {meta?.icon ?? account.platform[0]}
                           </div>

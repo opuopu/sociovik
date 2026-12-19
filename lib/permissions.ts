@@ -79,3 +79,20 @@ export function roleIsClient(role: WorkspaceRole | null): boolean {
 export function roleIsCreatorOnly(role: WorkspaceRole | null): boolean {
   return role === 'content_creator';
 }
+
+/**
+ * The workspace to open for a platform admin, who can see every customer's workspace.
+ * Order: the open one, the last one chosen, their own, then any other.
+ */
+export function pickWorkspace<T extends { id: string; owner_id: string }>(
+  list: T[],
+  userId: string,
+  openId?: string | null,
+  savedId?: string | null,
+): T | null {
+  return list.find((w) => w.id === openId)
+    ?? list.find((w) => w.id === savedId)
+    ?? list.find((w) => w.owner_id === userId)
+    ?? list[0]
+    ?? null;
+}

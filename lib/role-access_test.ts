@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs under Deno: deno test --no-check --no-lock --node-modules-dir=manual --allow-env=NODE_ENV lib/role-access_test.ts
 import assert from 'node:assert/strict';
 import { getNavGroups, getTopBarLinks } from '../components/shell/nav.ts';
-import { adminAccess, invitableRoles, workspaceLoadStep } from './permissions.ts';
+import { adminAccess, invitableRoles, pickWorkspace, workspaceLoadStep } from './permissions.ts';
 
 const hrefs = (role) => getNavGroups(role).flatMap((group) => group.items.map((item) => item.href));
 const ALL_ROLES = ['master_admin', 'admin', 'manager', 'content_creator', 'client'];
@@ -90,4 +90,25 @@ Deno.test('admin area opens for a known admin only', () => {
 
 Deno.test('a failed profile fetch settles without a profile, so it is refused and does not wait', () => {
   assert.equal(admin({ profileSettledFor: 'a', isAdmin: false }), 'denied');
+});
+
+const shops = [
+  { id: 'newest', owner_id: 'customer' },
+  { id: 'other', owner_id: 'customer' },
+  { id: 'mine', owner_id: 'me' },
+];
+
+Deno.test('a platform admin opens their own workspace, not the newest customer', () => {
+  assert.equal(pickWorkspace(shops, 'me')?.id, 'mine');
+});
+
+Deno.test('a platform admin keeps the open workspace, then the last one chosen', () => {
+  assert.equal(pickWorkspace(shops, 'me', null, 'other')?.id, 'other');
+  assert.equal(pickWorkspace(shops, 'me', 'newest', 'other')?.id, 'newest');
+  assert.equal(pickWorkspace(shops, 'me', 'gone', 'deleted')?.id, 'mine');
+});
+
+Deno.test('a platform admin without a workspace still gets one, and an empty list gives none', () => {
+  assert.equal(pickWorkspace(shops, 'nobody')?.id, 'newest');
+  assert.equal(pickWorkspace([], 'me'), null);
 });

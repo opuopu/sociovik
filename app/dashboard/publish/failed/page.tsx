@@ -133,7 +133,7 @@ export default function FailedPage() {
                 key={post.id}
                 tone="danger"
                 platform={post.platform}
-                title={post.title || post.content?.slice(0, 80)}
+                title={post.title || post.content}
                 meta={<>{pc?.label} · {new Date(post.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</>}
                 status="failed"
                 actions={

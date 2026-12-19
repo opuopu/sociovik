@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, ReactNode, useC
 import { supabase } from './supabase';
 import { useAuth } from './auth-context';
 import { emailInvitation } from './email';
-import { workspaceLoadStep } from './permissions';
+import { pickWorkspace, workspaceLoadStep } from './permissions';
 
 export type WorkspaceRole = 'master_admin' | 'admin' | 'manager' | 'content_creator' | 'client';
 
@@ -270,7 +270,8 @@ export function WorkspaceProvider({ children, optional = false }: WorkspaceProvi
       if (listError) { fail(listError.message); return; }
       const list: Workspace[] = data ?? [];
       setWorkspaces(list);
-      setWorkspace((prev) => list.find((w) => w.id === prev?.id) ?? list[0] ?? null);
+      const savedId = typeof window !== 'undefined' ? localStorage.getItem(`sv_workspace_${user.id}`) : null;
+      setWorkspace((prev) => pickWorkspace(list, user.id, prev?.id, savedId));
       setRole('master_admin');
       setError(null);
       finish();

@@ -100,7 +100,7 @@ export default function PublishedPage() {
               <PostRow
                 key={post.id}
                 platform={post.platform}
-                title={post.title || post.content?.slice(0, 70)}
+                title={post.title || post.content}
                 meta={
                   <>
                     {pc?.label} ·{' '}
