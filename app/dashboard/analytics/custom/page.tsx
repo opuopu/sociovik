@@ -290,10 +290,10 @@ export default function CustomDashboardsPage() {
           onAction={() => setCreateOpen(true)}
         />
       ) : (
-        <div className="flex flex-col gap-5 lg:flex-row lg:gap-8">
+        <div className="flex flex-col gap-6 lg:flex-row">
           {/* Dashboard list */}
           <div className="flex-shrink-0 lg:w-56">
-            <p className="mb-2 px-1 text-sm font-semibold text-foreground">My Dashboards</p>
+            <p className="mb-2 flex items-center text-sm font-semibold text-foreground lg:mb-4 lg:min-h-10">My Dashboards</p>
             <div className="group/slide relative isolate -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
               {dashboards.map((dash) => (
                 <button key={dash.id} onClick={() => setActiveDash(dash)}
@@ -311,7 +311,7 @@ export default function CustomDashboardsPage() {
           {activeDash && (
             <div className="flex-1 min-w-0">
               {/* Toolbar */}
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="mb-4 flex min-h-10 flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="text-lg font-semibold text-foreground">{activeDash.name}</h2>
                   {activeDash.description && <p className="text-sm text-muted-foreground">{activeDash.description}</p>}

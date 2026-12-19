@@ -40,21 +40,24 @@ export function StatCard({
 }: StatCardProps) {
   const styles = TONES[tone];
   const card = cn(
-    'block rounded-xl border border-border/70 bg-card p-5 text-card-foreground shadow-card',
+    'block min-w-0 rounded-xl border border-border/70 bg-card p-4 text-card-foreground shadow-card sm:p-5',
+    // Without an icon or hint, labels of one and two lines share a row, so the values line up at the bottom.
+    !icon && !hint && 'flex flex-col',
     href && 'lift group/stat',
     className
   );
   const body = (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 text-sm font-medium text-muted-foreground">{label}</div>
+      {/* Room for two label lines beside an icon, so the values of a row stay on one line. */}
+      <div className={cn('flex items-start justify-between gap-2 sm:gap-3', icon ? 'min-h-10' : 'grow')}>
+        <div className="min-w-0 break-words text-sm font-medium text-muted-foreground">{label}</div>
         {icon && (
-          <div className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 ease-out-soft group-hover/stat:scale-105', styles.icon)}>
-            <IconSlot icon={icon} className="h-5 w-5" />
+          <div className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 ease-out-soft group-hover/stat:scale-105 max-[359px]:hidden sm:h-10 sm:w-10', styles.icon)}>
+            <IconSlot icon={icon} className="h-4 w-4 sm:h-5 sm:w-5" />
           </div>
         )}
       </div>
-      <div className={cn('mt-2 break-words text-3xl font-bold tabular-nums tracking-tight', styles.value)}>
+      <div className={cn('mt-2 break-words text-2xl font-bold tabular-nums tracking-tight sm:text-3xl', styles.value)}>
         <CountUp
           value={value}
           id={typeof label === 'string' ? label : undefined}

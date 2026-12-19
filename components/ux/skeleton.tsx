@@ -49,7 +49,7 @@ export function SkeletonGrid({ count = 6 }: { count?: number }) {
 
 export function SkeletonStatsRow({ count = 4 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="rounded-xl border border-border/70 bg-card shadow-card p-5 space-y-4">
           <Skeleton className="w-9 h-9 rounded-lg" />

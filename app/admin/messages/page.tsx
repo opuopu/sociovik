@@ -85,7 +85,6 @@ export default function AdminMessagesPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        icon={Mail}
         title="Contact Messages"
         description={
           <>
@@ -94,13 +93,13 @@ export default function AdminMessagesPage() {
           </>
         }
         actions={
-          <Button variant="outline" size="sm" onClick={loadMessages} pending={loading} disabled={loading}>
+          <Button variant="outline" onClick={loadMessages} pending={loading} disabled={loading}>
             <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Refresh
           </Button>
         }
       />
 
-      <div className="mb-5">
+      <div className="mb-6">
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as 'all' | Status)}>
           <SelectTrigger aria-label="Filter by status" className="h-10 w-44 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>

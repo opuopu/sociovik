@@ -11,13 +11,14 @@ import Link from 'next/link';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard, type StatCardTone } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { SkeletonCard, SkeletonStatsRow } from '@/components/ux/skeleton';
 import { PlanBadge } from '@/components/ux/plan-badge';
 import {
   Users, Zap, Activity, AlertCircle, CheckCircle, Settings,
-  BarChart3, RefreshCw, ShieldCheck,
+  BarChart3, RefreshCw,
   CreditCard, ArrowUpRight, Globe, Calendar
 } from 'lucide-react';
 
@@ -98,15 +99,14 @@ export default function AdminDashboardPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        icon={ShieldCheck}
         title="Admin Dashboard"
         description="SocioVik platform management"
         actions={
           <>
-            <Button onClick={loadData} pending={loading} variant="outline" size="sm" className="gap-2">
+            <Button onClick={loadData} pending={loading} variant="outline" className="gap-2">
               <RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh
             </Button>
-            <Button asChild size="sm" className="gap-2">
+            <Button asChild className="gap-2">
               <Link href="/admin/ai-settings">
                 <Settings className="h-4 w-4" aria-hidden="true" />AI Settings
               </Link>
@@ -132,7 +132,7 @@ export default function AdminDashboardPage() {
             <ErrorState className="py-8" title="Could not load platform totals" message={loadErrors.stats} onRetry={loadData} />
           </Card>
         ) : (
-        <div className="stagger grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 2xl:grid-cols-6">
+        <StatGrid columns={6}>
           {([
             { label: 'Total Users', value: stats.total_users ?? 0, sub: `${stats.paid_users ?? 0} paid`, icon: Users, tone: 'primary' },
             { label: 'Generations', value: stats.total_generations ?? 0, sub: 'All time', icon: Activity, tone: 'success' },
@@ -143,11 +143,11 @@ export default function AdminDashboardPage() {
           ] as { label: string; value: React.ReactNode; sub: string; icon: typeof Users; tone: StatCardTone }[]).map((s) => (
             <StatCard key={s.label} label={s.label} value={String(s.value)} hint={s.sub} icon={s.icon} tone={s.tone} />
           ))}
-        </div>
+        </StatGrid>
         )}
 
         {/* User plan breakdown */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
           {PLANS.map((plan) => (
             <Card key={plan}>
               <CardContent className="flex items-center justify-between p-4">
@@ -165,7 +165,7 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* Quick nav */}
-        <div className="stagger grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="stagger grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
           {[
             { label: 'AI Settings', href: '/admin/ai-settings', icon: Zap },
             { label: 'User Dashboard', href: '/dashboard', icon: BarChart3 },
@@ -187,9 +187,9 @@ export default function AdminDashboardPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Provider Health */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex min-h-[76px] flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle>Provider Health</CardTitle>
-              <Button asChild variant="ghost" size="sm" className="gap-1 text-primary">
+              <Button asChild variant="ghost" className="-mr-3 gap-1 px-3 text-primary">
                 <Link href="/admin/ai-settings">Manage <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link>
               </Button>
             </CardHeader>
@@ -223,7 +223,7 @@ export default function AdminDashboardPage() {
 
           {/* Recent Generation Logs */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex min-h-[76px] flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle>Generation Logs</CardTitle>
               <Select value={logFilter} onValueChange={setLogFilter}>
                 <SelectTrigger aria-label="Filter logs" className="h-10 w-32 text-sm">

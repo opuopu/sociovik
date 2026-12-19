@@ -98,10 +98,9 @@ export default function ScheduledPage() {
   }, {} as Record<string, PublishingPost[]>);
 
   return (
-    <PageContainer className="animate-fade-up max-w-5xl">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Scheduled Posts"
-        icon={Clock}
         description={`${posts.length} post${posts.length !== 1 ? 's' : ''} scheduled`}
         actions={
           <>
@@ -118,7 +117,7 @@ export default function ScheduledPage() {
       />
 
       <div className="mb-6 flex flex-col gap-3 sm:flex-row">
-        <div className="relative flex-1 sm:max-w-xs">
+        <div className="relative flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search posts…" aria-label="Search posts" className="h-10 pl-9" />
         </div>

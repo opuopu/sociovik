@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/ux/page-header';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
 import { startRouteProgress } from '@/components/ux/route-progress';
-import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { EmptyState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
 import {
@@ -127,15 +127,14 @@ export default function NotificationsPage() {
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   return (
-    <PageContainer size="narrow" className="animate-fade-up">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Notifications"
-        icon={Bell}
         description={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount !== 1 ? 's' : ''}` : 'All caught up!'}
         actions={
           <>
             {unreadCount > 0 && (
-              <Button variant="outline" size="sm" onClick={markAllRead}>
+              <Button variant="outline" onClick={markAllRead}>
                 <CheckCheck className="w-4 h-4 mr-1.5" /> Mark all read
               </Button>
             )}
@@ -147,19 +146,18 @@ export default function NotificationsPage() {
       />
 
       {/* Filter tabs */}
-      <div className="group/slide relative isolate flex items-center gap-1 mb-5 bg-secondary rounded-xl p-1 w-fit" role="group" aria-label="Filter notifications">
+      <Segmented label="Filter notifications" className="mb-6">
         {(['all', 'unread'] as const).map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f)}
             aria-pressed={filter === f}
-            className={`min-h-10 px-4 rounded-lg text-sm font-medium transition-colors capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${filter === f ? 'bg-background text-foreground shadow-card group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none' : 'text-muted-foreground hover:text-foreground'}`}
+            className={segmentItem(filter === f, 'capitalize')}
           >
-            {f} {f === 'unread' && unreadCount > 0 && <span className="ml-1 bg-primary text-primary-foreground text-xs px-1.5 py-0.5 rounded-full">{unreadCount}</span>}
+            {f} {f === 'unread' && unreadCount > 0 && <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">{unreadCount}</span>}
           </button>
         ))}
-        <SlidingIndicator className="rounded-lg bg-background shadow-card" />
-      </div>
+      </Segmented>
 
       <Card className="overflow-hidden">
         <CardContent className="p-0">

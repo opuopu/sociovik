@@ -3,16 +3,18 @@
 import { useState, useEffect } from 'react';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { NOT_TRACKED, campaignSent, countRequests, reviewFigures, sentByChannel } from '@/lib/review-stats';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { Skeleton } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { useChartMotion } from '@/components/analytics/analytics-shared';
 import { ErrorState } from '@/components/ux/states';
-import { TrendingUp, Send, Eye, MousePointer, Star, Clock, RefreshCw, Megaphone, BarChart3 } from 'lucide-react';
+import { TrendingUp, Send, Eye, MousePointer, Star, Clock, RefreshCw, Megaphone } from 'lucide-react';
 
 const COLORS = [1, 2, 3, 4, 5].map((n) => `hsl(var(--chart-${n}))`);
 
@@ -53,23 +55,12 @@ export default function ReviewAnalyticsPage() {
   }, [workspace]);
 
   // Aggregate stats
-  const total = requests.length;
-  const sent      = requests.filter(r => r.status !== 'pending').length;
-  const opened    = requests.filter(r => ['opened','clicked','reviewed'].includes(r.status)).length;
-  const clicked   = requests.filter(r => ['clicked','reviewed'].includes(r.status)).length;
-  const reviewed  = requests.filter(r => r.status === 'reviewed').length;
-  const pending   = requests.filter(r => r.status === 'pending').length;
+  const { sent, opened, clicked, reviewed, pending, openRate, clickRate, reviewRate } = reviewFigures(campaigns, countRequests(requests));
 
-  const openRate    = sent > 0 ? ((opened / sent) * 100).toFixed(1) : '0';
-  const clickRate   = opened > 0 ? ((clicked / opened) * 100).toFixed(1) : '0';
-  const reviewRate  = sent > 0 ? ((reviewed / sent) * 100).toFixed(1) : '0';
-
-  // Campaign performance for chart
+  // Campaign performance for chart. Opens and reviews are not recorded per campaign.
   const campaignData = campaigns.slice(0, 8).map(c => ({
     name: c.name.slice(0, 14),
-    Sent: c.sent_count ?? 0,
-    Reviewed: c.reviewed_count ?? 0,
-    Opened: c.opened_count ?? 0,
+    Sent: campaignSent(c),
   }));
 
   // Status funnel
@@ -83,22 +74,25 @@ export default function ReviewAnalyticsPage() {
   // Channel breakdown
   const channelMap: Record<string, number> = {};
   requests.forEach(r => { channelMap[r.channel] = (channelMap[r.channel] ?? 0) + 1; });
-  const channelData = Object.entries(channelMap).map(([name, value]) => ({ name, value }));
+  const channelData = requests.length > 0
+    ? Object.entries(channelMap).map(([name, value]) => ({ name, value }))
+    : sentByChannel(campaigns);
 
+  const percent = (rate: string | null) => (rate === null ? 'n/a' : `${rate}%`);
+  const hint = (figure: string | number | null) => (figure === null ? NOT_TRACKED : undefined);
   const KPIs = [
     { label: 'Total Sent',   value: sent,        icon: Send,         tone: 'info' as const },
-    { label: 'Open Rate',    value: `${openRate}%`,   icon: Eye,          tone: 'primary' as const },
-    { label: 'Click Rate',   value: `${clickRate}%`,  icon: MousePointer, tone: 'default' as const },
-    { label: 'Review Rate',  value: `${reviewRate}%`, icon: Star,         tone: 'brand' as const },
-    { label: 'Reviews',      value: reviewed,    icon: Star,         tone: 'success' as const },
-    { label: 'Pending',      value: pending,     icon: Clock,        tone: 'warning' as const },
+    { label: 'Open Rate',    value: percent(openRate),    hint: hint(openRate),   icon: Eye,          tone: 'primary' as const },
+    { label: 'Click Rate',   value: percent(clickRate),   hint: hint(clickRate),  icon: MousePointer, tone: 'default' as const },
+    { label: 'Review Rate',  value: percent(reviewRate),  hint: hint(reviewRate), icon: Star,         tone: 'default' as const },
+    { label: 'Reviews',      value: reviewed ?? 'n/a',    hint: hint(reviewed),   icon: Star,         tone: 'success' as const },
+    { label: 'Pending',      value: pending ?? 'n/a',     hint: hint(pending),    icon: Clock,        tone: 'warning' as const },
   ];
 
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Review Analytics"
-        icon={BarChart3}
         description={
           <>
             Campaign performance and review collection metrics
@@ -113,11 +107,11 @@ export default function ReviewAnalyticsPage() {
         </div>
       )}
       {/* KPI row */}
-      <section aria-label="Review figures" className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6 stagger">
+      <StatGrid columns={6} role="group" aria-label="Review figures">
         {KPIs.map(k => (
-          <StatCard key={k.label} label={k.label} value={k.value} icon={k.icon} tone={k.tone} loading={loading} />
+          <StatCard key={k.label} label={k.label} value={k.value} hint={k.hint} icon={k.icon} tone={k.tone} loading={loading} />
         ))}
-      </section>
+      </StatGrid>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Campaign performance chart */}
@@ -139,8 +133,6 @@ export default function ReviewAnalyticsPage() {
                 <Tooltip content={<ChartTip />} cursor={{ fill: 'hsl(var(--muted))' }} />
                 <Legend iconType="square" wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="Sent" fill={COLORS[0]} radius={[4,4,0,0]} {...motion} />
-                <Bar dataKey="Opened" fill={COLORS[1]} radius={[4,4,0,0]} {...motion} />
-                <Bar dataKey="Reviewed" fill={COLORS[2]} radius={[4,4,0,0]} {...motion} />
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -158,16 +150,18 @@ export default function ReviewAnalyticsPage() {
             ) : (
             <div className="space-y-4">
               {funnelData.map((d) => {
-                const pct = funnelData[0].value > 0 ? (d.value / funnelData[0].value) * 100 : 0;
+                const pct = sent > 0 && d.value !== null ? (d.value / sent) * 100 : 0;
                 return (
                   <div key={d.name}>
                     <div className="flex justify-between text-sm mb-1.5">
                       <span className="text-muted-foreground">{d.name}</span>
-                      <span className="font-semibold text-foreground tabular-nums">{d.value}</span>
+                      <span className="font-semibold text-foreground tabular-nums">{d.value ?? <>n/a <span className="text-xs font-normal text-muted-foreground">{NOT_TRACKED}</span></>}</span>
                     </div>
-                    <div className="h-2.5 bg-muted rounded-full">
-                      <div className="h-full rounded-full transition-all duration-300" style={{ width: `${pct}%`, backgroundColor: d.color }} />
-                    </div>
+                    {d.value !== null && (
+                      <div className="h-2.5 bg-muted rounded-full">
+                        <div className="h-full rounded-full transition-all duration-300" style={{ width: `${pct}%`, backgroundColor: d.color }} />
+                      </div>
+                    )}
                   </div>
                 );
               })}

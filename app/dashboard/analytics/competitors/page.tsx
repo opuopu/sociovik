@@ -149,7 +149,7 @@ export default function CompetitorsPage() {
                       )}
                     </div>
                     <div className="rounded-lg bg-secondary p-3 text-center">
-                      <p className="text-lg font-bold tabular-nums text-foreground">{comp.followers != null && comp.followers > 0 ? formatMetric(comp.followers) : 'n/a'}</p>
+                      <p className="text-lg font-bold tabular-nums text-foreground">{comp.followers != null ? formatMetric(comp.followers) : 'n/a'}</p>
                       <p className="text-xs text-muted-foreground">Followers (entered by you)</p>
                     </div>
                     {comp.notes && <p className="text-sm text-muted-foreground mt-3 italic">&quot;{comp.notes}&quot;</p>}

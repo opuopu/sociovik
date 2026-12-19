@@ -12,7 +12,7 @@ import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
-import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { EmptyState } from '@/components/ux/states';
 import { SkeletonGrid } from '@/components/ux/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -211,17 +211,14 @@ export default function TasksPage() {
       <PageHeader
         className="!mb-0"
         title="Tasks"
-        icon={ListChecks}
         description={`${tasks.length} tasks · ${tasks.filter(t => t.status === 'done').length} completed`}
         actions={
           <>
-            <div className="group/slide relative isolate flex rounded-lg bg-secondary p-1" role="group" aria-label="View">
+            <Segmented label="View">
               {(['kanban','list'] as const).map(v => (
-                <button key={v} onClick={() => setViewMode(v)} aria-pressed={viewMode === v}
-                  className={`min-h-10 rounded-md px-4 text-sm font-semibold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${viewMode === v ? 'bg-background text-foreground shadow-sm group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none' : 'text-muted-foreground hover:text-foreground'}`}>{v}</button>
+                <button key={v} onClick={() => setViewMode(v)} aria-pressed={viewMode === v} className={segmentItem(viewMode === v, 'capitalize')}>{v}</button>
               ))}
-              <SlidingIndicator className="rounded-md bg-background shadow-sm" />
-            </div>
+            </Segmented>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="w-4 h-4 mr-1.5" />New Task
             </Button>
@@ -230,7 +227,7 @@ export default function TasksPage() {
       />
 
       <div className="flex flex-wrap gap-3">
-        <div className="relative max-w-xs flex-1 min-w-[180px]">
+        <div className="relative max-w-sm flex-1 min-w-[180px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
           <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search tasks…" aria-label="Search tasks" className="pl-9 h-10 text-sm" />
         </div>

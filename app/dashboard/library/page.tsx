@@ -16,7 +16,7 @@ import Link from 'next/link';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { MotionList } from '@/components/ux/motion-list';
-import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { Spinner } from '@/components/ux/spinner';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { ContentCard, ContentAction } from '@/components/content/content-card';
@@ -108,7 +108,6 @@ export default function LibraryPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Content Library"
-        icon={Library}
         description="Your saved AI-generated content pieces"
         actions={
           <Button asChild>
@@ -140,25 +139,14 @@ export default function LibraryPage() {
               ))}
             </SelectContent>
           </Select>
-          <div className="group/slide relative isolate flex shrink-0 items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="View mode">
-            <button
-              onClick={() => setViewMode('grid')}
-              aria-label="Grid view"
-              aria-pressed={viewMode === 'grid'}
-              className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${viewMode === 'grid' ? 'bg-background text-foreground shadow-card group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none' : 'text-muted-foreground hover:text-foreground'}`}
-            >
+          <Segmented label="View mode" className="shrink-0">
+            <button onClick={() => setViewMode('grid')} aria-label="Grid view" aria-pressed={viewMode === 'grid'} className={segmentItem(viewMode === 'grid', 'w-9 px-0 sm:px-0')}>
               <LayoutGrid className="h-4 w-4" />
             </button>
-            <button
-              onClick={() => setViewMode('list')}
-              aria-label="List view"
-              aria-pressed={viewMode === 'list'}
-              className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${viewMode === 'list' ? 'bg-background text-foreground shadow-card group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none' : 'text-muted-foreground hover:text-foreground'}`}
-            >
+            <button onClick={() => setViewMode('list')} aria-label="List view" aria-pressed={viewMode === 'list'} className={segmentItem(viewMode === 'list', 'w-9 px-0 sm:px-0')}>
               <List className="h-4 w-4" />
             </button>
-            <SlidingIndicator className="rounded-md bg-background shadow-card" />
-          </div>
+          </Segmented>
         </div>
         {items.length > 0 && (
           <span className="text-sm text-muted-foreground">{filtered.length} of {items.length} items</span>
@@ -182,7 +170,7 @@ export default function LibraryPage() {
           actionHref={items.length === 0 ? '/dashboard/generate' : undefined}
         />
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-6">
           {favourites.length > 0 && (
             <section>
               <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold text-foreground">

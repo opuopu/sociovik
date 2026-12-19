@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  Settings, Save, Building, Users, AlertTriangle, Palette, Trash2, CreditCard, Check, ChevronRight,
+  Save, Building, Users, AlertTriangle, Palette, Trash2, CreditCard, Check, ChevronRight,
 } from 'lucide-react';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
@@ -197,7 +197,6 @@ export default function WorkspaceSettingsPage() {
       <PageHeader
         title="Workspace Settings"
         description={<>{workspace.name} — manage your workspace configuration.</>}
-        icon={Settings}
         actions={canDo('manage_members') && (
           <Button asChild variant="outline">
             <Link href="/dashboard/team"><Users className="mr-2 h-4 w-4" aria-hidden="true" /> Manage members</Link>
@@ -205,7 +204,7 @@ export default function WorkspaceSettingsPage() {
         )}
       />
 
-      <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
+      <div className="flex flex-col gap-6 lg:flex-row">
         {/* Section nav: a scrolling row on small screens, a side column on large ones */}
         <aside className="min-w-0 lg:w-56 lg:flex-shrink-0">
           <nav aria-label="Workspace settings" className="group/slide relative isolate -mx-4 flex gap-1 overflow-x-auto px-4 py-1 scrollbar-none sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:p-0">
@@ -233,7 +232,7 @@ export default function WorkspaceSettingsPage() {
         </aside>
 
         {/* Tab content */}
-        <div key={tab} className="min-w-0 max-w-3xl flex-1 animate-fade-in">
+        <div key={tab} className="min-w-0 flex-1 animate-fade-in">
 
           {/* ── Profile ─────────────────────────────────────────── */}
           {tab === 'profile' && (

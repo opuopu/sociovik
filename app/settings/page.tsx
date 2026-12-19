@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -70,122 +70,124 @@ export default function SettingsPage() {
   };
 
   return (
-    <PageContainer size="narrow" className="animate-fade-up">
+    <PageContainer className="animate-fade-up">
       <PageHeader title="Settings" description="Manage your account settings and preferences." />
 
+      <div className="space-y-6">
       {/* Profile section */}
-      <Card className="mb-6">
-        <CardHeader className="pb-4">
-          <CardTitle className="flex items-center gap-2.5">
-            <User className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Profile
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="flex items-center gap-4">
-            <Avatar className="h-16 w-16">
-              <AvatarImage src={profile?.avatar_url} />
-              <AvatarFallback className="bg-accent text-xl font-bold text-accent-foreground">{initials}</AvatarFallback>
-            </Avatar>
-            <div className="min-w-0">
-              <p className="truncate font-semibold text-foreground">{profile?.full_name || 'No name set'}</p>
-              <p className="truncate text-sm text-muted-foreground">{user?.email}</p>
+      <section className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-6">
+        <h2 className="flex items-center gap-2.5 self-start text-lg font-semibold leading-snug lg:pt-6">
+          <User className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Profile
+        </h2>
+        <Card className="lg:col-span-2">
+          <CardContent className="space-y-5 pt-6">
+            <div className="flex items-center gap-4">
+              <Avatar className="h-16 w-16">
+                <AvatarImage src={profile?.avatar_url} />
+                <AvatarFallback className="bg-accent text-xl font-bold text-accent-foreground">{initials}</AvatarFallback>
+              </Avatar>
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-foreground">{profile?.full_name || 'No name set'}</p>
+                <p className="truncate text-sm text-muted-foreground">{user?.email}</p>
+              </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="full-name">Full name</Label>
-              <Input
-                id="full-name"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Your full name"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="full-name">Full name</Label>
+                <Input
+                  id="full-name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Your full name"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="account-email">Email address</Label>
+                <Input
+                  id="account-email"
+                  value={user?.email ?? ''}
+                  disabled
+                />
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="account-email">Email address</Label>
-              <Input
-                id="account-email"
-                value={user?.email ?? ''}
-                disabled
-              />
-            </div>
-          </div>
 
-          <Button
-            className="w-full sm:w-auto"
-            pending={savingProfile}
-            onClick={handleSaveProfile}
-            disabled={savingProfile}
-          >
-            Save changes
-          </Button>
-        </CardContent>
-      </Card>
+            <Button
+              className="w-full sm:w-auto"
+              pending={savingProfile}
+              onClick={handleSaveProfile}
+              disabled={savingProfile}
+            >
+              Save changes
+            </Button>
+          </CardContent>
+        </Card>
+      </section>
 
       {/* Password section */}
-      <Card className="mb-6">
-        <CardHeader className="pb-4">
-          <CardTitle className="flex items-center gap-2.5">
-            <Lock className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Password
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2 sm:max-w-xs">
-            <Label htmlFor="new-password">New password</Label>
-            <Input
-              id="new-password"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              aria-describedby="new-password-hint"
-            />
-            <p id="new-password-hint" className="text-xs text-muted-foreground">Min. 8 characters</p>
-          </div>
-          <Button
-            className="w-full sm:w-auto"
-            pending={savingPassword}
-            onClick={handleChangePassword}
-            disabled={savingPassword || !newPassword}
-            variant="outline"
-          >
-            Update password
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Account danger zone */}
-      <Card className="border-destructive/30">
-        <CardHeader className="pb-4">
-          <CardTitle className="flex items-center gap-2.5 text-destructive">
-            <Shield className="h-5 w-5" aria-hidden="true" />Danger zone
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-semibold text-foreground">Sign out of all devices</p>
-              <p className="mt-0.5 text-sm text-muted-foreground">Remove all active sessions</p>
+      <section className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-6">
+        <h2 className="flex items-center gap-2.5 self-start text-lg font-semibold leading-snug lg:pt-6">
+          <Lock className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Password
+        </h2>
+        <Card className="lg:col-span-2">
+          <CardContent className="space-y-4 pt-6">
+            <div className="space-y-2 sm:max-w-xs">
+              <Label htmlFor="new-password">New password</Label>
+              <Input
+                id="new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                aria-describedby="new-password-hint"
+              />
+              <p id="new-password-hint" className="text-xs text-muted-foreground">Min. 8 characters</p>
             </div>
             <Button
+              className="w-full sm:w-auto"
+              pending={savingPassword}
+              onClick={handleChangePassword}
+              disabled={savingPassword || !newPassword}
               variant="outline"
-              className="border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive-soft hover:text-destructive"
-              onClick={async () => {
-                const { error } = await supabase.auth.signOut({ scope: 'global' });
-                if (error) {
-                  toast({ title: 'Could not sign out', description: error.message, variant: 'destructive' });
-                  return;
-                }
-                toast({ title: 'Signed out from all devices', variant: 'success' });
-                startRouteProgress();
-                router.push('/login');
-              }}
             >
-              Sign out all
+              Update password
             </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* Account danger zone */}
+      <section className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-6">
+        <h2 className="flex items-center gap-2.5 self-start text-lg font-semibold leading-snug text-destructive lg:pt-6">
+          <Shield className="h-5 w-5" aria-hidden="true" />Danger zone
+        </h2>
+        <Card className="border-destructive/30 lg:col-span-2">
+          <CardContent className="pt-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Sign out of all devices</p>
+                <p className="mt-0.5 text-sm text-muted-foreground">Remove all active sessions</p>
+              </div>
+              <Button
+                variant="outline"
+                className="border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive-soft hover:text-destructive"
+                onClick={async () => {
+                  const { error } = await supabase.auth.signOut({ scope: 'global' });
+                  if (error) {
+                    toast({ title: 'Could not sign out', description: error.message, variant: 'destructive' });
+                    return;
+                  }
+                  toast({ title: 'Signed out from all devices', variant: 'success' });
+                  startRouteProgress();
+                  router.push('/login');
+                }}
+              >
+                Sign out all
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+      </div>
     </PageContainer>
   );
 }

@@ -48,7 +48,7 @@ export function TopBar({ menu }: TopBarProps) {
   ];
 
   return (
-    <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-background px-2 sm:px-4 lg:left-64 lg:px-8 [&~main]:mt-14">
+    <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 overflow-hidden border-b border-border bg-background px-2 sm:px-4 lg:left-64 lg:px-8 scrollbar-thin [scrollbar-gutter:stable] [&~main]:mt-14">
       <div className="flex items-center gap-1 lg:hidden">
         {menu}
         <Logo href="/" />

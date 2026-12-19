@@ -19,7 +19,7 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-2 text-sm transition-[color,background-color,border-color,box-shadow] duration-200 placeholder:text-muted-foreground hover:border-muted-foreground/50 focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring focus:shadow-[0_0_0_4px_hsl(var(--ring)/0.14)] aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive aria-[invalid=true]:focus:shadow-[0_0_0_4px_hsl(var(--destructive)/0.14)] [&[data-state=open]>svg]:rotate-180 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60 [&>span]:line-clamp-1',
+      'flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-2 text-sm transition-[color,background-color,border-color,box-shadow] duration-200 placeholder:text-muted-foreground hover:border-muted-foreground/50 focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring focus:shadow-[0_0_0_4px_hsl(var(--ring)/0.14)] aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive aria-[invalid=true]:focus:shadow-[0_0_0_4px_hsl(var(--destructive)/0.14)] [&[data-state=open]>svg:last-child]:rotate-180 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60 [&>span]:min-w-0 [&>span]:grow [&>span]:truncate [&>span]:text-left',
       className
     )}
     {...props}

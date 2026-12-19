@@ -8,15 +8,13 @@ import { type PublishingPost } from '@/lib/publish';
 import { Button } from '@/components/ui/button';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
+import { SectionHeading } from '@/components/ux/section-heading';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { EmptyState } from '@/components/ux/states';
 import { PostRow, PostListLoading } from '@/components/publish/post-row';
 import Link from 'next/link';
-import {
-  Edit3, Clock, CheckCircle, XCircle, AlignLeft, Calendar,
-  Image, FolderOpen, Layers, FileText,
-  Plus, AlertTriangle, Zap,
-} from 'lucide-react';
+import { Clock, Plus, AlertTriangle, Zap } from 'lucide-react';
 
 export default function PublishPlannerPage() {
   const { user } = useAuth();
@@ -60,19 +58,6 @@ export default function PublishPlannerPage() {
   const todayPosts = posts.filter((p) => p.scheduled_at?.startsWith(today));
   const upcoming   = posts.filter((p) => p.status === 'scheduled' && p.scheduled_at && p.scheduled_at > new Date().toISOString()).slice(0, 5);
 
-  const HUB_CARDS = [
-    { href: '/dashboard/publish/compose',   label: 'Compose',     desc: 'Create a new post',          icon: Edit3,        count: null },
-    { href: '/dashboard/schedule',          label: 'Calendar',    desc: 'View & manage schedule',     icon: Calendar,     count: counts.scheduled },
-    { href: '/dashboard/drafts',            label: 'Drafts',      desc: 'Saved drafts',               icon: FileText,     count: counts.draft },
-    { href: '/dashboard/publish/queue',     label: 'Queue',       desc: 'Auto-posting queues',        icon: AlignLeft,    count: counts.queued },
-    { href: '/dashboard/publish/scheduled', label: 'Scheduled',   desc: 'Upcoming scheduled posts',   icon: Clock,        count: counts.scheduled },
-    { href: '/dashboard/publish/published', label: 'Published',   desc: 'All published posts',        icon: CheckCircle,  count: counts.published },
-    { href: '/dashboard/publish/failed',    label: 'Failed',      desc: 'Posts that need attention',  icon: XCircle,      count: counts.failed },
-    { href: '/dashboard/media',             label: 'Assets',      desc: 'Media library',              icon: Image,        count: null },
-    { href: '/dashboard/publish/collections', label: 'Collections', desc: 'Post collections',        icon: FolderOpen,   count: null },
-    { href: '/dashboard/publish/templates', label: 'Templates',   desc: 'Reusable templates',         icon: Layers,       count: null },
-  ];
-
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
@@ -85,7 +70,7 @@ export default function PublishPlannerPage() {
         }
       />
 
-      <div className="space-y-8">
+      <div className="space-y-6">
         {/* Failed posts alert */}
         {counts.failed > 0 && (
           <div className="flex flex-col gap-3 rounded-xl bg-destructive-soft p-4 sm:flex-row sm:items-center">
@@ -101,45 +86,21 @@ export default function PublishPlannerPage() {
         )}
 
         {/* Stats row */}
-        <div className="stagger grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <StatCard label="Drafts" value={counts.draft} loading={loading} />
-          <StatCard label="Scheduled" value={counts.scheduled} tone="info" loading={loading} />
-          <StatCard label="Queued" value={counts.queued} tone="warning" loading={loading} />
-          <StatCard label="Published" value={counts.published} tone="success" loading={loading} />
-          <StatCard label="Failed" value={counts.failed} tone="destructive" loading={loading} />
-        </div>
+        <StatGrid columns={5}>
+          <StatCard label="Drafts" value={counts.draft} href="/dashboard/drafts" loading={loading} />
+          <StatCard label="Scheduled" value={counts.scheduled} href="/dashboard/publish/scheduled" tone="info" loading={loading} />
+          <StatCard label="Queued" value={counts.queued} href="/dashboard/publish/queue" tone="warning" loading={loading} />
+          <StatCard label="Published" value={counts.published} href="/dashboard/publish/published" tone="success" loading={loading} />
+          <StatCard label="Failed" value={counts.failed} href="/dashboard/publish/failed" tone={counts.failed > 0 ? 'destructive' : 'default'} loading={loading} />
+        </StatGrid>
 
-        {/* Hub navigation grid */}
-        <section>
-          <h2 className="mb-3 text-lg font-semibold text-foreground">Quick Access</h2>
-          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-            {HUB_CARDS.map((card) => (
-              <Link key={card.href} href={card.href}
-                className="group flex items-center gap-3 rounded-xl border border-border/70 bg-card p-4 shadow-card lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${card.label === 'Compose' ? 'bg-primary text-primary-foreground' : card.label === 'Failed' ? 'bg-destructive-soft text-destructive' : 'bg-accent text-accent-foreground'}`}>
-                  <card.icon className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground">{card.label}</p>
-                  <p className="truncate text-xs text-muted-foreground">{card.desc}</p>
-                </div>
-                {card.count !== null && card.count > 0 && (
-                  <span className="text-sm font-bold tabular-nums text-muted-foreground">{card.count}</span>
-                )}
-              </Link>
-            ))}
-          </div>
-        </section>
-
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Today's posts */}
           <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                <Zap className="h-5 w-5 text-primary" aria-hidden="true" /> Today&apos;s Posts
-              </h2>
-              <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-accent-foreground">{todayPosts.length}</span>
-            </div>
+            <SectionHeading
+              title={<><Zap className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" /> Today&apos;s Posts</>}
+              action={<span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-accent-foreground">{todayPosts.length}</span>}
+            />
             {loading ? (
               <PostListLoading count={2} />
             ) : todayPosts.length === 0 ? (
@@ -167,14 +128,14 @@ export default function PublishPlannerPage() {
 
           {/* Upcoming scheduled */}
           <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                <Clock className="h-5 w-5 text-primary" aria-hidden="true" /> Upcoming Scheduled
-              </h2>
-              <Button variant="link" size="sm" asChild>
-                <Link href="/dashboard/publish/scheduled">View all</Link>
-              </Button>
-            </div>
+            <SectionHeading
+              title={<><Clock className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" /> Upcoming Scheduled</>}
+              action={
+                <Button variant="link" className="px-0" asChild>
+                  <Link href="/dashboard/publish/scheduled">View all</Link>
+                </Button>
+              }
+            />
             {loading ? (
               <PostListLoading count={2} />
             ) : upcoming.length === 0 ? (

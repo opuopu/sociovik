@@ -81,7 +81,7 @@ export default function AdminAISettingsPage() {
         title="AI Engine Settings"
         description="Usage totals and error logs"
         actions={
-          <Button onClick={loadData} pending={loading} variant="outline" size="sm" className="gap-2">
+          <Button onClick={loadData} pending={loading} variant="outline" className="gap-2">
             <RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh
           </Button>
         }
@@ -92,7 +92,7 @@ export default function AdminAISettingsPage() {
 
         <LoadingSwap loading={loading} skeleton={<Card role="status" aria-label="Loading"><SkeletonList count={6} /></Card>}>
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="mb-6">
+          <TabsList>
             <TabsTrigger value="usage">Usage Stats</TabsTrigger>
             <TabsTrigger value="logs">
               Error Logs

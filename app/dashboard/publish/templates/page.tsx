@@ -173,7 +173,7 @@ export default function TemplatesPage() {
   }, {} as Record<string, number>);
 
   return (
-    <PageContainer className="animate-fade-up max-w-6xl">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Templates"
         description="Reusable post, caption, hashtag, CTA, and campaign templates"
@@ -193,7 +193,7 @@ export default function TemplatesPage() {
 
       <div className="space-y-6">
         {/* Type summary */}
-        <div className="grid grid-cols-2 gap-3 min-[480px]:grid-cols-3 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5 [&>:last-child:nth-child(odd)]:col-span-2 xl:[&>:last-child:nth-child(odd)]:col-span-1">
           {(Object.entries(TYPE_CONFIG) as [TemplateType, any][]).map(([type, cfg]) => (
             <button key={type} onClick={() => setFilterType(filterType === type ? 'all' : type)} aria-pressed={filterType === type}
               className={`flex min-h-[72px] items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${filterType === type ? 'border-primary bg-accent' : 'border-border/70 bg-card hover:bg-secondary'}`}>
@@ -209,7 +209,7 @@ export default function TemplatesPage() {
         </div>
 
         {/* Filters */}
-        <div className="relative sm:max-w-xs">
+        <div className="relative sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)}
             placeholder="Search templates…" aria-label="Search templates" className="h-10 pl-9" />

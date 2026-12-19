@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard, type StatCardTone } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { EmptyState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
@@ -109,18 +110,17 @@ export default function CollaborationPage() {
   };
 
   return (
-    <PageContainer className="space-y-8 animate-fade-up">
+    <PageContainer className="space-y-6 animate-fade-up">
       <PageHeader
         className="!mb-0"
         title="Collaboration"
-        icon={Activity}
         description={`${workspace?.name ?? ''} · Team activity feed`}
         actions={
           <>
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" asChild>
               <Link href="/dashboard/collaboration/tasks"><ListChecks className="w-4 h-4 mr-1.5" />Tasks</Link>
             </Button>
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" asChild>
               <Link href="/dashboard/collaboration/approvals"><LinkIcon className="w-4 h-4 mr-1.5" />Client review links</Link>
             </Button>
             <Button asChild>
@@ -131,7 +131,7 @@ export default function CollaborationPage() {
       />
 
       {/* Summary cards */}
-      <div className="stagger grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 [&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1">
+      <StatGrid columns={5}>
         {([
           { label: 'Open Tasks',       value: counts.open,       icon: ListChecks,  tone: 'primary', href: '/dashboard/collaboration/tasks' },
           { label: 'In Progress',      value: counts.inProgress, icon: TrendingUp,  tone: 'warning', href: '/dashboard/collaboration/tasks' },
@@ -141,7 +141,7 @@ export default function CollaborationPage() {
         ] as { label: string; value: number | null; icon: any; tone: StatCardTone; href: string }[]).map(c => (
           <StatCard key={c.label} label={c.label} value={c.value ?? '–'} icon={c.icon} tone={c.tone} href={c.href} loading={loading} className="h-full" />
         ))}
-      </div>
+      </StatGrid>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Pending client reviews */}

@@ -151,10 +151,9 @@ export default function CustomersPage() {
   const filtered = customers.filter(c => !search || c.name.toLowerCase().includes(search.toLowerCase()) || (c.email ?? '').toLowerCase().includes(search.toLowerCase()) || (c.phone ?? '').includes(search));
 
   return (
-    <PageContainer className="max-w-5xl animate-fade-up">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Customers"
-        icon={Users}
         description={`${customers.length} total · ${filtered.length} shown`}
         actions={
           <>
@@ -170,10 +169,10 @@ export default function CustomersPage() {
         }
       />
 
-      <div className="space-y-5">
-      <div className="relative w-full sm:max-w-xs">
+      <div className="space-y-6">
+      <div className="relative w-full sm:max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
-        <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name, email, phone…" aria-label="Search customers" className="pl-9 h-11 text-sm" />
+        <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name, email, phone…" aria-label="Search customers" className="pl-9 h-10 text-sm" />
       </div>
 
       <LoadingSwap loading={loading} skeleton={
@@ -191,12 +190,12 @@ export default function CustomersPage() {
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-card">
-          <div className="hidden sm:grid grid-cols-[auto_1.2fr_1fr_1fr_auto_auto] gap-4 px-4 py-3 bg-muted text-xs font-semibold text-muted-foreground">
+          <div className="hidden sm:grid grid-cols-[1.25rem_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_4rem_2.5rem] gap-4 px-4 py-3 bg-muted text-xs font-semibold text-muted-foreground">
             <div className="w-5" /><div>Name</div><div>Email</div><div>Phone</div><div>Reviews</div><div className="w-10" />
           </div>
           <div className="divide-y divide-border/70">
             {filtered.map((c) => (
-              <div key={c.id} className="grid grid-cols-[auto_1fr_auto] sm:grid-cols-[auto_1.2fr_1fr_1fr_auto_auto] gap-x-4 gap-y-1 items-center px-4 py-3 hover:bg-muted/60 transition-colors">
+              <div key={c.id} className="grid grid-cols-[auto_1fr_auto] sm:grid-cols-[1.25rem_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_4rem_2.5rem] gap-x-4 gap-y-1 items-center px-4 py-3 hover:bg-muted/60 transition-colors">
                 <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggleSelect(c.id)} aria-label={`Select ${c.name}`}
                   className="w-5 h-5 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
                 <div className="min-w-0">

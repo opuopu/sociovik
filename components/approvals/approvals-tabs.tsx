@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { CheckSquare, Link as LinkIcon } from 'lucide-react';
 import { useWorkspace, type WorkspaceRole } from '@/lib/workspace-context';
+import { segmentItem, segmentThumb, segmentTrack } from '@/components/ux/segmented';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import { cn } from '@/lib/utils';
 
@@ -21,7 +22,7 @@ export function ApprovalsTabs() {
   if (tabs.length < 2) return null;
 
   return (
-    <nav aria-label="Approvals" className="group/slide relative isolate flex w-full gap-1 rounded-xl bg-border/50 p-1 sm:inline-flex sm:w-auto">
+    <nav aria-label="Approvals" className={cn(segmentTrack, 'w-full sm:w-fit')}>
       {tabs.map((t) => {
         const active = pathname === t.href;
         return (
@@ -29,17 +30,14 @@ export function ApprovalsTabs() {
             key={t.href}
             href={t.href}
             aria-current={active ? 'page' : undefined}
-            className={cn(
-              'flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-center text-sm font-semibold transition-colors sm:flex-none sm:px-4',
-              active ? 'bg-card text-foreground shadow-card group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none' : 'text-muted-foreground hover:text-foreground'
-            )}
+            className={segmentItem(active, 'flex-1 gap-2 sm:flex-none')}
           >
             <t.icon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />
             {t.label}
           </Link>
         );
       })}
-      <SlidingIndicator className="rounded-lg bg-card shadow-card" />
+      <SlidingIndicator className={segmentThumb} />
     </nav>
   );
 }

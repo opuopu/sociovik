@@ -7,7 +7,7 @@ export default function GenerateLoading() {
     <PageContainer>
       <div role="status" aria-label="Loading" className="space-y-6">
         <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-12 w-full rounded-lg sm:w-96" />
+        <Skeleton className="h-10 w-full rounded-lg sm:w-96" />
         <Skeleton className="h-64 w-full rounded-xl" />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <SkeletonCard />

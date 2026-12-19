@@ -59,7 +59,7 @@ export default function AIDiagnosticsPage() {
         title="AI Diagnostics"
         description="Results of recent generations from your own account"
         actions={
-          <Button onClick={loadLogs} pending={loading} disabled={loading} variant="outline" size="sm" className="gap-1.5">
+          <Button onClick={loadLogs} pending={loading} disabled={loading} variant="outline" className="gap-1.5">
             <RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh
           </Button>
         }
@@ -67,11 +67,11 @@ export default function AIDiagnosticsPage() {
 
       <ServerKeysNotice />
 
-      <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading" className="grid grid-cols-1 gap-5 md:grid-cols-2"><SkeletonCard /><SkeletonCard /></div>}>
+      <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading" className="grid grid-cols-1 gap-4 md:grid-cols-2"><SkeletonCard /><SkeletonCard /></div>}>
       {error ? (
         <Card role="alert"><ErrorState title="The results could not be loaded" message={error} onRetry={loadLogs} /></Card>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {SERVICES.map((service) => {
             const rows = logs[service.slug] ?? [];
             const last = rows[0];

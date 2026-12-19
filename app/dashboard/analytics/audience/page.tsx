@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { formatMetric } from '@/lib/analytics';
 import { followersByAccount, postingHeatmap, totalFollowers, DAY_NAMES } from '@/lib/real-analytics';
-import { useRealAnalytics } from '@/lib/use-real-analytics';
+import { useFollowersInWindow, useRealAnalytics } from '@/lib/use-real-analytics';
 import {
   AnalyticsFilters, AXIS_TICK, ChartTip, CURSOR_STYLE, EmptyState, GRID_STROKE, ErrorState, AnalyticsSkeleton, NotAvailableCard, useChartMotion,
   platformColor, platformLabel,
@@ -13,6 +13,8 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
+import { Skeleton } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { Users, Link2 } from 'lucide-react';
 
@@ -25,9 +27,8 @@ export default function AudienceAnalyticsPage() {
 
   const followers = useMemo(() => followersByAccount(a.accounts, a.platform), [a.accounts, a.platform]);
   const total = totalFollowers(followers);
-  const chartData = followers
-    .filter((f) => f.followers !== null)
-    .map((f) => ({ name: f.name.slice(0, 14), platform: f.platform, followers: f.followers as number }));
+  const inRange = useFollowersInWindow(followers, a.window);
+  const chartData = inRange.followers.map((f) => ({ name: f.name.slice(0, 14), platform: f.platform, followers: f.followers }));
   const heat = useMemo(() => postingHeatmap(a.filtered), [a.filtered]);
 
   const cellColor = (count: number) => {
@@ -37,32 +38,43 @@ export default function AudienceAnalyticsPage() {
 
   return (
     <PageContainer className="animate-fade-up">
-      <PageHeader title="Audience Analytics" description="Followers on your connected accounts and when you publish">
-        <AnalyticsFilters
-          platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
-          range={a.range} onRange={a.setRange}
-          customStart={a.customStart} customEnd={a.customEnd}
-          onCustomStart={a.setCustomStart} onCustomEnd={a.setCustomEnd}
-        />
-      </PageHeader>
+      <PageHeader
+        title="Audience Analytics"
+        description="Followers on your connected accounts and when you publish"
+        actions={
+          <AnalyticsFilters
+            platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
+            range={a.range} onRange={a.setRange}
+            customStart={a.customStart} customEnd={a.customEnd}
+            onCustomStart={a.setCustomStart} onCustomEnd={a.setCustomEnd}
+          />
+        }
+      />
       <LoadingSwap loading={a.loading} skeleton={<AnalyticsSkeleton stats={2} />}>
       {() => a.error ? <ErrorState message={a.error} onRetry={a.reload} /> : (
         <div className="space-y-6">
-          <div className="stagger grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-3">
+          <StatGrid columns={2}>
             <StatCard icon={Users} tone="primary" label="Total followers" value={total === null ? 'n/a' : formatMetric(total)}
               hint="As of each account's last sync" />
             <StatCard icon={Link2} tone="info" label="Accounts" value={followers.length} />
-          </div>
+          </StatGrid>
 
           {followers.length === 0 ? (
             <EmptyState title="No connected accounts" text="Connect a social account to see its follower count here." />
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <Card>
-                <CardHeader className="pb-2"><CardTitle>Followers per account</CardTitle></CardHeader>
+                <CardHeader className="pb-2">
+                  <CardTitle>Followers per account</CardTitle>
+                  <p className="text-sm text-muted-foreground">The last count recorded in the selected range.</p>
+                </CardHeader>
                 <CardContent>
-                  {chartData.length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-8 text-center">No follower counts have been synced yet.</p>
+                  {inRange.loading ? (
+                    <Skeleton className="h-[220px] w-full" />
+                  ) : inRange.failed ? (
+                    <p role="alert" className="text-sm text-destructive py-8 text-center">Could not load the follower counts for this range.</p>
+                  ) : chartData.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-8 text-center">No follower counts were recorded in this range.</p>
                   ) : (
                     <ResponsiveContainer width="100%" height={220}>
                       <BarChart data={chartData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>

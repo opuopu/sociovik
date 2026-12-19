@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs under Deno: deno test --no-check --no-lock --node-modules-dir=manual --allow-env=NODE_ENV lib/role-access_test.ts
 import assert from 'node:assert/strict';
 import { getNavGroups, getTopBarLinks } from '../components/shell/nav.ts';
-import { invitableRoles } from './permissions.ts';
+import { adminAccess, invitableRoles, workspaceLoadStep } from './permissions.ts';
 
 const hrefs = (role) => getNavGroups(role).flatMap((group) => group.items.map((item) => item.href));
 const ALL_ROLES = ['master_admin', 'admin', 'manager', 'content_creator', 'client'];
@@ -46,4 +46,48 @@ Deno.test('top bar links follow the role', () => {
   assert.deepEqual(getTopBarLinks('manager'), show(true, true, false));
   assert.deepEqual(getTopBarLinks('content_creator'), show(true, true, false));
   assert.deepEqual(getTopBarLinks('client'), show(false, false, false));
+});
+
+// Guards decide only at 'ready'. At every other step the provider reports `loading`.
+const step = (userId, profileSettledFor, roleLoadedFor) => workspaceLoadStep({ userId, profileSettledFor, roleLoadedFor });
+
+Deno.test('no user yet: still loading', () => {
+  assert.equal(step(undefined, null, null), 'user');
+  assert.equal(step(undefined, 'a', 'a'), 'user');
+});
+
+Deno.test('user known, profile not settled: still loading', () => {
+  assert.equal(step('a', null, null), 'profile');
+});
+
+Deno.test('a settled profile, found or failed, moves on to the role and does not block', () => {
+  assert.equal(step('a', 'a', null), 'role');
+});
+
+Deno.test('role looked up, found or missing: ready, so a guard can decide', () => {
+  assert.equal(step('a', 'a', 'a'), 'ready');
+});
+
+Deno.test('after a user switch, nothing known about the old user counts', () => {
+  assert.equal(step('b', 'a', 'a'), 'profile');
+  assert.equal(step('b', 'b', 'a'), 'role');
+  assert.equal(step('b', 'a', 'b'), 'profile');
+});
+
+const admin = (over) => adminAccess({ loading: false, userId: 'a', profileSettledFor: 'a', isAdmin: false, ...over });
+
+Deno.test('admin area waits until the profile of this user is known', () => {
+  assert.equal(admin({ loading: true, isAdmin: true }), 'wait');
+  assert.equal(admin({ profileSettledFor: null }), 'wait');
+  assert.equal(admin({ profileSettledFor: 'b', isAdmin: true }), 'wait');
+});
+
+Deno.test('admin area opens for a known admin only', () => {
+  assert.equal(admin({ isAdmin: true }), 'allowed');
+  assert.equal(admin({}), 'denied');
+  assert.equal(admin({ userId: undefined, profileSettledFor: null }), 'signed-out');
+});
+
+Deno.test('a failed profile fetch settles without a profile, so it is refused and does not wait', () => {
+  assert.equal(admin({ profileSettledFor: 'a', isAdmin: false }), 'denied');
 });

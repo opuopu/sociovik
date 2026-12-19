@@ -82,7 +82,7 @@ export function useChartMotion(ready: boolean) {
 export function AnalyticsSkeleton({ stats = 4 }: { stats?: number }) {
   return (
     <div className="space-y-6" role="status" aria-label="Loading analytics">
-      <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {Array.from({ length: stats }).map((_, i) => (
           <div key={i} className="space-y-3 rounded-xl border border-border/70 bg-card p-5 shadow-card">
             <Skeleton className="h-9 w-9 rounded-lg" />
@@ -244,11 +244,12 @@ interface FilterProps {
 }
 
 export function AnalyticsFilters(p: FilterProps) {
-  const trigger = 'h-10 min-w-[10rem] gap-2 rounded-lg bg-card text-sm font-medium';
-  const dateInput = 'h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  const trigger = 'bg-card font-medium sm:w-[180px]';
+  const dateInput = 'h-10 min-w-0 flex-1 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="w-full space-y-2 sm:w-auto">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
       <Select value={p.platform} onValueChange={p.onPlatform}>
         <SelectTrigger className={trigger} aria-label="Platform">
           <SelectValue />
@@ -266,11 +267,10 @@ export function AnalyticsFilters(p: FilterProps) {
       </Select>
 
       {!p.hideRange && (
-        <>
           <Select value={p.range} onValueChange={(v) => p.onRange(v as DateRange)}>
             <SelectTrigger className={trigger} aria-label="Date range">
               <span className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-muted-foreground" />
+                <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <SelectValue>{getDateRangeLabel(p.range)}</SelectValue>
               </span>
             </SelectTrigger>
@@ -280,14 +280,14 @@ export function AnalyticsFilters(p: FilterProps) {
               ))}
             </SelectContent>
           </Select>
-          {p.range === 'custom' && (
-            <>
+      )}
+      </div>
+      {!p.hideRange && p.range === 'custom' && (
+            <div className="flex items-center gap-2 sm:justify-end">
               <input type="date" value={p.customStart} onChange={(e) => p.onCustomStart(e.target.value)} className={dateInput} aria-label="Start date" />
               <span className="text-sm text-muted-foreground">to</span>
               <input type="date" value={p.customEnd} onChange={(e) => p.onCustomEnd(e.target.value)} className={dateInput} aria-label="End date" />
-            </>
-          )}
-        </>
+            </div>
       )}
     </div>
   );

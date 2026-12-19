@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { adminAccess } from '@/lib/permissions';
 import Link from 'next/link';
 import { LayoutDashboard, Settings, ArrowLeft, ShieldAlert, Activity, Layers, Users2, Mail, Menu, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
@@ -23,7 +24,8 @@ const adminNav = [
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, profileSettledFor } = useAuth();
+  const access = adminAccess({ loading, userId: user?.id, profileSettledFor, isAdmin: profile?.is_admin === true });
   const router = useRouter();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -34,7 +36,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => { setMenuOpen(false); }, [pathname]);
 
-  if (loading) {
+  if (access === 'wait') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-muted">
         <Spinner className="h-8 w-8 text-primary" label="Loading" />
@@ -42,10 +44,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  if (!user) return null;
+  if (access === 'signed-out') return null;
 
-  // Non-admin users see access denied (also guard when profile hasn't loaded yet)
-  if (!loading && !profile?.is_admin) {
+  // Also reached when the profile could not be read
+  if (access !== 'allowed') {
     return (
       <main id="main-content" className="flex min-h-screen items-center justify-center bg-muted p-4">
         <div className="w-full max-w-md rounded-xl bg-card p-8 text-center shadow-card">
@@ -69,9 +71,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   );
 
   return (
-    <div className="min-h-screen bg-muted">
+    <div className="flex h-screen flex-col overflow-hidden bg-muted supports-[height:100dvh]:h-[100dvh]">
       {/* Admin top bar */}
-      <header className="sticky top-0 z-40 bg-sidebar text-sidebar-foreground">
+      <header className="z-40 flex-shrink-0 overflow-hidden bg-sidebar text-sidebar-foreground scrollbar-thin [scrollbar-gutter:stable]">
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-2 sm:px-4 xl:px-8">
           <div className="xl:hidden">
             <MobileDrawer
@@ -146,9 +148,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
       </header>
 
-      <div id="main-content" tabIndex={-1} className="focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="page-scroller min-h-0 flex-1 overflow-y-auto scrollbar-thin focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+      >
         {children}
-      </div>
+      </main>
     </div>
   );
 }

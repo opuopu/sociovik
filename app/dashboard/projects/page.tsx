@@ -147,7 +147,6 @@ function ProjectsPageInner() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Projects"
-        icon={FolderOpen}
         description={`${projects.filter((p) => p.status === 'active').length} active projects.`}
         actions={canManage && (
           <Button onClick={() => { resetForm(); setEditProject(null); setCreateOpen(true); }}>
@@ -176,7 +175,7 @@ function ProjectsPageInner() {
           onAction={canManage && !search ? () => { resetForm(); setCreateOpen(true); } : undefined}
         />
       ) : (
-        <MotionList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        <MotionList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((project) => {
             const sc = STATUS_CONFIG[project.status];
             return (

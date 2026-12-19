@@ -4,10 +4,13 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { NOT_TRACKED, SENT_STATUSES, campaignSent, reviewFigures } from '@/lib/review-stats';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
+import { SectionHeading } from '@/components/ux/section-heading';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { Skeleton } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { EmptyState, ErrorState } from '@/components/ux/states';
@@ -22,7 +25,9 @@ import {
 export default function ReviewsPage() {
   const { user } = useAuth();
   const { workspace } = useWorkspace();
-  const [stats, setStats] = useState({ customers: 0, campaigns: 0, sent: 0, reviewed: 0, pending: 0, rate: '0' });
+  const [stats, setStats] = useState({
+    customers: 0, campaigns: 0, ...reviewFigures([], { total: 0, sent: 0, reviewed: 0, pending: 0 }),
+  });
   const [recentCampaigns, setRecentCampaigns] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -31,27 +36,29 @@ export default function ReviewsPage() {
     const load = async () => {
       if (!workspace) { setLoading(false); return; }
       const ws = workspace.id;
-      const countRequests = (statuses: string[]) =>
-        supabase.from('review_requests').select('id', { count: 'exact', head: true }).eq('workspace_id', ws).in('status', statuses);
-      const [custRes, campCountRes, campRes, sentRes, reviewedRes, pendingRes] = await Promise.all([
+      const allRequests = () =>
+        supabase.from('review_requests').select('id', { count: 'exact', head: true }).eq('workspace_id', ws);
+      const [custRes, campCountRes, campRes, sendsRes, totalRes, sentRes, reviewedRes, pendingRes] = await Promise.all([
         supabase.from('review_customers').select('id', { count: 'exact', head: true }).eq('workspace_id', ws),
         supabase.from('review_campaigns').select('id', { count: 'exact', head: true }).eq('workspace_id', ws),
         supabase.from('review_campaigns').select('*').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(5),
-        // Failed and bounced messages never count as sent.
-        countRequests(['sent', 'delivered', 'opened', 'clicked', 'reviewed']),
-        countRequests(['reviewed']),
-        countRequests(['pending']),
+        supabase.from('review_campaigns').select('channel, sent_count, send_started_at').eq('workspace_id', ws),
+        allRequests(),
+        allRequests().in('status', SENT_STATUSES),
+        allRequests().eq('status', 'reviewed'),
+        allRequests().eq('status', 'pending'),
       ]);
-      const err = custRes.error ?? campCountRes.error ?? campRes.error ?? sentRes.error ?? reviewedRes.error ?? pendingRes.error;
+      const err = custRes.error ?? campCountRes.error ?? campRes.error ?? sendsRes.error ?? totalRes.error ?? sentRes.error ?? reviewedRes.error ?? pendingRes.error;
       setLoadError(err ? err.message : null);
-      const sent = sentRes.count ?? 0;
-      const reviewed = reviewedRes.count ?? 0;
-      const pending = pendingRes.count ?? 0;
       setStats({
         customers: custRes.count ?? 0,
         campaigns: campCountRes.count ?? 0,
-        sent, reviewed, pending,
-        rate: sent > 0 ? ((reviewed / sent) * 100).toFixed(1) : '0',
+        ...reviewFigures(sendsRes.data ?? [], {
+          total: totalRes.count ?? 0,
+          sent: sentRes.count ?? 0,
+          reviewed: reviewedRes.count ?? 0,
+          pending: pendingRes.count ?? 0,
+        }),
       });
       setRecentCampaigns(campRes.data ?? []);
       setLoading(false);
@@ -70,9 +77,9 @@ export default function ReviewsPage() {
   const KPI_CARDS = [
     { label: 'Customers',    value: stats.customers, icon: Users,        tone: 'primary' as const },
     { label: 'Sent',         value: stats.sent,      icon: Send,         tone: 'info' as const },
-    { label: 'Reviews',      value: stats.reviewed,  icon: Star,         tone: 'success' as const },
-    { label: 'Pending',      value: stats.pending,   icon: Clock,        tone: 'warning' as const },
-    { label: 'Review Rate',  value: `${stats.rate}%`, icon: TrendingUp,  tone: 'brand' as const },
+    { label: 'Reviews',      value: stats.reviewed ?? 'n/a', hint: stats.reviewed === null ? NOT_TRACKED : undefined, icon: Star,         tone: 'success' as const },
+    { label: 'Pending',      value: stats.pending ?? 'n/a', hint: stats.pending === null ? NOT_TRACKED : undefined, icon: Clock,        tone: 'warning' as const },
+    { label: 'Review Rate',  value: stats.reviewRate === null ? 'n/a' : `${stats.reviewRate}%`, hint: stats.reviewRate === null ? NOT_TRACKED : undefined, icon: TrendingUp,  tone: 'default' as const },
     { label: 'Campaigns',    value: stats.campaigns, icon: Megaphone,    tone: 'default' as const },
   ];
 
@@ -87,35 +94,34 @@ export default function ReviewsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Review Center"
-        icon={Star}
         description={
           <>
             Manage customers, templates and review campaigns
           </>
         }
         actions={
-          <Button size="lg" asChild>
+          <Button asChild>
             <Link href="/dashboard/reviews/campaigns"><Plus className="w-4 h-4 mr-1.5" />New Campaign</Link>
           </Button>
         }
       />
 
-      <div className="space-y-8">
+      <div className="space-y-6">
         {loadError && (
           <div className="rounded-xl border border-border/70 bg-card shadow-card">
             <ErrorState title="Could not load some figures" message={loadError} className="py-8" />
           </div>
         )}
         {/* KPIs */}
-        <section aria-label="Review figures" className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6 stagger">
+        <StatGrid columns={6} role="group" aria-label="Review figures">
           {KPI_CARDS.map((k) => (
-            <StatCard key={k.label} label={k.label} value={k.value} icon={k.icon} tone={k.tone} loading={loading} />
+            <StatCard key={k.label} label={k.label} value={k.value} hint={k.hint} icon={k.icon} tone={k.tone} loading={loading} />
           ))}
-        </section>
+        </StatGrid>
 
         {/* Quick actions */}
         <section>
-          <h2 className="mb-3 text-lg font-semibold text-foreground">Quick Actions</h2>
+          <SectionHeading title="Quick Actions" />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 stagger">
             {QUICK_ACTIONS.map((a) => (
               <Link key={a.href} href={a.href}
@@ -162,8 +168,8 @@ export default function ReviewsPage() {
                       <p className="text-xs capitalize text-muted-foreground">{c.channel} · {new Date(c.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>
                     </div>
                     <div className="hidden sm:flex gap-8 text-center">
-                      {[['Sent', c.sent_count], ['Opened', c.opened_count], ['Reviewed', c.reviewed_count]].map(([l, v]) => (
-                        <div key={l}><p className="text-sm font-bold text-foreground tabular-nums">{v ?? 0}</p><p className="text-xs text-muted-foreground">{l}</p></div>
+                      {[['Sent', campaignSent(c)], ['Opened', 'n/a'], ['Reviewed', 'n/a']].map(([l, v]) => (
+                        <div key={l}><p className="text-sm font-bold text-foreground tabular-nums">{v}</p><p className="text-xs text-muted-foreground">{l}</p></div>
                       ))}
                     </div>
                     <Badge className={`border-transparent capitalize ${STATUS_COLORS[c.status] ?? STATUS_COLORS.draft}`}>{c.status}</Badge>

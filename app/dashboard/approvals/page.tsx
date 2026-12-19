@@ -23,6 +23,7 @@ import { SkeletonList } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { ApprovalsTabs } from '@/components/approvals/approvals-tabs';
 import { useToast } from '@/hooks/use-toast';
 
@@ -223,7 +224,6 @@ export default function ApprovalsPage() {
       <PageHeader
         title="Approval Workflow"
         description="Review and approve content before it goes live."
-        icon={CheckSquare}
         actions={canCreate && (
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-2 h-4 w-4" /> New Content
@@ -234,14 +234,14 @@ export default function ApprovalsPage() {
       </PageHeader>
 
       {/* Summary cards */}
-      <div className="stagger mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <StatGrid columns={3} className="mb-6">
         <StatCard label="Pending Review" value={statusCounts.pending_review} icon={Clock} tone="warning" loading={loading} />
         <StatCard label="Needs Changes" value={statusCounts.needs_changes} icon={AlertCircle} tone="info" loading={loading} />
         <StatCard label="Approved" value={statusCounts.approved} icon={ThumbsUp} tone="success" loading={loading} />
-      </div>
+      </StatGrid>
 
       {/* Filters */}
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div className="mb-6 flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:max-w-sm sm:flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input placeholder="Search content..." aria-label="Search content" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />

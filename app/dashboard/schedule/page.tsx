@@ -17,7 +17,7 @@ import { PageHeader } from '@/components/ux/page-header';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Skeleton, SkeletonList } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
-import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import {
   AlertCircle, Calendar, CheckCircle, ChevronLeft, ChevronRight, Clock, FileText, Hourglass,
   Layers, Plus, ExternalLink, RefreshCw, RotateCcw, XCircle, type LucideIcon,
@@ -356,7 +356,6 @@ export default function CalendarPage() {
     <PageContainer className="animate-fade-in">
       <PageHeader
         title="Content Calendar"
-        icon={Calendar}
         description={loading ? 'Loading posts…' : loadError ? undefined : `${filtered.length} posts`}
         actions={
           <Button asChild>
@@ -365,16 +364,15 @@ export default function CalendarPage() {
         }
       />
 
-      <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div role="group" aria-label="Calendar view" className="group/slide relative isolate grid grid-cols-3 gap-1 rounded-lg bg-border/50 p-1 md:flex">
+      <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <Segmented label="Calendar view" className="w-full md:w-fit">
           {(['month','week','list'] as CalendarView[]).map((v) => (
             <button key={v} onClick={() => { setSlideClass('animate-fade-in'); setView(v); }} aria-pressed={view === v}
-              className={`min-h-10 rounded-md px-2 text-sm font-semibold capitalize transition-colors md:px-4 ${FOCUS} ${view === v ? 'bg-card text-primary shadow-card group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none' : 'text-muted-foreground hover:text-foreground'}`}>
+              className={segmentItem(view === v, 'flex-1 capitalize md:flex-none')}>
               {v}
             </button>
           ))}
-          <SlidingIndicator className="rounded-md bg-card shadow-card" />
-        </div>
+        </Segmented>
         <div className="grid grid-cols-2 gap-3 md:flex">
           <Select value={filterPlatform} onValueChange={setFilterPlatform}>
             <SelectTrigger className="h-10 w-full bg-card md:w-44" aria-label="Filter by platform"><SelectValue placeholder="All platforms" /></SelectTrigger>

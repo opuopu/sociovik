@@ -17,6 +17,7 @@ import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell,
 } from 'recharts';
@@ -50,14 +51,15 @@ export default function AnalyticsPage() {
       <PageHeader
         title="Analytics Overview"
         description={`${workspace?.name} · ${getDateRangeLabel(a.range)} · based on your posts and connected accounts`}
-      >
-        <AnalyticsFilters
-          platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
-          range={a.range} onRange={a.setRange}
-          customStart={a.customStart} customEnd={a.customEnd}
-          onCustomStart={a.setCustomStart} onCustomEnd={a.setCustomEnd}
-        />
-      </PageHeader>
+        actions={
+          <AnalyticsFilters
+            platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
+            range={a.range} onRange={a.setRange}
+            customStart={a.customStart} customEnd={a.customEnd}
+            onCustomStart={a.setCustomStart} onCustomEnd={a.setCustomEnd}
+          />
+        }
+      />
       <LoadingSwap loading={a.loading} skeleton={<AnalyticsSkeleton stats={4} />}>
       {() => a.error ? <ErrorState message={a.error} onRetry={a.reload} /> : (
         <div className="space-y-6">
@@ -67,15 +69,15 @@ export default function AnalyticsPage() {
             </p>
           )}
 
-          <div className="stagger grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <StatGrid columns={6}>
             <StatCard icon={FileText} label="Posts in range" value={String(a.filtered.length)} tone="primary" />
             <StatCard icon={CheckCircle2} label="Published" value={String(status.published)} tone="success" />
             <StatCard icon={Clock} label="Scheduled" value={String(status.scheduled)} tone="warning" />
-            <StatCard icon={AlertTriangle} label="Failed" value={String(status.failed)} tone="destructive" />
+            <StatCard icon={AlertTriangle} label="Failed" value={String(status.failed)} tone={status.failed > 0 ? 'destructive' : 'default'} />
             <StatCard icon={Users} label="Followers" value={followerTotal === null ? 'n/a' : formatMetric(followerTotal)}
               hint={followerTotal === null ? 'No synced count yet' : 'As of last sync'} tone="info" />
             <StatCard icon={Link2} label="Connected accounts" value={String(connected)} />
-          </div>
+          </StatGrid>
 
           {a.filtered.length === 0 ? (
             <EmptyState title="No posts in this range" text="Change the date range or platform, or publish a post to see it here." />
@@ -101,7 +103,7 @@ export default function AnalyticsPage() {
                 </CardContent>
               </Card>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <Card>
                   <CardHeader className="pb-2"><CardTitle>Content type mix</CardTitle></CardHeader>
                   <CardContent>
@@ -144,7 +146,7 @@ export default function AnalyticsPage() {
                 </Card>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <Card>
                   <CardHeader className="pb-2"><CardTitle>Top hashtags</CardTitle></CardHeader>
                   <CardContent>

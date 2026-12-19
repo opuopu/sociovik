@@ -15,6 +15,7 @@ import { useSearchParams } from 'next/navigation';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { MotionList } from '@/components/ux/motion-list';
 import { Spinner } from '@/components/ux/spinner';
 import { EmptyState } from '@/components/ux/states';
@@ -251,7 +252,6 @@ export default function AccountsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Social Accounts"
-        icon={Globe}
         description="Connect and manage all your social media accounts"
         actions={
           <>
@@ -265,15 +265,15 @@ export default function AccountsPage() {
         }
       />
 
-      <div className="stagger mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <StatGrid columns={4} className="mb-6">
         <StatCard label="Connected accounts" value={accounts.filter((a) => a.is_active).length} icon={Globe} tone="primary" />
         <StatCard label="Total followers" value={totalFollowers.toLocaleString('en-IN')} icon={Users} tone="info" />
         <StatCard label="Platforms" value={connectedPlatforms.size} icon={CheckCircle} tone="success" />
         <StatCard label="Brands" value={brands.length} icon={Briefcase} />
-      </div>
+      </StatGrid>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-6 h-auto max-w-full flex-wrap justify-start">
+        <TabsList>
           <TabsTrigger value="accounts">Connected Accounts</TabsTrigger>
           <TabsTrigger value="platforms">Add Platform</TabsTrigger>
           <TabsTrigger value="brands">Brands</TabsTrigger>
@@ -400,7 +400,7 @@ export default function AccountsPage() {
 
         {/* ADD PLATFORM */}
         <TabsContent value="platforms">
-          <div className="mb-4">
+          <div className="mb-6">
             <Label className="text-sm font-medium text-foreground mb-2 block">Connect to brand</Label>
             <div className="flex flex-wrap gap-2">
               {brands.map((b) => (
@@ -417,7 +417,7 @@ export default function AccountsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
             {ALL_PLATFORMS.map((platform) => {
               const meta = PLATFORM_META[platform];
               const isConnected = isPlatformConnected(platform);

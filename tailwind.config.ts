@@ -15,6 +15,9 @@ const config: Config = {
       return colors;
     },
     extend: {
+      // This Tailwind version has no spacing steps for these two, so min-h-10 and the like had no effect.
+      minHeight: ({ theme }) => theme('spacing'),
+      minWidth: ({ theme }) => theme('spacing'),
       fontFamily: {
         sans: ['var(--font-sans)', ...defaultTheme.fontFamily.sans],
       },

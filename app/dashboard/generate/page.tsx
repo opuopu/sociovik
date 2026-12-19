@@ -18,7 +18,7 @@ import { PageHeader } from '@/components/ux/page-header';
 import { EmptyState } from '@/components/ux/states';
 import { Spinner } from '@/components/ux/spinner';
 import { Collapse } from '@/components/ux/collapse';
-import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { startRouteProgress } from '@/components/ux/route-progress';
 import { PostingTimes } from '@/components/ai/posting-times';
 import { Button } from '@/components/ui/button';
@@ -585,7 +585,6 @@ export default function GeneratePage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        icon={Sparkles}
         title="AI Studio"
         description="Text, image, video and audio"
         actions={
@@ -603,14 +602,14 @@ export default function GeneratePage() {
       />
 
       <Tabs value={activeStudio} onValueChange={(v) => changeStudio(v as StudioType)}>
-        <TabsList className="h-12 w-full sm:w-auto" aria-label="Studio">
+        <TabsList className="w-full sm:w-fit" aria-label="Studio">
           {([
             { id: 'agent', label: 'Text', icon: Bot },
             { id: 'image', label: 'Image', icon: ImageIcon },
             { id: 'video', label: 'Video', icon: Video },
             { id: 'audio', label: 'Audio', icon: Music },
           ] as { id: StudioType; label: string; icon: LucideIcon }[]).map((t) => (
-            <TabsTrigger key={t.id} value={t.id} disabled={loading || improving} aria-label={`${t.label} Studio`} className="h-10 flex-1 px-3 sm:flex-none sm:px-5">
+            <TabsTrigger key={t.id} value={t.id} disabled={loading || improving} aria-label={`${t.label} Studio`} className="flex-1 sm:flex-none">
               <t.icon className="mr-2 hidden h-4 w-4 sm:block" aria-hidden="true" />{t.label}
             </TabsTrigger>
           ))}
@@ -948,25 +947,19 @@ export default function GeneratePage() {
             icon: Video,
             disabled: mediaBlocked,
             header: (
-              <div className="group/slide relative isolate flex w-full gap-1 rounded-lg bg-secondary p-1 sm:w-fit" role="group" aria-label="Start from">
+              <Segmented label="Start from" className="w-full sm:w-fit">
                 {([['text-to-video', 'Text to Video'], ['image-to-video', 'Image to Video']] as const).map(([mode, label]) => (
                   <button
                     key={mode}
                     type="button"
                     aria-pressed={videoMode === mode}
                     onClick={() => setVideoMode(mode)}
-                    className={cn(
-                      'min-h-10 flex-1 rounded-md px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                      videoMode === mode
-                        ? 'bg-background text-foreground shadow-sm group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
+                    className={segmentItem(videoMode === mode, 'flex-1 sm:flex-none')}
                   >
                     {label}
                   </button>
                 ))}
-                <SlidingIndicator className="rounded-md bg-background shadow-sm" />
-              </div>
+              </Segmented>
             ),
             extra: videoMode === 'image-to-video' && (
               <div className="animate-fade-in">

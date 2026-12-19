@@ -13,6 +13,7 @@ import {
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { EmptyState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
@@ -96,25 +97,24 @@ export default function AdminUsersPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        icon={Users2}
         title="Platform Users"
         description={`${users.length} registered users.`}
         actions={
-          <Button variant="outline" size="sm" onClick={loadUsers}>
+          <Button variant="outline" onClick={loadUsers}>
             <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Refresh
           </Button>
         }
       />
 
-      <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <StatGrid columns={4} className="mb-6">
         <StatCard label="Total Users" value={stats.total} tone="primary" icon={Users2} loading={loading} />
         <StatCard label="Admins" value={stats.admins} tone="warning" icon={ShieldCheck} loading={loading} />
         <StatCard label="Paid Plans" value={stats.paid} tone="success" icon={Zap} loading={loading} />
         <StatCard label="Free Plan" value={stats.free} icon={UserX} loading={loading} />
-      </div>
+      </StatGrid>
 
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 basis-56 sm:max-w-xs">
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 basis-56 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input placeholder="Search users..." aria-label="Search users" value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 pl-9 text-sm" />
         </div>
@@ -162,9 +162,9 @@ export default function AdminUsersPage() {
                       <p className="text-xs text-muted-foreground">Token Bank</p>
                     </div>
 
-                    <PlanBadge plan={u.plan} />
+                    <div className="sm:w-24"><PlanBadge plan={u.plan} /></div>
 
-                    <span className="hidden text-xs text-muted-foreground md:block">
+                    <span className="hidden w-24 text-right text-xs text-muted-foreground md:block">
                       {new Date(u.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </span>
 

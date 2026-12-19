@@ -80,18 +80,17 @@ export default function ActivityLogPage() {
   }, {} as Record<string, any[]>);
 
   return (
-    <PageContainer size="narrow" className="space-y-6 animate-fade-up">
+    <PageContainer className="space-y-6 animate-fade-up">
       <PageHeader
         className="!mb-0"
         title="Audit Log"
-        icon={Activity}
         description={`${total ?? activity.length} events recorded${activity.length < (total ?? 0) ? ` · ${activity.length} loaded` : ''}`}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={handleExport}>
+            <Button variant="outline" onClick={handleExport}>
               <Download className="w-4 h-4 mr-1.5" />Export CSV
             </Button>
-            <Button variant="outline" size="sm" onClick={() => load(true)}>
+            <Button variant="outline" onClick={() => load(true)}>
               <RefreshCw className="w-4 h-4 mr-1.5" />Refresh
             </Button>
           </>

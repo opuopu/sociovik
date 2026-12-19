@@ -55,10 +55,9 @@ export default function PublishedPage() {
   });
 
   return (
-    <PageContainer className="animate-fade-up max-w-5xl">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Published Posts"
-        icon={CheckCircle}
         description={loading ? 'Loading posts…' : loadError ? undefined : `${posts.length} post${posts.length !== 1 ? 's' : ''} published`}
         actions={
           <Button variant="outline" onClick={load} pending={refreshing}>
@@ -68,7 +67,7 @@ export default function PublishedPage() {
       />
 
       <div className="mb-6 flex flex-col gap-3 sm:flex-row">
-        <div className="relative flex-1 sm:max-w-xs">
+        <div className="relative flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search published posts…" aria-label="Search published posts" className="h-10 pl-9" />
         </div>

@@ -156,7 +156,6 @@ function ClientsPageInner() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Clients"
-        icon={Building}
         description={`${activeCount} active client${activeCount !== 1 ? 's' : ''} in this workspace.`}
         actions={canManage && (
           <Button onClick={() => { resetForm(); setEditClient(null); setCreateOpen(true); }}>
@@ -187,7 +186,7 @@ function ClientsPageInner() {
           onAction={canManage && !search ? () => { resetForm(); setCreateOpen(true); } : undefined}
         />
       ) : (
-        <MotionList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        <MotionList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((client) => (
             <Card key={client.id} className="h-full">
               <CardContent className="flex h-full flex-col p-5">

@@ -28,6 +28,42 @@ export function invitableRoles(role: WorkspaceRole | null): WorkspaceRole[] {
   return role === 'admin' || role === 'master_admin' ? WORKSPACE_ROLES : [];
 }
 
+export interface WorkspaceLoadState {
+  userId: string | undefined;
+  /** The user whose profile fetch has finished, with or without a profile. */
+  profileSettledFor: string | null;
+  /** The user whose workspaces and role were looked up, even if the result was no role or an error. */
+  roleLoadedFor: string | null;
+}
+
+/** What the workspace provider still waits for. Guards may decide only when this is 'ready'. */
+export function workspaceLoadStep(
+  { userId, profileSettledFor, roleLoadedFor }: WorkspaceLoadState,
+): 'user' | 'profile' | 'role' | 'ready' {
+  if (!userId) return 'user';
+  if (profileSettledFor !== userId) return 'profile';
+  if (roleLoadedFor !== userId) return 'role';
+  return 'ready';
+}
+
+export interface AdminAccessState {
+  /** True until the session is known. */
+  loading: boolean;
+  userId: string | undefined;
+  profileSettledFor: string | null;
+  isAdmin: boolean;
+}
+
+/** Whether the admin area may render. A profile that could not be read is refused, not waited for. */
+export function adminAccess(
+  { loading, userId, profileSettledFor, isAdmin }: AdminAccessState,
+): 'wait' | 'signed-out' | 'denied' | 'allowed' {
+  if (loading) return 'wait';
+  if (!userId) return 'signed-out';
+  if (profileSettledFor !== userId) return 'wait';
+  return isAdmin ? 'allowed' : 'denied';
+}
+
 export function roleCanApprove(role: WorkspaceRole | null): boolean {
   return role === 'admin' || role === 'manager' || role === 'master_admin';
 }

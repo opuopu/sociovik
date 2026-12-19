@@ -18,6 +18,13 @@ const MARKS: Record<PlatformKey, { icon: LucideIcon; color: string }> = {
   tiktok: { icon: Music2, color: '#0F1419' },
 };
 
+/** The bare icon for a platform id as stored with posts and accounts. Falls back to its initial. */
+export function PlatformIcon({ platform, className }: { platform: string; className?: string }) {
+  const mark = MARKS[(platform === 'twitter' ? 'x' : platform) as PlatformKey];
+  if (!mark) return <span aria-hidden="true">{platform[0]?.toUpperCase()}</span>;
+  return <mark.icon aria-hidden="true" className={className} />;
+}
+
 const SIZES = {
   sm: { tile: 'h-6 w-6 rounded-md', icon: 'h-3.5 w-3.5' },
   md: { tile: 'h-9 w-9 rounded-lg', icon: 'h-[18px] w-[18px]' },

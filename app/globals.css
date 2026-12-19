@@ -265,6 +265,18 @@
     border-radius: 99px;
   }
 
+  /* The one scrolling area of a signed-in page. The gutter keeps the content edge still
+     whether or not the page is long enough to scroll. */
+  .page-scroller {
+    scrollbar-gutter: stable;
+    /* Keeps the target clear of the sticky section tabs. */
+    scroll-padding-top: 4rem;
+  }
+  .page-scroller:has([data-full-bleed]) {
+    overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+
   .scrollbar-none {
     scrollbar-width: none;
   }

@@ -213,7 +213,6 @@ export default function DraftsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Drafts"
-        icon={FileText}
         description={<>{drafts.length} draft{drafts.length !== 1 ? 's' : ''} · Auto-saves while editing</>}
         actions={
           <>

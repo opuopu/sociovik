@@ -119,10 +119,9 @@ export default function HistoryPage() {
   };
 
   return (
-    <PageContainer size="default" className="animate-fade-up">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Generation History"
-        icon={Clock}
         description="All your AI-generated content"
         actions={
           <Button variant="outline" onClick={() => fetchGenerations(true)}>

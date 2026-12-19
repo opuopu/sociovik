@@ -165,19 +165,18 @@ export default function CampaignsPage() {
   };
 
   return (
-    <PageContainer className="max-w-5xl animate-fade-up">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Review Campaigns"
-        icon={Megaphone}
         description={`${campaigns.length} campaigns · ${customerCount} customers`}
         actions={canManage && (
-          <Button size="lg" onClick={() => setCreateOpen(true)}>
+          <Button onClick={() => setCreateOpen(true)}>
             <Plus className="w-4 h-4 mr-1.5" />New Campaign
           </Button>
         )}
       />
 
-      <div className="space-y-4">
+      <div className="space-y-6">
       {loadError && (
         <div className="rounded-xl border border-border/70 bg-card shadow-card">
           <ErrorState title="Could not load some data" message={loadError} onRetry={load} className="py-8" />

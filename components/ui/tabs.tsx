@@ -3,6 +3,7 @@
 import * as React from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 
+import { segmentThumb, segmentTrack } from '@/components/ux/segmented';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import { cn } from '@/lib/utils';
 
@@ -15,13 +16,13 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      'group/slide relative isolate scrollbar-none inline-flex h-11 max-w-full items-center justify-start overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground',
+      segmentTrack,
       className
     )}
     {...props}
   >
     {children}
-    <SlidingIndicator className="rounded-md bg-background shadow-sm" />
+    <SlidingIndicator className={segmentThumb} />
   </TabsPrimitive.List>
 ));
 TabsList.displayName = TabsPrimitive.List.displayName;
@@ -33,7 +34,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      'inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-4 py-1.5 text-sm font-semibold transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm group-data-[slide=ready]/slide:data-[state=active]:bg-transparent group-data-[slide=ready]/slide:data-[state=active]:shadow-none',
+      'inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-3 text-sm sm:px-4 font-semibold transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm group-data-[slide=ready]/slide:data-[state=active]:bg-transparent group-data-[slide=ready]/slide:data-[state=active]:shadow-none',
       className
     )}
     {...props}
@@ -48,7 +49,7 @@ const TabsContent = React.forwardRef<
   <TabsPrimitive.Content
     ref={ref}
     className={cn(
-      'mt-4 data-[state=active]:animate-fade-in ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+      'mt-6 data-[state=active]:animate-fade-in ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
       className
     )}
     {...props}

@@ -127,19 +127,18 @@ export default function ReviewTemplatesPage() {
   };
 
   return (
-    <PageContainer className="max-w-5xl animate-fade-up">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Review Templates"
-        icon={FileText}
         description="Email, WhatsApp, and SMS review request templates"
         actions={
           <>
             {templates.length === 0 && (
-              <Button variant="outline" size="lg" onClick={handleSeed}>
+              <Button variant="outline" onClick={handleSeed}>
                 <FileText className="w-4 h-4 mr-1.5" />Load Starters
               </Button>
             )}
-            <Button size="lg" onClick={openCreate}>
+            <Button onClick={openCreate}>
               <Plus className="w-4 h-4 mr-1.5" />New Template
             </Button>
           </>

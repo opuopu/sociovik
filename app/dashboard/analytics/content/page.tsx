@@ -12,8 +12,9 @@ import { Badge } from '@/components/ui/badge';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { LoadingSwap } from '@/components/ux/loading-swap';
-import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { ExternalLink } from 'lucide-react';
 
@@ -52,29 +53,33 @@ export default function ContentAnalyticsPage() {
 
   return (
     <PageContainer className="animate-fade-up">
-      <PageHeader title="Content Analytics" description="What you have posted, by type, platform and hashtag">
-        <AnalyticsFilters
-          platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
-          range={a.range} onRange={a.setRange}
-          customStart={a.customStart} customEnd={a.customEnd}
-          onCustomStart={a.setCustomStart} onCustomEnd={a.setCustomEnd}
-        />
-      </PageHeader>
+      <PageHeader
+        title="Content Analytics"
+        description="What you have posted, by type, platform and hashtag"
+        actions={
+          <AnalyticsFilters
+            platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
+            range={a.range} onRange={a.setRange}
+            customStart={a.customStart} customEnd={a.customEnd}
+            onCustomStart={a.setCustomStart} onCustomEnd={a.setCustomEnd}
+          />
+        }
+      />
       <LoadingSwap loading={a.loading} skeleton={<AnalyticsSkeleton stats={4} />}>
       {() => a.error ? <ErrorState message={a.error} onRetry={a.reload} /> : a.filtered.length === 0 ? (
         <EmptyState title="No posts in this range" text="Change the date range or platform, or publish a post to see it here." />
       ) : (
         <div className="space-y-6">
-          <div className="stagger grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
+          <StatGrid columns={4}>
             <StatCard label="Posts" value={String(a.filtered.length)} tone="primary" />
             <StatCard label="Published" value={String(published)} tone="success" />
             <StatCard label="Content types used" value={String(mix.length)} tone="warning" />
             <StatCard label="Posts with hashtags" value={String(withHashtags)} tone="info" />
-          </div>
+          </StatGrid>
 
           <EngagementCard posts={a.filtered} metrics={a.metrics} failed={a.metricsFailed} platform={a.platform} />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card>
               <CardHeader className="pb-2"><CardTitle>Posts by content type</CardTitle></CardHeader>
               <CardContent>
@@ -122,35 +127,32 @@ export default function ContentAnalyticsPage() {
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <CardTitle>Posts</CardTitle>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className="group/slide relative isolate flex overflow-hidden rounded-lg border border-border">
+                  <Segmented label="Order">
                     {(['newest', 'oldest'] as const).map((o) => (
-                      <button key={o} onClick={() => setOrder(o)} aria-pressed={order === o}
-                        className={`min-h-[40px] px-4 text-sm font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${order === o ? 'bg-primary text-primary-foreground group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:text-primary-foreground' : 'text-muted-foreground hover:bg-secondary'}`}>
+                      <button key={o} onClick={() => setOrder(o)} aria-pressed={order === o} className={segmentItem(order === o, 'capitalize')}>
                         {o}
                       </button>
                     ))}
-                    <SlidingIndicator className="bg-primary" />
-                  </div>
-                  <div className="flex gap-1 flex-wrap">
+                  </Segmented>
+                  <Segmented label="Content type">
                     {['all', ...mix.map((m) => m.type)].map((t) => (
-                      <button key={t} onClick={() => setTypeFilter(t)} aria-pressed={typeFilter === t}
-                        className={`min-h-[40px] rounded-lg px-3 text-sm font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${typeFilter === t ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground hover:bg-accent'}`}>
+                      <button key={t} onClick={() => setTypeFilter(t)} aria-pressed={typeFilter === t} className={segmentItem(typeFilter === t, 'capitalize')}>
                         {t === 'all' ? 'All' : t}
                       </button>
                     ))}
-                  </div>
+                  </Segmented>
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="p-0">
+            <CardContent className="border-t border-border p-0">
               {posts.length === 0 ? (
-                <p className="text-sm text-muted-foreground px-5 py-8 text-center">No posts of this type.</p>
+                <p className="text-sm text-muted-foreground px-6 py-8 text-center">No posts of this type.</p>
               ) : (
                 <div className="divide-y divide-border">
                   {posts.map((post) => {
                     const d = postEventDate(post);
                     return (
-                      <div key={post.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-5 py-4 transition-colors hover:bg-secondary/60 sm:flex-nowrap">
+                      <div key={post.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-6 py-4 transition-colors hover:bg-secondary/60 sm:flex-nowrap">
                         <div className="w-10 h-10 rounded-lg flex-shrink-0 flex items-center justify-center font-bold text-sm text-white"
                           style={{ backgroundColor: platformColor(post.platform) }}>
                           {platformLabel(post.platform)[0].toUpperCase()}

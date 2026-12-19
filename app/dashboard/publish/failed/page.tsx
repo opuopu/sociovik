@@ -11,7 +11,7 @@ import { PageHeader } from '@/components/ux/page-header';
 import { SuccessState, ErrorState } from '@/components/ux/states';
 import { MotionList } from '@/components/ux/motion-list';
 import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
-import { XCircle, RefreshCw, Trash2, AlertTriangle, RotateCcw } from 'lucide-react';
+import { RefreshCw, Trash2, AlertTriangle, RotateCcw } from 'lucide-react';
 
 export default function FailedPage() {
   const { user } = useAuth();
@@ -95,10 +95,9 @@ export default function FailedPage() {
   };
 
   return (
-    <PageContainer className="animate-fade-up max-w-5xl">
+    <PageContainer className="animate-fade-up">
       <PageHeader
         title="Failed Posts"
-        icon={XCircle}
         description={`${posts.length} post${posts.length !== 1 ? 's' : ''} need attention`}
         actions={
           <Button variant="outline" onClick={load}>

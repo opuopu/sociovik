@@ -26,13 +26,14 @@ import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Skeleton } from '@/components/ux/skeleton';
+import { PlatformIcon } from '@/components/marketing/platforms';
 import { Collapse } from '@/components/ux/collapse';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import {
   Send, ChevronDown, Image as ImageIcon, Link as LinkIcon,
-  Hash, Layers, Zap, Check, CheckCircle, Edit3, Heart, MessageCircle, Share2, Repeat2, ThumbsUp,
+  Hash, Layers, Zap, Check, CheckCircle, Heart, MessageCircle, Share2, Repeat2, ThumbsUp,
   Plus, X, Calendar, AlignLeft,
   AlertCircle, Save, Upload,
 } from 'lucide-react';
@@ -533,7 +534,6 @@ export default function ComposePage() {
       <PageHeader
         title="Compose Post"
         description="Create and schedule content across all platforms"
-        icon={Edit3}
       />
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
@@ -841,7 +841,7 @@ export default function ComposePage() {
               pending={publishing}
               disabled={publishing || uploading || selectedAccounts.length === 0 || !content.trim() || textBlocked || mediaBlocked || (scheduleMode === 'queue' && !selectedQueue)}>
               {scheduleMode === 'now' ? (
-                <><Send className="mr-2 h-5 w-5" aria-hidden="true" />Publish to {selectedAccounts.length || '…'} Account{selectedAccounts.length !== 1 ? 's' : ''}</>
+                <><Send className="mr-2 h-5 w-5" aria-hidden="true" />{selectedAccounts.length > 0 ? `Publish to ${selectedAccounts.length} Account${selectedAccounts.length !== 1 ? 's' : ''}` : 'Publish'}</>
               ) : scheduleMode === 'schedule' ? (
                 <><Calendar className="mr-2 h-5 w-5" aria-hidden="true" />Schedule Post</>
               ) : scheduleMode === 'queue' ? (
@@ -854,7 +854,7 @@ export default function ComposePage() {
         </div>
 
         {/* ── Right: Preview ── */}
-        <div className="min-w-0 space-y-6 lg:sticky lg:top-6">
+        <div className="min-w-0 space-y-6 lg:sticky lg:top-[73px]">
           <Panel
             title="Preview"
             aside={
@@ -865,7 +865,7 @@ export default function ComposePage() {
                     className="flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                     <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ring-offset-2 ring-offset-card transition-shadow ${previewPlatform === p ? 'ring-2 ring-primary' : ''}`}
                       style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color ?? FALLBACK_COLOR }}>
-                      {p[0].toUpperCase()}
+                      <PlatformIcon platform={p} className="h-4 w-4" />
                     </span>
                   </button>
                 ))}

@@ -16,7 +16,9 @@ import {
 } from 'lucide-react';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
+import { SectionHeading } from '@/components/ux/section-heading';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Skeleton, SkeletonList } from '@/components/ux/skeleton';
 import { CountUp } from '@/components/ux/count-up';
@@ -69,16 +71,11 @@ function AttentionItem({ icon: Icon, tone, title, children, action }: {
   );
 }
 
-function SectionHeading({ title, href }: { title: string; href?: string }) {
+function ViewAll({ href }: { href: string }) {
   return (
-    <div className="mb-3 flex min-h-10 items-center justify-between gap-3">
-      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
-      {href && (
-        <Button variant="ghost" className="-mr-3 px-3 text-primary" asChild>
-          <Link href={href}>View all <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden="true" /></Link>
-        </Button>
-      )}
-    </div>
+    <Button variant="ghost" className="-mr-3 px-3 text-primary" asChild>
+      <Link href={href}>View all <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden="true" /></Link>
+    </Button>
   );
 }
 
@@ -126,8 +123,8 @@ function ClientDashboard() {
       <PageContainer>
         <Skeleton className="mb-3 h-8 w-48" />
         <Skeleton className="mb-8 h-4 w-64" />
-        <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Skeleton className="h-40 rounded-xl sm:col-span-2" />
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <Skeleton className="col-span-2 h-40 rounded-xl" />
           <Skeleton className="h-40 rounded-xl" />
           <Skeleton className="h-40 rounded-xl" />
         </div>
@@ -138,7 +135,7 @@ function ClientDashboard() {
 
   if (error) {
     return (
-      <PageContainer size="narrow">
+      <PageContainer>
         <Card>
           <ErrorState title="Could not load your dashboard" message={error} onRetry={load} />
         </Card>
@@ -189,9 +186,9 @@ function ClientDashboard() {
       <PageHeader title={`Hey, ${firstName}`} description="Here's your content overview." />
 
       {/* The review task comes first, the numbers around it second */}
-      <div className="stagger mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {pendingCount > 0 ? (
-          <Card className="flex flex-col justify-between gap-5 border-warning/25 bg-warning-soft p-5 sm:col-span-2 sm:flex-row sm:items-end sm:p-6">
+          <Card className="flex flex-col justify-between gap-5 border-warning/25 col-span-2 bg-warning-soft p-5 sm:flex-row sm:items-end sm:p-6">
             <div className="min-w-0">
               <p className="text-5xl font-bold leading-none tabular-nums text-foreground"><CountUp id="pending-review" value={pendingCount} /></p>
               <p className="mt-3 text-base font-semibold text-foreground">{pendingCount === 1 ? 'item is' : 'items are'} waiting for review</p>
@@ -199,7 +196,7 @@ function ClientDashboard() {
             <Button size="lg" className="shrink-0" asChild><Link href="/dashboard/approvals">Review content</Link></Button>
           </Card>
         ) : (
-          <Card className="flex items-center gap-4 p-5 sm:col-span-2 sm:p-6">
+          <Card className="flex col-span-2 items-center gap-4 p-5 sm:p-6">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-success-soft text-success">
               <CheckCircle className="h-6 w-6" aria-hidden="true" />
             </div>
@@ -210,10 +207,10 @@ function ClientDashboard() {
         <StatCard label="Connected Accounts" value={accounts.length} icon={Globe} tone="primary" />
       </div>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Approval queue */}
         <section className="min-w-0 lg:col-span-2">
-          <SectionHeading title="Content Awaiting Your Review" href="/dashboard/approvals" />
+          <SectionHeading title="Content Awaiting Your Review" action={<ViewAll href="/dashboard/approvals" />} />
           <Card className="overflow-hidden">
             {pendingApprovals.length === 0 ? (
               <EmptyState icon={CheckSquare} title="No content pending review" />
@@ -422,10 +419,6 @@ export default function DashboardPage() {
         description={`${workspace ? `${workspace.name} — ` : ''}Your social media command centre.`}
         actions={
           <>
-            <Button variant="outline" onClick={handleRefresh} pending={refreshing}>
-              <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
-              Refresh
-            </Button>
             {primaryAction && (
               <Button asChild>
                 <Link href={primaryAction.href}>
@@ -433,6 +426,9 @@ export default function DashboardPage() {
                 </Link>
               </Button>
             )}
+            <Button variant="outline" size="icon" onClick={handleRefresh} pending={refreshing} aria-label="Refresh" title="Refresh">
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            </Button>
           </>
         }
       />
@@ -499,7 +495,7 @@ export default function DashboardPage() {
       </nav>
 
       {/* Stats grid */}
-      <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <StatGrid columns={4}>
         {statCards.map((card) => (
           <StatCard
             key={card.label}
@@ -518,12 +514,12 @@ export default function DashboardPage() {
             ) : card.sub}
           />
         ))}
-      </div>
+      </StatGrid>
 
-      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-6">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Recent generations */}
         <section className={`min-w-0 ${showAgencyStats ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
-          <SectionHeading title="Recent Generations" href="/dashboard/history" />
+          <SectionHeading title="Recent Generations" action={<ViewAll href="/dashboard/history" />} />
           <Card className="overflow-hidden">
             <LoadingSwap loading={loadingStats} skeleton={<SkeletonList count={4} />}>
               {() => loadError && recentGenerations.length === 0 ? (
@@ -593,7 +589,7 @@ export default function DashboardPage() {
       </div>
 
       {plan === 'free' && (
-        <div className="on-dark mt-8 flex flex-col items-start justify-between gap-5 rounded-xl bg-sidebar p-6 text-sidebar-foreground sm:flex-row sm:items-center">
+        <div className="on-dark mt-6 flex flex-col items-start justify-between gap-5 rounded-xl bg-sidebar p-6 text-sidebar-foreground sm:flex-row sm:items-center">
           <div className="min-w-0">
             <p className="text-lg font-semibold">Unlock unlimited growth</p>
             <p className="mt-1 text-sm leading-relaxed text-sidebar-foreground/80">Upgrade to {PLAN_CONFIG.essential.name} for {PLAN_CONFIG.essential.monthlyTokens.toLocaleString('en-IN')} tokens/month and advanced AI features.</p>

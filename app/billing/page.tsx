@@ -221,7 +221,7 @@ export default function BillingPage() {
       <PageHeader title="Billing & Subscription" description="Manage your plan, payments, and billing history." />
 
       {/* Current plan */}
-      <Card className="mb-10">
+      <Card className="mb-6">
         <CardHeader className="pb-4">
           <CardTitle>Current plan</CardTitle>
         </CardHeader>
@@ -267,15 +267,15 @@ export default function BillingPage() {
       </Card>
 
       {/* Plan selector */}
-      <div className="mb-10">
-        <h2 className="mb-5 text-lg font-semibold text-foreground">Available plans</h2>
+      <div className="mb-6">
+        <h2 className="mb-3 text-lg font-semibold text-foreground">Available plans</h2>
         {!PAYMENTS_ENABLED && (
           <div className="mb-6 flex items-center gap-3 rounded-xl bg-warning-soft p-4 text-sm font-medium text-warning">
             <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
             {PAYMENTS_OFF_MESSAGE}
           </div>
         )}
-        <div className="stagger grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {planOrder.map((plan) => {
             const config = PLAN_CONFIG[plan];
             const isCurrent = plan === currentPlan;
@@ -337,7 +337,7 @@ export default function BillingPage() {
 
       {/* Security notice */}
       {PAYMENTS_ENABLED && (
-        <div className="mb-10 flex items-center gap-3 rounded-xl bg-muted p-4 text-sm text-muted-foreground">
+        <div className="mb-6 flex items-center gap-3 rounded-xl bg-muted p-4 text-sm text-muted-foreground">
           <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
           Payments are securely processed by Razorpay. We never store your card details.
         </div>

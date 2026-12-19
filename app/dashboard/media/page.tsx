@@ -13,8 +13,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { MotionList } from '@/components/ux/motion-list';
-import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { Spinner } from '@/components/ux/spinner';
 import { EmptyState } from '@/components/ux/states';
 import {
@@ -186,8 +187,16 @@ export default function MediaPage() {
       />
       <PageHeader
         title="Media Library"
-        icon={Image}
-        description={<>{items.length} assets in your workspace.</>}
+        description={
+          <>
+            {items.length} assets in your workspace.
+            {canUpload && (
+              <span className="block">
+                Drag files anywhere onto this page, or use Upload. JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Anyone with a file&apos;s link can open it.
+              </span>
+            )}
+          </>
+        }
         actions={
           canUpload ? (
             <>
@@ -203,39 +212,34 @@ export default function MediaPage() {
         }
       />
 
-      {canUpload && (
-        <p className="mb-4 text-sm text-muted-foreground">
-          Drag files anywhere onto this page, or use Upload. JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Anyone with a file&apos;s link can open it.
-        </p>
-      )}
       {uploading && (
-        <div className="mb-4 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadPercent}>
+        <div className="mb-6 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadPercent}>
           <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${uploadPercent}%` }} />
         </div>
       )}
       {errors.length > 0 && (
-        <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
+        <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
           <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
           <ul className="min-w-0 flex-1 space-y-1 break-words">{errors.map((msg, i) => <li key={i}>{msg}</li>)}</ul>
           <button onClick={() => setErrors([])} aria-label="Dismiss errors" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background/60"><X className="h-4 w-4" /></button>
         </div>
       )}
       {notice && (
-        <div role="status" className="mb-4 flex items-start gap-2 rounded-lg bg-success-soft p-3 text-sm text-success">
+        <div role="status" className="mb-6 flex items-start gap-2 rounded-lg bg-success-soft p-3 text-sm text-success">
           <span className="min-w-0 flex-1 break-words">{notice}</span>
           <button onClick={() => setNotice('')} aria-label="Dismiss message" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background/60"><X className="h-4 w-4" /></button>
         </div>
       )}
 
-      <div className="stagger mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <StatGrid columns={4} className="mb-6">
         <StatCard label="Images" value={typeCounts.image} icon={Image} tone="info" />
         <StatCard label="Videos" value={typeCounts.video} icon={Film} tone="primary" />
         <StatCard label="Documents" value={typeCounts.document} icon={FileText} tone="warning" />
         <StatCard label="AI Generated" value={typeCounts.ai} icon={Tag} tone="success" />
-      </div>
+      </StatGrid>
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
+        <div className="relative min-w-[180px] flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input placeholder="Search media..." aria-label="Search media" value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 pl-9 text-sm" />
         </div>
@@ -249,13 +253,14 @@ export default function MediaPage() {
             <SelectItem value="audio">Audio</SelectItem>
           </SelectContent>
         </Select>
-        <div className="group/slide relative isolate flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="View mode">
-          <button onClick={() => setViewMode('grid')} aria-label="Grid view" aria-pressed={viewMode === 'grid'}
-            className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${viewMode === 'grid' ? 'bg-background text-foreground shadow-card group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none' : 'text-muted-foreground hover:text-foreground'}`}><Grid className="h-4 w-4" /></button>
-          <button onClick={() => setViewMode('list')} aria-label="List view" aria-pressed={viewMode === 'list'}
-            className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${viewMode === 'list' ? 'bg-background text-foreground shadow-card group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none' : 'text-muted-foreground hover:text-foreground'}`}><List className="h-4 w-4" /></button>
-          <SlidingIndicator className="rounded-md bg-background shadow-card" />
-        </div>
+        <Segmented label="View mode" className="shrink-0">
+          <button onClick={() => setViewMode('grid')} aria-label="Grid view" aria-pressed={viewMode === 'grid'} className={segmentItem(viewMode === 'grid', 'w-9 px-0 sm:px-0')}>
+            <Grid className="h-4 w-4" />
+          </button>
+          <button onClick={() => setViewMode('list')} aria-label="List view" aria-pressed={viewMode === 'list'} className={segmentItem(viewMode === 'list', 'w-9 px-0 sm:px-0')}>
+            <List className="h-4 w-4" />
+          </button>
+        </Segmented>
         <Button variant="outline" onClick={loadItems} aria-label="Refresh media" className="h-10 w-10 px-0">
           <RefreshCw className="h-4 w-4" />
         </Button>

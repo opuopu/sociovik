@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { WorkspaceProvider } from '@/lib/workspace-context';
 import { Sidebar } from '@/components/sidebar';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { PageContainer } from '@/components/ux/page-container';
 import { SkeletonStatsRow } from '@/components/ux/skeleton';
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
@@ -25,10 +26,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <div className="hidden w-64 flex-shrink-0 bg-sidebar lg:block" />
         <div className="min-w-0 flex-1">
           <div className="h-14 border-b border-border bg-background" />
-          <div className="p-4 sm:p-6 lg:p-8">
+          <PageContainer>
             <div className="mb-6 h-8 w-48 animate-pulse rounded-lg bg-border" />
-            <SkeletonStatsRow count={3} />
-          </div>
+            <SkeletonStatsRow count={4} />
+          </PageContainer>
         </div>
       </div>
     );
@@ -42,7 +43,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       <main
         id="main-content"
         tabIndex={-1}
-        className="min-w-0 flex-1 overflow-y-auto scrollbar-thin focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+        className="min-w-0 page-scroller flex-1 overflow-y-auto scrollbar-thin focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
       >
         <ErrorBoundary fallbackLabel="Dashboard section failed to load">
           {children}

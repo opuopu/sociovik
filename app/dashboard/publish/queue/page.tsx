@@ -252,7 +252,7 @@ export default function QueuePage() {
         <div className="flex flex-col gap-6 lg:flex-row">
           {/* Queue list */}
           <div className="lg:w-60 lg:shrink-0">
-            <h2 className="mb-2 px-1 text-sm font-semibold text-muted-foreground">Queues</h2>
+            <h2 className="mb-2 text-sm font-semibold text-muted-foreground lg:sr-only">Queues</h2>
             <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 lg:grid-cols-1">
               {queues.map((q) => (
                 <button key={q.id} onClick={() => setActiveQueue(q.id)} aria-pressed={activeQueue === q.id}

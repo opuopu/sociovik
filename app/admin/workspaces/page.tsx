@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
@@ -88,24 +89,23 @@ export default function AdminWorkspacesPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        icon={Layers}
         title="All Workspaces"
         description={loadError ? 'Every workspace on the platform.' : `${workspaces.length} workspaces on the platform.`}
         actions={
-          <Button variant="outline" size="sm" onClick={loadWorkspaces}>
+          <Button variant="outline" onClick={loadWorkspaces}>
             <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Refresh
           </Button>
         }
       />
 
-      <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <StatGrid columns={4} className="mb-6">
         <StatCard label="Total Workspaces" value={loadError ? '–' : workspaces.length} tone="primary" icon={Layers} loading={loading} />
         <StatCard label="Free Workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'free').length} icon={Building} loading={loading} />
         <StatCard label="Essential Workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'essential').length} tone="info" icon={Building} loading={loading} />
         <StatCard label="Premium+ Workspaces" value={loadError ? '–' : workspaces.filter((w) => ['premium','ultimate'].includes(w.plan)).length} tone="success" icon={Building} loading={loading} />
-      </div>
+      </StatGrid>
 
-      <div className="mb-5">
+      <div className="mb-6">
         <div className="relative sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input placeholder="Search workspaces..." aria-label="Search workspaces" value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 pl-9 text-sm" />
@@ -139,17 +139,17 @@ export default function AdminWorkspacesPage() {
                     </div>
                   </div>
                   <div className="hidden items-center gap-4 text-center sm:flex">
-                    <div>
+                    <div className="w-16">
                       <p className="text-sm font-bold text-foreground">{ws.member_count ?? '–'}</p>
                       <p className="text-xs text-muted-foreground">Members</p>
                     </div>
-                    <div>
+                    <div className="w-16">
                       <p className="text-sm font-bold text-foreground">{ws.client_count ?? '–'}</p>
                       <p className="text-xs text-muted-foreground">Clients</p>
                     </div>
                   </div>
-                  <PlanBadge plan={ws.plan} />
-                  <span className="hidden text-xs text-muted-foreground sm:block">
+                  <div className="sm:w-24"><PlanBadge plan={ws.plan} /></div>
+                  <span className="hidden w-28 text-right text-xs text-muted-foreground sm:block">
                     <Clock className="mr-0.5 inline h-3 w-3" aria-hidden="true" />
                     {new Date(ws.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                   </span>

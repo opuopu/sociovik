@@ -160,7 +160,6 @@ export default function ClientReviewLinksPage() {
       <PageHeader
         title="Client review links"
         description="Links that let clients review content without logging in"
-        icon={LinkIcon}
         actions={
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />New Review Link
@@ -174,7 +173,7 @@ export default function ClientReviewLinksPage() {
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {(Object.entries(STATUS_CONFIG) as [string, any][]).map(([status, cfg]) => (
           <button key={status} type="button" aria-pressed={filterStatus === status} onClick={() => setFilterStatus(filterStatus === status ? 'all' : status)}
-            className={`rounded-xl border bg-card p-4 text-left shadow-card transition-[border-color,box-shadow] hover:shadow-card-hover ${filterStatus === status ? 'border-primary ring-1 ring-primary' : 'border-border/70'}`}>
+            className={`flex flex-col justify-between rounded-xl border bg-card p-4 text-left shadow-card transition-[border-color,box-shadow] hover:shadow-card-hover ${filterStatus === status ? 'border-primary ring-1 ring-primary' : 'border-border/70'}`}>
             <span className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
               <cfg.icon className={`h-4 w-4 shrink-0 ${cfg.color}`} aria-hidden="true" />{cfg.label}
             </span>

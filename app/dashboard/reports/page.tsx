@@ -614,7 +614,6 @@ export default function ReportsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Reports"
-        icon={FileBarChart}
         description="Build and export reports from your publishing history."
         actions={canManage && (
           <>
@@ -630,16 +629,16 @@ export default function ReportsPage() {
       />
 
       {actionError && (
-        <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
+        <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
           <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" /> {actionError}
         </div>
       )}
 
       {/* Tabs */}
-      <div role="tablist" aria-label="Report sections" className="group/slide relative isolate mb-6 flex gap-1 overflow-x-auto border-b border-border scrollbar-none">
+      <div role="tablist" aria-label="Report sections" className="group/slide relative isolate mb-6 flex gap-6 overflow-x-auto border-b border-border scrollbar-none">
         {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id as typeof tab)}
-            className={`flex min-h-[48px] flex-shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            className={`flex min-h-[48px] flex-shrink-0 items-center gap-2 whitespace-nowrap border-b-2 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
               tab === t.id ? 'border-primary text-primary group-data-[slide=ready]/slide:border-transparent' : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}>
             <t.icon className="h-4 w-4" />{t.label}
@@ -904,7 +903,7 @@ export default function ReportsPage() {
 
       {/* ── Scheduled Tab ──────────────────────────────────────── */}
       {tab === 'scheduled' && (
-        <div className="space-y-4">
+        <div className="space-y-6">
           {!emailConnected && (
             <div className="flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-sm text-warning">
               <Info className="mt-0.5 h-4 w-4 flex-shrink-0" />
@@ -917,7 +916,7 @@ export default function ReportsPage() {
           ) : scheduled.length === 0 ? (
             <EmptyState title="No scheduled reports" text={emailConnected ? 'Use the Schedule button to email a report regularly.' : `${NO_EMAIL_REASON}, so reports cannot be scheduled yet.`} />
           ) : (
-            <MotionList className="space-y-4">
+            <MotionList className="space-y-3">
             {scheduled.map((s) => (
               <div key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:flex-nowrap">
                 <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg ${s.is_active ? 'bg-accent' : 'bg-secondary'}`}>

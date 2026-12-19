@@ -29,6 +29,7 @@ import { SkeletonList } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
 import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import type { WorkspaceRole } from '@/lib/workspace-context';
 
 const LABEL = 'mb-1.5 block text-sm font-medium text-foreground';
@@ -184,7 +185,6 @@ function TeamPageInner() {
       <PageHeader
         title="Team"
         description="Manage your workspace members, roles and permissions."
-        icon={Users}
         actions={canManage && (
           <Button onClick={() => setInviteOpen(true)}>
             <Plus className="mr-2 h-4 w-4" /> Invite Member
@@ -193,15 +193,15 @@ function TeamPageInner() {
       />
 
       {/* Stats */}
-      <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <StatGrid columns={4} className="mb-6">
         {(['admin','manager','content_creator','client'] as WorkspaceRole[]).map((r) => {
           const count = members.filter((m) => m.role === r && m.status === 'active').length;
           return <StatCard key={r} label={ROLE_LABELS[r]} value={count} loading={loading} />;
         })}
-      </div>
+      </StatGrid>
 
       {/* Search */}
-      <div className="mb-4 flex items-center gap-3">
+      <div className="mb-6 flex items-center gap-3">
         <div className="relative flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
@@ -255,6 +255,7 @@ function TeamPageInner() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
+                      <div className="sm:w-40">
                       {canManage && !isCurrentUser && !isOwnerRow ? (
                         <Select value={member.role} onValueChange={(v) => handleRoleChange(member.id, v as WorkspaceRole)}>
                           <SelectTrigger aria-label="Role" className={`w-40 text-xs font-semibold ${rColors.bg} ${rColors.text} ${rColors.border}`}>
@@ -271,13 +272,17 @@ function TeamPageInner() {
                           {isOwnerRow ? 'Owner' : ROLE_LABELS[member.role]}
                         </Badge>
                       )}
+                      </div>
 
-                      <Badge variant={STATUS_VARIANTS[member.status]} className="capitalize">{member.status}</Badge>
+                      <div className="sm:w-24">
+                        <Badge variant={STATUS_VARIANTS[member.status]} className="capitalize">{member.status}</Badge>
+                      </div>
 
                       <span className="hidden w-24 text-right text-xs text-muted-foreground sm:block">
                         {new Date(member.joined_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                       </span>
 
+                      {canManage && (isCurrentUser || isOwnerRow) && <span className="hidden w-10 sm:block" aria-hidden="true" />}
                       {canManage && !isCurrentUser && !isOwnerRow && (
                         <div className="relative">
                           <Button
