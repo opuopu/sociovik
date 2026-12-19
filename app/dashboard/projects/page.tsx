@@ -12,6 +12,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { RouteGuard } from '@/components/route-guard';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { MotionList } from '@/components/ux/motion-list';
+import { EmptyState } from '@/components/ux/states';
+import { SkeletonGrid } from '@/components/ux/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   FolderOpen, Plus, Search, MoreHorizontal, Calendar, Building,
@@ -37,10 +43,10 @@ interface ClientOption {
 }
 
 const STATUS_CONFIG = {
-  active:    { icon: Circle, bg: 'bg-green-50', text: 'text-green-700', border: 'border-green-200', label: 'Active' },
-  paused:    { icon: Pause,  bg: 'bg-yellow-50', text: 'text-yellow-700', border: 'border-yellow-200', label: 'Paused' },
-  completed: { icon: CheckCircle2, bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', label: 'Completed' },
-  archived:  { icon: Archive, bg: 'bg-gray-50', text: 'text-gray-600', border: 'border-gray-200', label: 'Archived' },
+  active:    { icon: Circle, bg: 'bg-success-soft', text: 'text-success', border: 'border-transparent', label: 'Active' },
+  paused:    { icon: Pause,  bg: 'bg-warning-soft', text: 'text-warning', border: 'border-transparent', label: 'Paused' },
+  completed: { icon: CheckCircle2, bg: 'bg-info-soft', text: 'text-info', border: 'border-transparent', label: 'Completed' },
+  archived:  { icon: Archive, bg: 'bg-secondary', text: 'text-muted-foreground', border: 'border-transparent', label: 'Archived' },
 };
 
 const PROJECT_COLORS = ['#3B82F6','#10B981','#F59E0B','#EF4444','#8B5CF6','#EC4899','#14B8A6','#F97316'];
@@ -85,6 +91,7 @@ function ProjectsPageInner() {
   const resetForm = () => setForm({ name: '', description: '', client_id: 'none', status: 'active', due_date: '', color: PROJECT_COLORS[0] });
 
   const openEdit = (p: Project) => {
+    setActionId(null);
     setEditProject(p);
     setForm({ name: p.name, description: p.description ?? '', client_id: p.client_id ?? 'none', status: p.status as 'active', due_date: p.due_date ?? '', color: p.color });
     setCreateOpen(true);
@@ -113,7 +120,7 @@ function ProjectsPageInner() {
       toast({ title: 'Could not save project', description: errMsg, variant: 'destructive' });
       return;
     }
-    toast({ title: editProject ? 'Project updated' : 'Project created' });
+    toast({ title: editProject ? 'Project updated' : 'Project created', variant: 'success' });
     setCreateOpen(false);
     setEditProject(null);
     resetForm();
@@ -127,7 +134,7 @@ function ProjectsPageInner() {
       toast({ title: 'Could not change project status', description: error?.message ?? 'No project was updated. You may not have permission.', variant: 'destructive' });
       return;
     }
-    toast({ title: 'Project status updated' });
+    toast({ title: 'Project status updated', variant: 'success' });
     loadData();
   };
 
@@ -137,76 +144,67 @@ function ProjectsPageInner() {
   );
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in">
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <FolderOpen className="w-6 h-6 text-blue-600" /> Projects
-          </h1>
-          <p className="text-gray-500 mt-1 text-sm">{projects.filter((p) => p.status === 'active').length} active projects.</p>
-        </div>
-        {canManage && (
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => { resetForm(); setEditProject(null); setCreateOpen(true); }}>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Projects"
+        icon={FolderOpen}
+        description={`${projects.filter((p) => p.status === 'active').length} active projects.`}
+        actions={canManage && (
+          <Button onClick={() => { resetForm(); setEditProject(null); setCreateOpen(true); }}>
             <Plus className="w-4 h-4 mr-1.5" /> New Project
           </Button>
         )}
-      </div>
+      />
 
-      <div className="flex items-center gap-3 mb-5">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <Input placeholder="Search projects..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-9 border-gray-200 text-sm" />
+      <div className="flex items-center gap-3 mb-6">
+        <div className="relative flex-1 sm:max-w-sm">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
+          <Input placeholder="Search projects..." aria-label="Search projects" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-10 text-sm" />
         </div>
-        <Button variant="outline" size="sm" onClick={loadData} className="h-9 border-gray-200">
-          <RefreshCw className="w-3.5 h-3.5" />
+        <Button variant="outline" size="icon" onClick={loadData} aria-label="Refresh projects">
+          <RefreshCw className="w-4 h-4" />
         </Button>
       </div>
 
-      {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-      ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mb-4">
-            <FolderOpen className="w-8 h-8 text-blue-300" />
-          </div>
-          <p className="text-base font-semibold text-gray-700 mb-1">{search ? 'No projects found' : 'No projects yet'}</p>
-          <p className="text-sm text-gray-400 mb-4">Create your first project to organise campaigns and content.</p>
-          {canManage && !search && (
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => { resetForm(); setCreateOpen(true); }}>
-              <Plus className="w-4 h-4 mr-1.5" /> Create First Project
-            </Button>
-          )}
-        </div>
+      <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading projects"><SkeletonGrid /></div>}>
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={FolderOpen}
+          title={search ? 'No projects found' : 'No projects yet'}
+          description={search ? 'Try a different search term.' : 'Create your first project to organise campaigns and content.'}
+          actionLabel={canManage && !search ? 'Create First Project' : undefined}
+          onAction={canManage && !search ? () => { resetForm(); setCreateOpen(true); } : undefined}
+        />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <MotionList className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {filtered.map((project) => {
             const sc = STATUS_CONFIG[project.status];
             return (
-              <Card key={project.id} className="border-gray-100 shadow-none hover:shadow-sm transition-all group">
-                <CardContent className="p-5">
+              <Card key={project.id} className="h-full">
+                <CardContent className="flex h-full flex-col p-5">
                   <div className="flex items-start justify-between mb-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-2.5 h-10 rounded-full flex-shrink-0" style={{ backgroundColor: project.color }} />
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="w-1.5 h-10 rounded-full flex-shrink-0" style={{ backgroundColor: project.color }} />
                       <div className="min-w-0">
-                        <p className="font-semibold text-gray-900 text-sm truncate">{project.name}</p>
+                        <p className="font-semibold text-foreground text-base truncate">{project.name}</p>
                         {project.client?.company_name && (
-                          <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
-                            <Building className="w-3 h-3" />{project.client.company_name}
+                          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+                            <Building className="w-3.5 h-3.5" />{project.client.company_name}
                           </p>
                         )}
                       </div>
                     </div>
                     {canManage && (
                       <div className="relative">
-                        <button onClick={() => setActionId(actionId === project.id ? null : project.id)} className="p-1 rounded-md text-gray-300 hover:text-gray-500 hover:bg-gray-100 opacity-0 group-hover:opacity-100 transition-all">
+                        <button onClick={() => setActionId(actionId === project.id ? null : project.id)} aria-label={`Actions for ${project.name}`} className="flex h-10 w-10 -mr-2 -mt-2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                           <MoreHorizontal className="w-4 h-4" />
                         </button>
                         {actionId === project.id && (
-                          <div className="absolute right-0 top-full mt-1 bg-white border border-gray-100 rounded-xl shadow-lg z-20 py-1 w-36">
-                            <button onClick={() => openEdit(project)} className="w-full text-left px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50 flex items-center gap-2"><Edit2 className="w-3.5 h-3.5" />Edit</button>
-                            {project.status === 'active' && <button onClick={() => handleStatusChange(project.id, 'paused')} className="w-full text-left px-3 py-1.5 text-xs text-yellow-600 hover:bg-yellow-50 flex items-center gap-2"><Pause className="w-3.5 h-3.5" />Pause</button>}
-                            {project.status === 'paused' && <button onClick={() => handleStatusChange(project.id, 'active')} className="w-full text-left px-3 py-1.5 text-xs text-green-600 hover:bg-green-50 flex items-center gap-2"><Circle className="w-3.5 h-3.5" />Activate</button>}
-                            {project.status !== 'completed' && <button onClick={() => handleStatusChange(project.id, 'completed')} className="w-full text-left px-3 py-1.5 text-xs text-blue-600 hover:bg-blue-50 flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5" />Complete</button>}
+                          <div className="absolute right-0 top-full mt-1 bg-popover border border-border rounded-xl shadow-float z-20 py-1 w-40 animate-scale-in">
+                            <button onClick={() => openEdit(project)} className="w-full text-left px-3 min-h-10 text-sm text-foreground hover:bg-muted flex items-center gap-2"><Edit2 className="w-3.5 h-3.5" />Edit</button>
+                            {project.status === 'active' && <button onClick={() => handleStatusChange(project.id, 'paused')} className="w-full text-left px-3 min-h-10 text-sm text-warning hover:bg-warning-soft flex items-center gap-2"><Pause className="w-3.5 h-3.5" />Pause</button>}
+                            {project.status === 'paused' && <button onClick={() => handleStatusChange(project.id, 'active')} className="w-full text-left px-3 min-h-10 text-sm text-success hover:bg-success-soft flex items-center gap-2"><Circle className="w-3.5 h-3.5" />Activate</button>}
+                            {project.status !== 'completed' && <button onClick={() => handleStatusChange(project.id, 'completed')} className="w-full text-left px-3 min-h-10 text-sm text-info hover:bg-info-soft flex items-center gap-2"><CheckCircle2 className="w-3.5 h-3.5" />Complete</button>}
                           </div>
                         )}
                       </div>
@@ -214,14 +212,14 @@ function ProjectsPageInner() {
                   </div>
 
                   {project.description && (
-                    <p className="text-xs text-gray-500 mb-3 line-clamp-2">{project.description}</p>
+                    <p className="text-sm text-muted-foreground mb-3 line-clamp-2">{project.description}</p>
                   )}
 
-                  <div className="flex items-center justify-between">
-                    <Badge className={`text-[10px] border ${sc.bg} ${sc.text} ${sc.border}`}>{sc.label}</Badge>
+                  <div className="mt-auto flex items-center justify-between pt-1">
+                    <Badge className={`${sc.bg} ${sc.text} ${sc.border}`}>{sc.label}</Badge>
                     {project.due_date && (
-                      <span className="text-xs text-gray-400 flex items-center gap-1">
-                        <Calendar className="w-3 h-3" />
+                      <span className="text-xs text-muted-foreground flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5" />
                         {new Date(project.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                       </span>
                     )}
@@ -230,26 +228,27 @@ function ProjectsPageInner() {
               </Card>
             );
           })}
-        </div>
+        </MotionList>
       )}
+      </LoadingSwap>
 
       <Dialog open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) { setEditProject(null); resetForm(); } }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader><DialogTitle>{editProject ? 'Edit Project' : 'New Project'}</DialogTitle></DialogHeader>
           <div className="space-y-4 mt-2">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Project Name *</label>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Summer Campaign 2026" className="h-10 border-gray-200" />
+              <label htmlFor="project-project-name" className="text-sm font-semibold text-foreground mb-1.5 block">Project Name *</label>
+              <Input id="project-project-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Summer Campaign 2026" className="h-10" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Description</label>
-              <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} className="border-gray-200 resize-none text-sm" />
+              <label htmlFor="project-description" className="text-sm font-semibold text-foreground mb-1.5 block">Description</label>
+              <Textarea id="project-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} className="resize-none text-sm" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Client</label>
+                <label htmlFor="project-client" className="text-sm font-semibold text-foreground mb-1.5 block">Client</label>
                 <Select value={form.client_id} onValueChange={(v) => setForm({ ...form, client_id: v })}>
-                  <SelectTrigger className="h-10 border-gray-200"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectTrigger id="project-client" className="h-10"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
                     {clientOptions.map((c) => <SelectItem key={c.id} value={c.id}>{c.company_name}</SelectItem>)}
@@ -257,28 +256,28 @@ function ProjectsPageInner() {
                 </Select>
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Due Date</label>
-                <Input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} className="h-10 border-gray-200" />
+                <label htmlFor="project-due-date" className="text-sm font-semibold text-foreground mb-1.5 block">Due Date</label>
+                <Input id="project-due-date" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} className="h-10" />
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-2 block">Project Color</label>
+              <label className="text-sm font-semibold text-foreground mb-2 block">Project Color</label>
               <div className="flex gap-2 flex-wrap">
                 {PROJECT_COLORS.map((c) => (
-                  <button key={c} onClick={() => setForm({ ...form, color: c })} className={`w-6 h-6 rounded-full transition-all ${form.color === c ? 'ring-2 ring-offset-1 ring-gray-400 scale-110' : 'hover:scale-105'}`} style={{ backgroundColor: c }} />
+                  <button key={c} aria-label={`Colour ${c}`} aria-pressed={form.color === c} onClick={() => setForm({ ...form, color: c })} className={`w-10 h-10 rounded-full transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${form.color === c ? 'ring-2 ring-offset-2 ring-foreground scale-110' : 'hover:scale-105'}`} style={{ backgroundColor: c }} />
                 ))}
               </div>
             </div>
             <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => { setCreateOpen(false); setEditProject(null); resetForm(); }}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleSave} disabled={!form.name.trim() || saving}>
-                {saving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : (editProject ? 'Save Changes' : 'Create Project')}
+              <Button variant="outline" className="flex-1 h-10" onClick={() => { setCreateOpen(false); setEditProject(null); resetForm(); }}>Cancel</Button>
+              <Button className="flex-1 h-10" pending={saving} onClick={handleSave} disabled={!form.name.trim() || saving}>
+                {editProject ? 'Save Changes' : 'Create Project'}
               </Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }
 

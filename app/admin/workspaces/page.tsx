@@ -3,13 +3,19 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { StatCard } from '@/components/ux/stat-card';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { SkeletonList } from '@/components/ux/skeleton';
+import { MotionList } from '@/components/ux/motion-list';
+import { PlanBadge } from '@/components/ux/plan-badge';
 import { useToast } from '@/hooks/use-toast';
 import {
-  Layers, Search, RefreshCw, Globe, Users, Calendar,
-  Building, Clock, Trash2, Eye
+  Layers, Search, RefreshCw, Globe, Building, Clock, Trash2
 } from 'lucide-react';
 
 interface Workspace {
@@ -20,8 +26,9 @@ interface Workspace {
   industry: string | null;
   plan: string;
   created_at: string;
-  member_count?: number;
-  client_count?: number;
+  // null means the count could not be loaded; it must not look like zero.
+  member_count?: number | null;
+  client_count?: number | null;
 }
 
 export default function AdminWorkspacesPage() {
@@ -29,13 +36,15 @@ export default function AdminWorkspacesPage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadWorkspaces = async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('workspaces')
       .select('*')
       .order('created_at', { ascending: false });
 
+    setLoadError(error ? error.message : null);
     if (!data) { setLoading(false); return; }
 
     // Enrich with counts
@@ -45,7 +54,7 @@ export default function AdminWorkspacesPage() {
           supabase.from('workspace_members').select('id', { count: 'exact' }).eq('workspace_id', ws.id),
           supabase.from('clients').select('id', { count: 'exact' }).eq('workspace_id', ws.id),
         ]);
-        return { ...ws, member_count: membersRes.count ?? 0, client_count: clientsRes.count ?? 0 };
+        return { ...ws, member_count: membersRes.error ? null : membersRes.count ?? 0, client_count: clientsRes.error ? null : clientsRes.count ?? 0 };
       })
     );
 
@@ -66,7 +75,7 @@ export default function AdminWorkspacesPage() {
         variant: 'destructive',
       });
     } else {
-      toast({ title: 'Workspace deleted' });
+      toast({ title: 'Workspace deleted', variant: 'success' });
     }
     loadWorkspaces();
   };
@@ -76,102 +85,88 @@ export default function AdminWorkspacesPage() {
     (ws.industry ?? '').toLowerCase().includes(search.toLowerCase())
   );
 
-  const planBadge: Record<string, string> = {
-    free: 'bg-gray-100 text-gray-600',
-    essential: 'bg-blue-50 text-blue-700',
-    premium: 'bg-blue-600 text-white',
-    ultimate: 'bg-gray-900 text-white',
-  };
-
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in">
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Layers className="w-6 h-6 text-amber-600" /> All Workspaces
-          </h1>
-          <p className="text-gray-500 mt-1 text-sm">{workspaces.length} workspaces on the platform.</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={loadWorkspaces} className="h-9 border-gray-200">
-          <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
-        </Button>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        icon={Layers}
+        title="All Workspaces"
+        description={loadError ? 'Every workspace on the platform.' : `${workspaces.length} workspaces on the platform.`}
+        actions={
+          <Button variant="outline" size="sm" onClick={loadWorkspaces}>
+            <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Refresh
+          </Button>
+        }
+      />
+
+      <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <StatCard label="Total Workspaces" value={loadError ? '–' : workspaces.length} tone="primary" icon={Layers} loading={loading} />
+        <StatCard label="Free Workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'free').length} icon={Building} loading={loading} />
+        <StatCard label="Essential Workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'essential').length} tone="info" icon={Building} loading={loading} />
+        <StatCard label="Premium+ Workspaces" value={loadError ? '–' : workspaces.filter((w) => ['premium','ultimate'].includes(w.plan)).length} tone="success" icon={Building} loading={loading} />
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-        {[
-          { label: 'Total', count: workspaces.length, bg: 'bg-blue-50', text: 'text-blue-700' },
-          { label: 'Free', count: workspaces.filter((w) => w.plan === 'free').length, bg: 'bg-gray-50', text: 'text-gray-600' },
-          { label: 'Essential', count: workspaces.filter((w) => w.plan === 'essential').length, bg: 'bg-blue-50', text: 'text-blue-700' },
-          { label: 'Premium+', count: workspaces.filter((w) => ['premium','ultimate'].includes(w.plan)).length, bg: 'bg-indigo-50', text: 'text-indigo-700' },
-        ].map((s) => (
-          <Card key={s.label} className="border-gray-100 shadow-none">
-            <CardContent className={`p-4 ${s.bg} rounded-xl`}>
-              <p className={`text-2xl font-bold ${s.text}`}>{s.count}</p>
-              <p className={`text-xs ${s.text} opacity-80`}>{s.label} Workspaces</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <div className="flex items-center gap-3 mb-5">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <Input placeholder="Search workspaces..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-9 border-gray-200 text-sm" />
+      <div className="mb-5">
+        <div className="relative sm:max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input placeholder="Search workspaces..." aria-label="Search workspaces" value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 pl-9 text-sm" />
         </div>
       </div>
 
-      <Card className="border-gray-100 shadow-none">
+      <Card>
         <CardContent className="p-0">
-          {loading ? (
-            <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList /></div>}>
+          {loadError ? (
+            <div role="alert"><ErrorState title="Could not load workspaces" message={loadError} onRetry={loadWorkspaces} /></div>
           ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <Layers className="w-10 h-10 text-gray-200 mb-3" />
-              <p className="text-sm text-gray-500">No workspaces found.</p>
-            </div>
+            <EmptyState icon={Layers} title="No workspaces found." />
           ) : (
-            <div className="divide-y divide-gray-50">
+            <MotionList className="divide-y divide-border/70">
               {filtered.map((ws) => (
-                <div key={ws.id} className="flex items-center gap-4 px-5 py-4 hover:bg-gray-50 transition-colors group">
-                  <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
+                <div key={ws.id} className="group flex items-center gap-3 px-4 py-4 transition-colors hover:bg-muted sm:gap-4 sm:px-5">
+                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
                     {ws.name[0].toUpperCase()}
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-gray-900 truncate">{ws.name}</p>
-                    <div className="flex items-center gap-3 mt-0.5">
-                      {ws.industry && <span className="text-xs text-gray-400">{ws.industry}</span>}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-foreground">{ws.name}</p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3">
+                      {ws.industry && <span className="text-xs text-muted-foreground">{ws.industry}</span>}
                       {ws.website && (
-                        <span className="text-xs text-gray-400 flex items-center gap-0.5">
-                          <Globe className="w-3 h-3" />{ws.website}
+                        <span className="flex min-w-0 items-center gap-1 break-all text-xs text-muted-foreground">
+                          <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />{ws.website}
                         </span>
                       )}
+                      <span className="text-xs text-muted-foreground sm:hidden">{ws.member_count ?? '–'} members, {ws.client_count ?? '–'} clients</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-4 text-center hidden sm:flex">
+                  <div className="hidden items-center gap-4 text-center sm:flex">
                     <div>
-                      <p className="text-sm font-bold text-gray-900">{ws.member_count}</p>
-                      <p className="text-[10px] text-gray-400">Members</p>
+                      <p className="text-sm font-bold text-foreground">{ws.member_count ?? '–'}</p>
+                      <p className="text-xs text-muted-foreground">Members</p>
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-gray-900">{ws.client_count}</p>
-                      <p className="text-[10px] text-gray-400">Clients</p>
+                      <p className="text-sm font-bold text-foreground">{ws.client_count ?? '–'}</p>
+                      <p className="text-xs text-muted-foreground">Clients</p>
                     </div>
                   </div>
-                  <Badge className={`text-[10px] capitalize ${planBadge[ws.plan] ?? planBadge.free}`}>{ws.plan}</Badge>
-                  <span className="text-xs text-gray-400 hidden sm:block">
-                    <Clock className="w-3 h-3 inline mr-0.5" />
+                  <PlanBadge plan={ws.plan} />
+                  <span className="hidden text-xs text-muted-foreground sm:block">
+                    <Clock className="mr-0.5 inline h-3 w-3" aria-hidden="true" />
                     {new Date(ws.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                   </span>
-                  <button onClick={() => handleDelete(ws.id)} className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md opacity-0 group-hover:opacity-100 transition-all">
-                    <Trash2 className="w-3.5 h-3.5" />
+                  <button
+                    onClick={() => handleDelete(ws.id)}
+                    aria-label={`Delete workspace ${ws.name}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               ))}
-            </div>
+            </MotionList>
           )}
+          </LoadingSwap>
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

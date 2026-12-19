@@ -13,6 +13,13 @@ import { supabase } from '@/lib/supabase';
 import {
   DEFAULT_MEDIA_MODEL, MEDIA_MODELS, MEDIA_VOICES, SPEECH_SPEED, findMediaModel,
 } from '@/supabase/functions/ai-generate/models';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState } from '@/components/ux/states';
+import { Spinner } from '@/components/ux/spinner';
+import { Collapse } from '@/components/ux/collapse';
+import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { startRouteProgress } from '@/components/ux/route-progress';
 import { PostingTimes } from '@/components/ai/posting-times';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -22,13 +29,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Slider } from '@/components/ui/slider';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Sparkles, Zap, Loader2, Copy, Check, BookmarkPlus, Download, Upload, X, AlertCircle, ChevronDown,
-  Image as ImageIcon, Video, Music, Bot, Search, History, Layers, Share2, PenTool, Target, Palette,
+  Sparkles, Zap, Copy, Check, BookmarkPlus, Download, Upload, X, AlertCircle, ChevronDown,
+  Image as ImageIcon, Video, Music, Bot, Search, Layers, Share2, PenTool, Target, Palette,
   MessageCircle, KeyRound, Hash, TrendingUp, Eye, Users, Briefcase, Calendar, Filter, Megaphone,
   FileText, MousePointerClick, Package, Mail, Layout, Newspaper, Lightbulb, BarChart3, Star, Undo2,
+  type LucideIcon,
 } from 'lucide-react';
 
 const ICON_MAP: Record<string, any> = {
@@ -110,6 +119,7 @@ export default function GeneratePage() {
   const [guidanceScale, setGuidanceScale] = useState(3.5);
   const [seed, setSeed] = useState<number | undefined>(undefined);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAgents, setShowAgents] = useState(false);
 
   // Video controls
   const [aspectRatio, setAspectRatio] = useState('16:9');
@@ -217,7 +227,7 @@ export default function GeneratePage() {
     setLastRun(run);
     toast(result.warning
       ? { title: 'Done, but not saved to history', description: result.warning, variant: 'destructive' }
-      : { title: 'Generation complete', description: `${result.tokensUsed ?? TOKEN_COST[studio]} tokens used` });
+      : { title: 'Generation complete', description: `${result.tokensUsed ?? TOKEN_COST[studio]} tokens used`, variant: 'success' });
     await refreshProfile();
     setHistory(await fetchStudioHistory(user.id, studio === 'agent' ? 'text' : studio, 30));
   };
@@ -327,7 +337,26 @@ export default function GeneratePage() {
     await navigator.clipboard.writeText(text);
     setCopied(text);
     setTimeout(() => setCopied(''), 2000);
-    toast({ title: 'Copied to clipboard' });
+    toast({ title: 'Copied to clipboard', variant: 'success' });
+  };
+
+  const savingRef = useRef(false);
+  const [savingAs, setSavingAs] = useState<'post' | 'draft' | 'library' | null>(null);
+
+  // One save at a time. It stays locked when the page is being left for the composer.
+  const runSave = async (kind: 'post' | 'draft' | 'library', save: () => Promise<boolean | void>) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSavingAs(kind);
+    let leaving: boolean | void = false;
+    try {
+      leaving = await save();
+    } finally {
+      if (!leaving) {
+        savingRef.current = false;
+        setSavingAs(null);
+      }
+    }
   };
 
   const handleSaveLibrary = async () => {
@@ -347,7 +376,7 @@ export default function GeneratePage() {
       tags: [lastRun.platform, lastRun.contentType],
     });
     if (error) toast({ title: 'Could not save to the library', description: error.message, variant: 'destructive' });
-    else toast({ title: 'Saved to library' });
+    else toast({ title: 'Saved to library', variant: 'success' });
   };
 
   const handleSaveDraft = async () => {
@@ -362,7 +391,7 @@ export default function GeneratePage() {
       generationId,
     });
     if (error) toast({ title: 'Could not save the draft', description: error.message, variant: 'destructive' });
-    else toast({ title: 'Saved to drafts' });
+    else toast({ title: 'Saved to drafts', variant: 'success' });
   };
 
   const handleUseInPost = async () => {
@@ -377,790 +406,679 @@ export default function GeneratePage() {
       generationId,
     });
     if (error || !data) { toast({ title: 'Could not open the composer', description: error?.message ?? 'The draft was not saved.', variant: 'destructive' }); return; }
+    startRouteProgress();
     router.push(`/dashboard/publish/compose?draft=${encodeURIComponent(data.id)}`);
+    return true;
   };
 
   const selected = selectedTool ? TEXT_TOOLS.find((t) => t.id === selectedTool) : AGENTS.find((a) => a.id === selectedAgent);
 
   const improvePanel = (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
+    <div className="flex flex-wrap items-center gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-10 px-3"
+        pending={improving}
+        onClick={handleImprove}
+        disabled={!prompt.trim() || improving || loading || tokenBank < TOKEN_COST.agent}
+      >
+        <Sparkles className="mr-1.5 h-4 w-4 text-primary" aria-hidden="true" />Improve prompt · {TOKEN_COST.agent} tokens
+      </Button>
+      {previousPrompt !== null && !improving && (
+        <Button
           type="button"
-          onClick={handleImprove}
-          disabled={!prompt.trim() || improving || loading || tokenBank < TOKEN_COST.agent}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/5 text-xs text-gray-300 hover:bg-white/10 hover:text-white transition-all disabled:opacity-50"
+          variant="ghost"
+          size="sm"
+          className="h-10 animate-fade-in px-3 text-muted-foreground"
+          onClick={() => { setPrompt(previousPrompt); setPreviousPrompt(null); }}
         >
-          {improving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-          {improving ? 'Improving...' : `Improve prompt · ${TOKEN_COST.agent} tokens`}
-        </button>
-        {previousPrompt !== null && !improving && (
-          <button
-            type="button"
-            onClick={() => { setPrompt(previousPrompt); setPreviousPrompt(null); }}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-gray-400 hover:text-white"
-          >
-            <Undo2 className="w-3 h-3" />Undo
-          </button>
-        )}
-      </div>
-      {promptError && <p role="alert" className="text-xs text-red-400">{promptError}</p>}
+          <Undo2 className="mr-1.5 h-4 w-4" aria-hidden="true" />Undo
+        </Button>
+      )}
     </div>
   );
 
   // ── Render Icon helper ──────────────────────────────────────
   const renderIcon = (name: string, className?: string) => {
     const Icon = ICON_MAP[name] ?? Sparkles;
-    return <Icon className={className} />;
+    return <Icon className={className} aria-hidden="true" />;
   };
 
-  return (
-    <div className="min-h-screen bg-[#0a0a0f] text-gray-100">
-      {/* Top bar */}
-      <div className="sticky top-0 z-30 backdrop-blur-xl bg-[#0a0a0f]/80 border-b border-white/5">
-        <div className="flex items-center justify-between px-4 lg:px-8 py-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold text-white">AI Studio</h1>
-              <p className="text-xs text-gray-500">Text, image, video and audio</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
-              <Zap className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="text-sm font-semibold text-cyan-300">{tokenBank.toLocaleString()}</span>
-              <span className="text-xs text-gray-500">tokens</span>
-            </div>
-            <Link href="/billing">
-              <Button size="sm" variant="outline" className="h-8 text-xs border-white/10 bg-white/5 text-gray-300 hover:bg-white/10">
-                Upgrade
-              </Button>
-            </Link>
+  // ── Parts shared by the four studios ────────────────────────
+  const hasResult = loading || !!errorMsg || !!output || !!outputUrl;
+  const RESULT_COLUMN = cn('min-w-0 space-y-6 lg:col-span-2', hasResult && 'order-first lg:order-none');
+  const FIELD_LABEL = 'mb-1.5 block text-sm font-medium text-foreground';
+  const choice = (active: boolean, className: string) => cn(
+    'rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+    active ? 'border-primary bg-primary/5 text-foreground' : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
+    className,
+  );
+
+  const composer = (o: {
+    label: string; placeholder: string; rows: number; button: string; icon: LucideIcon;
+    disabled: boolean; header?: React.ReactNode; extra?: React.ReactNode;
+  }) => (
+    <section className="space-y-4 rounded-xl border border-border/70 bg-card p-4 shadow-card sm:p-6">
+      {o.header}
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <Label htmlFor="studio-prompt" className="text-base font-semibold text-foreground">{o.label}</Label>
+          <span className="text-xs tabular-nums text-muted-foreground">{prompt.length} chars</span>
+        </div>
+        <Textarea
+          id="studio-prompt"
+          placeholder={o.placeholder}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          maxLength={4000}
+          disabled={improving}
+          rows={o.rows}
+          aria-describedby={promptError ? 'studio-prompt-error' : undefined}
+          className="resize-none text-base leading-relaxed sm:text-sm"
+        />
+        {promptError && <p id="studio-prompt-error" role="alert" className="mt-2 text-sm text-destructive">{promptError}</p>}
+      </div>
+      {o.extra}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {improvePanel}
+        <Button size="lg" className="w-full sm:w-auto" pending={loading} onClick={handleGenerate} disabled={o.disabled}>
+          <o.icon className="mr-2 h-4 w-4" aria-hidden="true" />{o.button} · {tokenCost} tokens
+        </Button>
+      </div>
+    </section>
+  );
+
+  const moreOptions = (id: string, inUse: boolean, children: React.ReactNode) => (
+    <div className="border-t border-border/70 pt-2">
+      <button
+        type="button"
+        onClick={() => setShowAdvanced(!showAdvanced)}
+        aria-expanded={showAdvanced}
+        aria-controls={id}
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span>More options{inUse && <span className="ml-2 text-xs font-medium text-primary">In use</span>}</span>
+        <ChevronDown className={cn('h-4 w-4 text-muted-foreground transition-transform duration-200', showAdvanced && 'rotate-180')} aria-hidden="true" />
+      </button>
+      <Collapse id={id} open={showAdvanced} clipClassName="-mx-1 px-1">
+        <div className="space-y-4 pb-1 pt-2">{children}</div>
+      </Collapse>
+    </div>
+  );
+
+  const modelSelect = (studio: StudioType) => (
+    <div>
+      <Label htmlFor="studio-model" className={FIELD_LABEL}>Model</Label>
+      <Select value={selectedModel} onValueChange={(key) => chooseModel(studio, key)}>
+        <SelectTrigger id="studio-model"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {models.map((m) => (
+            <SelectItem key={m.key} value={m.key} className="text-sm">{m.name}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {model?.description && <p className="mt-1.5 text-xs text-muted-foreground">{model.description}</p>}
+    </div>
+  );
+
+  const imagePicker = (accept: string, hint: string) => (
+    <>
+      {referenceImage ? (
+        <div className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-muted pl-3">
+          <ImageIcon className="h-4 w-4 flex-shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-sm text-foreground">{referenceImageName}</span>
+          <Button type="button" variant="ghost" size="icon" onClick={clearReferenceImage} aria-label="Remove image"><X className="h-4 w-4" /></Button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border px-3 text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Upload className="h-4 w-4" aria-hidden="true" />{hint}
+        </button>
+      )}
+      <input ref={fileInputRef} type="file" accept={accept} className="hidden" onChange={handleReferenceImageUpload} />
+    </>
+  );
+
+  const resultPanel = (o: { icon: LucideIcon; empty: string; hint?: string; wait?: string }, ready: React.ReactNode) => (
+    <section aria-live="polite" aria-busy={loading || undefined}>
+      {loading ? (
+        <div className="flex min-h-[18rem] flex-col items-center justify-center gap-3 rounded-xl bg-muted px-6 py-12 text-center animate-fade-in sm:min-h-[26rem]">
+          <Spinner className="h-9 w-9" />
+          <p className="text-base font-semibold text-foreground">Generating...</p>
+          {o.wait && <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">{o.wait}</p>}
+        </div>
+      ) : errorMsg ? (
+        <div role="alert" className="flex items-start gap-3 rounded-xl bg-destructive-soft p-5 animate-fade-in">
+          <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-destructive" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-destructive">Generation failed</p>
+            <p className="mt-1 break-words text-sm text-destructive">{errorMsg}</p>
           </div>
         </div>
-      </div>
+      ) : ready || (
+        <div className="flex min-h-[18rem] items-center justify-center rounded-xl bg-muted sm:min-h-[26rem]">
+          <EmptyState icon={o.icon} title={o.empty} description={o.hint} />
+        </div>
+      )}
+    </section>
+  );
 
-      {/* Studio tabs */}
-      <div className="px-4 lg:px-8 pt-4">
-        <Tabs value={activeStudio} onValueChange={(v) => changeStudio(v as StudioType)}>
-          <TabsList className="bg-white/5 border border-white/10 rounded-xl p-1 h-auto">
-            <TabsTrigger value="agent" disabled={loading || improving} className="data-[state=active]:bg-white/10 data-[state=active]:text-white text-gray-400 rounded-lg px-4 py-2 text-sm font-medium transition-all">
-              <Bot className="w-4 h-4 mr-2" />Text Studio
-            </TabsTrigger>
-            <TabsTrigger value="image" disabled={loading || improving} className="data-[state=active]:bg-white/10 data-[state=active]:text-white text-gray-400 rounded-lg px-4 py-2 text-sm font-medium transition-all">
-              <ImageIcon className="w-4 h-4 mr-2" />Image Studio
-            </TabsTrigger>
-            <TabsTrigger value="video" disabled={loading || improving} className="data-[state=active]:bg-white/10 data-[state=active]:text-white text-gray-400 rounded-lg px-4 py-2 text-sm font-medium transition-all">
-              <Video className="w-4 h-4 mr-2" />Video Studio
-            </TabsTrigger>
-            <TabsTrigger value="audio" disabled={loading || improving} className="data-[state=active]:bg-white/10 data-[state=active]:text-white text-gray-400 rounded-lg px-4 py-2 text-sm font-medium transition-all">
-              <Music className="w-4 h-4 mr-2" />Audio Studio
-            </TabsTrigger>
-          </TabsList>
+  const mediaActions = (
+    <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+      <Button variant="outline" asChild>
+        <a href={outputUrl} download target="_blank" rel="noopener noreferrer"><Download className="mr-2 h-4 w-4" aria-hidden="true" />Download</a>
+      </Button>
+      <Button pending={savingAs === 'library'} disabled={savingAs !== null} onClick={() => runSave('library', handleSaveLibrary)}>
+        <BookmarkPlus className="mr-2 h-4 w-4" aria-hidden="true" />Save to library
+      </Button>
+    </div>
+  );
 
-          {/* ═══════════════ AGENT STUDIO ═══════════════ */}
-          <TabsContent value="agent" className="mt-4">
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {/* Agent grid */}
-              <div className="lg:col-span-1 space-y-3 max-h-[calc(100vh-200px)] overflow-y-auto pr-2">
+  const mediaBlocked = !prompt.trim() || !canGenerate || loading || improving || needsStartImage;
+  const OPTIONS = 'space-y-5 rounded-xl border border-border/70 bg-card p-5 shadow-card lg:self-start';
+
+  return (
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        icon={Sparkles}
+        title="AI Studio"
+        description="Text, image, video and audio"
+        actions={
+          <>
+            <div className="flex h-10 items-center gap-1.5 rounded-full bg-accent px-4" aria-label="Token balance">
+              <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
+              <span className="text-sm font-semibold tabular-nums text-accent-foreground">{tokenBank.toLocaleString()}</span>
+              <span className="text-xs text-muted-foreground">tokens</span>
+            </div>
+            <Button asChild variant="outline">
+              <Link href="/billing">Upgrade</Link>
+            </Button>
+          </>
+        }
+      />
+
+      <Tabs value={activeStudio} onValueChange={(v) => changeStudio(v as StudioType)}>
+        <TabsList className="h-12 w-full sm:w-auto" aria-label="Studio">
+          {([
+            { id: 'agent', label: 'Text', icon: Bot },
+            { id: 'image', label: 'Image', icon: ImageIcon },
+            { id: 'video', label: 'Video', icon: Video },
+            { id: 'audio', label: 'Audio', icon: Music },
+          ] as { id: StudioType; label: string; icon: LucideIcon }[]).map((t) => (
+            <TabsTrigger key={t.id} value={t.id} disabled={loading || improving} aria-label={`${t.label} Studio`} className="h-10 flex-1 px-3 sm:flex-none sm:px-5">
+              <t.icon className="mr-2 hidden h-4 w-4 sm:block" aria-hidden="true" />{t.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        {/* ═══════════════ TEXT STUDIO ═══════════════ */}
+        <TabsContent value="agent" className="space-y-6">
+          {composer({
+            label: 'Brief / Instructions',
+            placeholder: 'What is it about? Include the facts you want mentioned.',
+            rows: 4,
+            button: 'Generate',
+            icon: Sparkles,
+            disabled: !prompt.trim() || !canGenerate || loading || improving || !selected,
+            header: selected && (
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-accent">
+                  {renderIcon(selected.icon, 'h-5 w-5 text-accent-foreground')}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-foreground">{selected.name}</p>
+                  <p className="text-xs text-muted-foreground">{selected.description}</p>
+                </div>
+              </div>
+            ),
+          })}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className={OPTIONS}>
+              <div>
+                <h2 className="mb-2 text-sm font-medium text-foreground">What to write</h2>
                 <div className="grid grid-cols-2 gap-2">
                   {TEXT_TOOLS.map((tool) => (
                     <button
                       key={tool.id}
+                      type="button"
+                      title={tool.description}
+                      aria-pressed={selectedTool === tool.id}
                       onClick={() => { setSelectedTool(tool.id); setSelectedAgent(''); }}
-                      className={`p-3 rounded-xl border transition-all text-left ${
-                        selectedTool === tool.id
-                          ? 'bg-white/10 border-white/20'
-                          : 'bg-white/[0.02] border-white/5 hover:bg-white/5 hover:border-white/10'
-                      }`}
+                      className={choice(selectedTool === tool.id, 'flex min-h-11 items-center gap-2 px-3 py-2 text-left text-sm font-medium')}
                     >
-                      <p className="text-sm font-semibold text-gray-200 flex items-center gap-2">{renderIcon(tool.icon, 'w-4 h-4 text-cyan-400')}{tool.name}</p>
-                      <p className="text-xs text-gray-500 mt-0.5">{tool.description}</p>
+                      {renderIcon(tool.icon, 'h-4 w-4 flex-shrink-0 text-primary')}{tool.name}
                     </button>
                   ))}
                 </div>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-                  <Input
-                    placeholder="Search agents..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 pl-9 h-9"
-                  />
+                <button
+                  type="button"
+                  onClick={() => setShowAgents(!showAgents)}
+                  aria-expanded={showAgents}
+                  aria-controls="studio-agents"
+                  className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>All agents ({AGENTS.length})</span>
+                  <ChevronDown className={cn('h-4 w-4 text-muted-foreground transition-transform duration-200', showAgents && 'rotate-180')} aria-hidden="true" />
+                </button>
+                <Collapse id="studio-agents" open={showAgents} clipClassName="-mx-1 px-1">
+                  <div className="relative py-1">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                    <Input
+                      placeholder="Search agents..."
+                      aria-label="Search agents"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="pl-9"
+                    />
+                  </div>
+                  <div className="mt-2 grid max-h-96 grid-cols-1 gap-2 overflow-y-auto p-1">
+                    {AGENTS.filter((a) => !searchQuery || a.name.toLowerCase().includes(searchQuery.toLowerCase()) || a.description.toLowerCase().includes(searchQuery.toLowerCase())).map((agent) => (
+                      <button
+                        key={agent.id}
+                        type="button"
+                        aria-pressed={selectedAgent === agent.id}
+                        onClick={() => { setSelectedAgent(agent.id); setSelectedTool(null); setSearchQuery(''); }}
+                        className={choice(selectedAgent === agent.id, 'flex items-start gap-3 p-3 text-left')}
+                      >
+                        {renderIcon(agent.icon, 'mt-0.5 h-4 w-4 flex-shrink-0 text-primary')}
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-foreground">{agent.name}</span>
+                          <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{agent.description}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </Collapse>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <Label htmlFor="studio-platform" className={FIELD_LABEL}>Platform</Label>
+                  <Select value={platform} onValueChange={setPlatform}>
+                    <SelectTrigger id="studio-platform"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {STUDIO_PLATFORMS.map((p) => (
+                        <SelectItem key={p.value} value={p.value} className="text-sm">{p.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="grid grid-cols-1 gap-2">
-                  {AGENTS.filter((a) => !searchQuery || a.name.toLowerCase().includes(searchQuery.toLowerCase()) || a.description.toLowerCase().includes(searchQuery.toLowerCase())).map((agent) => (
-                    <button
-                      key={agent.id}
-                      onClick={() => { setSelectedAgent(agent.id); setSelectedTool(null); setSearchQuery(''); }}
-                      className={`flex items-start gap-3 p-3 rounded-xl border transition-all text-left ${
-                        selectedAgent === agent.id
-                          ? 'bg-white/10 border-white/20'
-                          : 'bg-white/[0.02] border-white/5 hover:bg-white/5 hover:border-white/10'
-                      }`}
-                    >
-                      <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/20 to-cyan-400/10 flex items-center justify-center flex-shrink-0">
-                        {renderIcon(agent.icon, 'w-4.5 h-4.5 text-cyan-400')}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-gray-200">{agent.name}</p>
-                        <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{agent.description}</p>
-                      </div>
-                    </button>
-                  ))}
+                <div className="min-w-0">
+                  <Label htmlFor="studio-tone" className={FIELD_LABEL}>Tone</Label>
+                  <Select value={tone} onValueChange={setTone}>
+                    <SelectTrigger id="studio-tone"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {['Professional', 'Casual', 'Humorous', 'Inspirational', 'Authoritative', 'Friendly', 'Urgent', 'Educational', 'Storytelling', 'Minimalist'].map((t) => (
+                        <SelectItem key={t} value={t} className="text-sm">{t}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
 
-              {/* Agent workspace */}
-              <div className="lg:col-span-2 space-y-4">
-                {/* Floating glass panel */}
-                <div className="rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl p-5 space-y-4">
-                  {selected && (
-                    <div className="flex items-center gap-3 pb-3 border-b border-white/5">
-                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500/20 to-cyan-400/10 flex items-center justify-center">
-                        {renderIcon(selected.icon, 'w-5 h-5 text-cyan-400')}
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-white">{selected.name}</p>
-                        <p className="text-xs text-gray-500">{selected.description}</p>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Platform + tone */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <Label className="text-xs text-gray-400 mb-1.5 block">Platform</Label>
-                      <Select value={platform} onValueChange={setPlatform}>
-                        <SelectTrigger className="bg-white/5 border-white/10 text-gray-200 h-9 text-sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {STUDIO_PLATFORMS.map((p) => (
-                            <SelectItem key={p.value} value={p.value} className="text-sm">{p.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <Label className="text-xs text-gray-400 mb-1.5 block">Tone</Label>
-                      <Select value={tone} onValueChange={setTone}>
-                        <SelectTrigger className="bg-white/5 border-white/10 text-gray-200 h-9 text-sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {['Professional', 'Casual', 'Humorous', 'Inspirational', 'Authoritative', 'Friendly', 'Urgent', 'Educational', 'Storytelling', 'Minimalist'].map((t) => (
-                            <SelectItem key={t} value={t} className="text-sm">{t}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  {/* Prompt */}
+              {moreOptions('text-options', !!keywords.trim() || !!brandVoice.trim(), (
+                <>
                   <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <Label className="text-sm font-semibold text-gray-300">Brief / Instructions</Label>
-                      <span className="text-xs text-gray-600">{prompt.length} chars</span>
-                    </div>
-                    <Textarea
-                      placeholder="What is it about? Include the facts you want mentioned."
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      maxLength={4000}
-                      disabled={improving}
-                      rows={4}
-                      className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 resize-none text-sm rounded-xl"
-                    />
-                  </div>
-
-                  {improvePanel}
-
-                  <div>
-                    <Label className="text-xs text-gray-400 mb-1.5 block">Keywords to include (optional)</Label>
+                    <Label htmlFor="studio-keywords" className={FIELD_LABEL}>Keywords to include (optional)</Label>
                     <Input
+                      id="studio-keywords"
                       placeholder="e.g. arabica, cold brew"
                       value={keywords}
                       maxLength={500}
                       onChange={(e) => setKeywords(e.target.value)}
-                      className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 h-9 text-sm rounded-xl"
                     />
                   </div>
-
-                  {/* Brand voice */}
                   <div>
-                    <Label className="text-xs text-gray-400 mb-1.5 block">Brand Voice (optional)</Label>
+                    <Label htmlFor="studio-voice" className={FIELD_LABEL}>Brand Voice (optional)</Label>
                     <Input
+                      id="studio-voice"
                       placeholder="e.g. Bold, innovative, witty..."
                       value={brandVoice}
                       maxLength={500}
                       onChange={(e) => setBrandVoice(e.target.value)}
-                      className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 h-9 text-sm rounded-xl"
                     />
                   </div>
+                </>
+              ))}
+            </div>
 
-                  <Button
-                    onClick={handleGenerate}
-                    disabled={!prompt.trim() || !canGenerate || loading || improving || !selected}
-                    className="w-full h-11 bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-medium rounded-xl transition-all"
-                  >
-                    {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Generating...</> : <><Sparkles className="w-4 h-4 mr-2" />Generate · {tokenCost} tokens</>}
-                  </Button>
+            <div className={RESULT_COLUMN}>
+              {resultPanel({ icon: Bot, empty: 'Your text will appear here', hint: 'Choose a tool or an agent, then describe what you need' }, output && (
+                <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 shadow-card animate-fade-up sm:p-6">
+                  <h2 className="text-lg font-semibold text-foreground">Result <span className="text-xs font-normal text-muted-foreground">· {output.length} characters</span></h2>
+                  {lastRun?.contentType === 'title' && outputItems.length > 0 ? (
+                    <ul className="divide-y divide-border/70">
+                      {outputItems.map((item) => (
+                        <li key={item} className="flex items-center gap-3 py-2 text-base text-foreground">
+                          <span className="min-w-0 flex-1 break-words">{item}</span>
+                          <Button variant="ghost" size="icon" onClick={() => handleCopy(item)} aria-label="Copy this title">
+                            {copied === item ? <Check className="h-4 w-4 animate-pop text-success" /> : <Copy className="h-4 w-4" />}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="min-h-[120px] max-w-[70ch] whitespace-pre-wrap break-words text-base leading-relaxed text-foreground">
+                      {output}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2 border-t border-border/70 pt-4 sm:flex sm:flex-wrap">
+                    <Button className="px-3 sm:px-5" pending={savingAs === 'post'} disabled={savingAs !== null} onClick={() => runSave('post', handleUseInPost)}>
+                      <Share2 className="mr-2 h-4 w-4" aria-hidden="true" />Use in post
+                    </Button>
+                    <Button variant="outline" className="px-3 sm:px-5" onClick={() => handleCopy(output)}>
+                      {copied === output ? <><Check className="mr-2 h-4 w-4 animate-pop text-success" aria-hidden="true" />Copied</> : <><Copy className="mr-2 h-4 w-4" aria-hidden="true" />{outputItems.length > 1 ? 'Copy all' : 'Copy'}</>}
+                    </Button>
+                    <Button variant="ghost" className="px-3" pending={savingAs === 'draft'} disabled={savingAs !== null} onClick={() => runSave('draft', handleSaveDraft)}>
+                      <FileText className="mr-2 h-4 w-4" aria-hidden="true" />Save as draft
+                    </Button>
+                    <Button variant="ghost" className="px-3" pending={savingAs === 'library'} disabled={savingAs !== null} onClick={() => runSave('library', handleSaveLibrary)}>
+                      <BookmarkPlus className="mr-2 h-4 w-4" aria-hidden="true" />Save to library
+                    </Button>
+                  </div>
                 </div>
+              ))}
 
-                {/* Output */}
-                {loading ? (
-                  <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-8 flex flex-col items-center gap-3">
-                    <div className="relative w-12 h-12">
-                      <div className="absolute inset-0 rounded-full border-2 border-white/5 border-t-cyan-400 animate-spin" />
-                      <div className="absolute inset-3 rounded-full border-2 border-white/5 border-t-blue-400/40 animate-spin" style={{ animationDuration: '1.5s', animationDirection: 'reverse' }} />
+              {user && (
+                <PostingTimes
+                  userId={user.id}
+                  workspaceId={workspace?.id}
+                  platform={platform}
+                  platformLabel={STUDIO_PLATFORMS.find((p) => p.value === platform)?.label ?? platform}
+                />
+              )}
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* ═══════════════ IMAGE STUDIO ═══════════════ */}
+        <TabsContent value="image" className="space-y-6">
+          {composer({
+            label: 'Prompt',
+            placeholder: 'Describe the image you want to create...',
+            rows: 4,
+            button: 'Generate Image',
+            icon: ImageIcon,
+            disabled: mediaBlocked,
+            extra: (
+              <div>
+                <p className="mb-2 text-xs text-muted-foreground">Add style words to the prompt</p>
+                <div className="flex flex-wrap gap-2">
+                  {STYLE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      title={preset.words}
+                      disabled={!prompt.trim() || improving || prompt.includes(preset.words)}
+                      onClick={() => setPrompt((current) => `${current.trim()}, ${preset.words}`)}
+                      className="min-h-10 rounded-full bg-secondary px-4 text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ),
+          })}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className={OPTIONS}>
+              <div>
+                <p className={FIELD_LABEL}>Aspect Ratio</p>
+                <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect Ratio">
+                  {ASPECT_RATIOS.map((ar) => (
+                    <button
+                      key={ar.value}
+                      type="button"
+                      aria-pressed={imageSize === ar.value}
+                      onClick={() => setImageSize(ar.value)}
+                      className={choice(imageSize === ar.value, 'min-h-12 px-1 py-2 text-center text-xs')}
+                    >
+                      <span className="block font-semibold">{ar.label}</span>
+                      <span className="block text-muted-foreground">{ar.dims}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {modelSelect('image')}
+
+              {moreOptions('image-options', !!negativePrompt.trim() || seed !== undefined || (!!model?.imageEndpoint && !!referenceImage), (
+                <>
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <Label htmlFor="studio-negative" className="text-sm font-medium text-foreground">Negative Prompt</Label>
+                      <button type="button" onClick={() => setNegativePrompt(COMMON_NEGATIVES)} className="min-h-10 rounded-md text-xs font-medium text-primary hover:underline">Use common list</button>
                     </div>
-                    <p className="text-sm text-gray-400 animate-pulse">Generating...</p>
+                    <Textarea
+                      id="studio-negative"
+                      placeholder="What to avoid..."
+                      value={negativePrompt}
+                      onChange={(e) => setNegativePrompt(e.target.value)}
+                      maxLength={1000}
+                      rows={2}
+                      className="resize-none text-sm"
+                    />
                   </div>
-                ) : errorMsg ? (
-                  <div className="rounded-2xl bg-red-500/5 border border-red-500/10 p-4 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
+                  {model?.hasGuidance && (
                     <div>
-                      <p className="text-sm font-semibold text-red-300">Generation failed</p>
-                      <p className="text-xs text-red-400/70 mt-1">{errorMsg}</p>
+                      <div className="mb-3 flex justify-between">
+                        <Label className="text-sm font-medium text-foreground">Guidance Scale</Label>
+                        <span className="text-sm font-medium tabular-nums text-primary">{guidanceScale.toFixed(1)}</span>
+                      </div>
+                      <Slider value={[guidanceScale]} min={1} max={20} step={0.5} onValueChange={(v) => setGuidanceScale(v[0])} />
                     </div>
+                  )}
+                  <div>
+                    <Label htmlFor="studio-seed" className={FIELD_LABEL}>Seed (optional)</Label>
+                    <Input
+                      id="studio-seed"
+                      type="number"
+                      placeholder="Random"
+                      value={seed ?? ''}
+                      onChange={(e) => setSeed(e.target.value ? parseInt(e.target.value) : undefined)}
+                    />
                   </div>
-                ) : output ? (
-                  <div className="rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl p-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-semibold text-gray-300">Result <span className="text-xs font-normal text-gray-500">· {output.length} characters</span></p>
-                      <div className="flex gap-1.5">
-                        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 text-gray-400 hover:text-white" onClick={() => handleCopy(output)}>
-                          {copied === output ? <><Check className="w-3 h-3 text-green-400" />Copied</> : <><Copy className="w-3 h-3" />{outputItems.length > 1 ? 'Copy all' : 'Copy'}</>}
-                        </Button>
-                        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 text-gray-400 hover:text-white" onClick={handleUseInPost}>
-                          <Share2 className="w-3 h-3" />Use in post
-                        </Button>
-                        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 text-gray-400 hover:text-white" onClick={handleSaveDraft}>
-                          <FileText className="w-3 h-3" />Save as draft
-                        </Button>
-                        <Button variant="ghost" size="sm" className="h-7 text-xs gap-1 text-gray-400 hover:text-white" onClick={handleSaveLibrary}>
-                          <BookmarkPlus className="w-3 h-3" />Save to library
-                        </Button>
-                      </div>
+                  {model?.imageEndpoint && (
+                    <div>
+                      <p className={FIELD_LABEL}>Reference Image (optional)</p>
+                      {imagePicker('image/jpeg,image/png,image/webp', 'Upload reference (max 4MB)')}
                     </div>
-                    {lastRun?.contentType === 'title' && outputItems.length > 0 ? (
-                      <ul className="space-y-2">
-                        {outputItems.map((item) => (
-                          <li key={item} className="flex items-start gap-3 bg-white/[0.02] rounded-xl px-4 py-3 text-sm text-gray-300">
-                            <span className="flex-1">{item}</span>
-                            <button onClick={() => handleCopy(item)} aria-label="Copy this title" className="text-gray-500 hover:text-white">
-                              {copied === item ? <Check className="w-4 h-4 text-green-400" /> : <Copy className="w-4 h-4" />}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <div className="bg-white/[0.02] rounded-xl p-4 text-sm text-gray-300 whitespace-pre-wrap leading-relaxed min-h-[120px]">
-                        {output}
-                      </div>
+                  )}
+                </>
+              ))}
+            </div>
+
+            <div className={RESULT_COLUMN}>
+              {resultPanel({ icon: ImageIcon, empty: 'Your generated images will appear here', hint: 'Write a prompt and hit generate', wait: 'Image generation may take 5-15 seconds' }, outputUrl && (
+                <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-card animate-fade-up">
+                  <img src={outputUrl} alt="AI Generated" className="max-h-[80vh] w-full bg-muted object-contain" />
+                  <div className="p-4">{mediaActions}</div>
+                </div>
+              ))}
+
+              {/* History strip */}
+              {history.length > 0 && (
+                <div>
+                  <div className="mb-2 flex min-h-10 items-center justify-between">
+                    <h2 className="text-lg font-semibold text-foreground">Recent</h2>
+                    {history.length > 4 && (
+                      <Button variant="ghost" size="sm" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Hide' : 'Show all'}</Button>
                     )}
                   </div>
-                ) : (
-                  <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-8 flex flex-col items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-white/5 flex items-center justify-center">
-                      <Bot className="w-6 h-6 text-gray-700" />
-                    </div>
-                    <p className="text-sm text-gray-600">Choose a tool or an agent, then describe what you need</p>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {(showHistory ? history : history.slice(0, 4)).map((gen) => (
+                      <button key={gen.id} type="button" className="lift overflow-hidden rounded-xl border border-border/70 bg-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => {
+                        if (loading || improving) return;
+                        clearOutput();
+                        setOutput(gen.output ?? '');
+                        setOutputUrl(gen.output_url ?? '');
+                        setPrompt(gen.prompt);
+                        setGenerationId(gen.id);
+                        setLastRun({ prompt: gen.prompt, platform: gen.platform, contentType: gen.content_type });
+                      }}>
+                        {gen.output_url ? (
+                          <img src={gen.output_url} alt="" loading="lazy" className="aspect-square w-full object-cover" />
+                        ) : (
+                          <span className="flex aspect-square w-full items-center justify-center bg-secondary"><FileText className="h-5 w-5 text-muted-foreground" aria-hidden="true" /></span>
+                        )}
+                        <span className="block truncate px-3 py-2 text-xs text-muted-foreground">{gen.prompt}</span>
+                      </button>
+                    ))}
                   </div>
-                )}
-
-                {user && (
-                  <PostingTimes
-                    userId={user.id}
-                    workspaceId={workspace?.id}
-                    platform={platform}
-                    platformLabel={STUDIO_PLATFORMS.find((p) => p.value === platform)?.label ?? platform}
-                  />
-                )}
-              </div>
+                </div>
+              )}
             </div>
-          </TabsContent>
+          </div>
+        </TabsContent>
 
-          {/* ═══════════════ IMAGE STUDIO ═══════════════ */}
-          <TabsContent value="image" className="mt-4">
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-              {/* Controls panel */}
-              <div className="lg:col-span-2 space-y-4 max-h-[calc(100vh-200px)] overflow-y-auto pr-2">
-                <div className="rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl p-5 space-y-4">
-                  {/* Model selector */}
-                  <div>
-                    <Label className="text-sm font-semibold text-gray-300 mb-2 block">Model</Label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {models.map((m) => (
-                        <button
-                          key={m.key}
-                          onClick={() => chooseModel('image', m.key)}
-                          className={`p-2.5 rounded-xl border text-left transition-all ${
-                            selectedModel === m.key
-                              ? 'bg-white/10 border-white/20'
-                              : 'bg-white/[0.02] border-white/5 hover:bg-white/5'
-                          }`}
-                        >
-                          <p className="text-xs font-semibold text-gray-200">{m.name}</p>
-                          <p className="text-[10px] text-gray-500 mt-0.5 line-clamp-1">{m.description}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Prompt */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <Label className="text-sm font-semibold text-gray-300">Prompt</Label>
-                      <span className="text-xs text-gray-600">{prompt.length} chars</span>
-                    </div>
-                    <Textarea
-                      placeholder="Describe the image you want to create..."
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      maxLength={4000}
-                      disabled={improving}
-                      rows={4}
-                      className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 resize-none text-sm rounded-xl"
-                    />
-                  </div>
-
-                  {improvePanel}
-
-                  <div>
-                    <Label className="text-xs text-gray-400 mb-1.5 block">Add style words to the prompt</Label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {STYLE_PRESETS.map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          title={preset.words}
-                          disabled={!prompt.trim() || improving || prompt.includes(preset.words)}
-                          onClick={() => setPrompt((current) => `${current.trim()}, ${preset.words}`)}
-                          className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/5 text-xs text-gray-400 hover:bg-white/10 hover:text-white transition-all disabled:opacity-50"
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Aspect ratio */}
-                  <div>
-                    <Label className="text-xs text-gray-400 mb-2 block">Aspect Ratio</Label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {ASPECT_RATIOS.map((ar) => (
-                        <button
-                          key={ar.value}
-                          onClick={() => setImageSize(ar.value)}
-                          className={`p-2 rounded-lg border text-xs font-medium transition-all ${
-                            imageSize === ar.value
-                              ? 'bg-white/10 border-white/20 text-white'
-                              : 'bg-white/[0.02] border-white/5 text-gray-500 hover:bg-white/5'
-                          }`}
-                        >
-                          <div className="font-semibold">{ar.label}</div>
-                          <div className="text-[10px] opacity-60">{ar.dims}</div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Advanced toggle */}
-                  <button onClick={() => setShowAdvanced(!showAdvanced)} className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-300 transition-colors">
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAdvanced ? 'rotate-180' : ''}`} />
-                    Advanced controls
-                  </button>
-
-                  {showAdvanced && (
-                    <div className="space-y-3 pt-2 border-t border-white/5">
-                      {/* Negative prompt */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5">
-                          <Label className="text-xs text-gray-400">Negative Prompt</Label>
-                          <button type="button" onClick={() => setNegativePrompt(COMMON_NEGATIVES)} className="text-xs text-gray-500 hover:text-white">Use common list</button>
-                        </div>
-                        <Textarea
-                          placeholder="What to avoid..."
-                          value={negativePrompt}
-                          onChange={(e) => setNegativePrompt(e.target.value)}
-                          maxLength={1000}
-                          rows={2}
-                          className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 resize-none text-xs rounded-lg"
-                        />
-                      </div>
-                      {/* Guidance scale */}
-                      {model?.hasGuidance && (
-                        <div>
-                          <div className="flex justify-between mb-1.5">
-                            <Label className="text-xs text-gray-400">Guidance Scale</Label>
-                            <span className="text-xs text-cyan-400">{guidanceScale.toFixed(1)}</span>
-                          </div>
-                          <Slider value={[guidanceScale]} min={1} max={20} step={0.5} onValueChange={(v) => setGuidanceScale(v[0])} />
-                        </div>
-                      )}
-                      {/* Seed */}
-                      <div>
-                        <Label className="text-xs text-gray-400 mb-1.5 block">Seed (optional)</Label>
-                        <Input
-                          type="number"
-                          placeholder="Random"
-                          value={seed ?? ''}
-                          onChange={(e) => setSeed(e.target.value ? parseInt(e.target.value) : undefined)}
-                          className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 h-8 text-xs rounded-lg"
-                        />
-                      </div>
-                      {/* Reference image */}
-                      {model?.imageEndpoint && (
-                        <div>
-                          <Label className="text-xs text-gray-400 mb-1.5 block">Reference Image (optional)</Label>
-                          {referenceImage ? (
-                            <div className="flex items-center gap-2 p-2 bg-white/5 border border-white/10 rounded-lg">
-                              <ImageIcon className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
-                              <span className="text-xs text-gray-300 flex-1 truncate">{referenceImageName}</span>
-                              <button onClick={clearReferenceImage} className="text-gray-500 hover:text-white"><X className="w-3.5 h-3.5" /></button>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => fileInputRef.current?.click()}
-                              className="w-full flex items-center justify-center gap-2 p-3 border-2 border-dashed border-white/10 rounded-lg text-xs text-gray-500 hover:border-white/20 hover:text-gray-300 transition-colors"
-                            >
-                              <Upload className="w-3.5 h-3.5" />Upload reference (max 4MB)
-                            </button>
-                          )}
-                          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleReferenceImageUpload} />
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <Button
-                    onClick={handleGenerate}
-                    disabled={!prompt.trim() || !canGenerate || loading || improving || needsStartImage}
-                    className="w-full h-11 bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-medium rounded-xl"
+        {/* ═══════════════ VIDEO STUDIO ═══════════════ */}
+        <TabsContent value="video" className="space-y-6">
+          {composer({
+            label: 'Prompt',
+            placeholder: 'Describe the video scene...',
+            rows: 4,
+            button: 'Generate Video',
+            icon: Video,
+            disabled: mediaBlocked,
+            header: (
+              <div className="group/slide relative isolate flex w-full gap-1 rounded-lg bg-secondary p-1 sm:w-fit" role="group" aria-label="Start from">
+                {([['text-to-video', 'Text to Video'], ['image-to-video', 'Image to Video']] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={videoMode === mode}
+                    onClick={() => setVideoMode(mode)}
+                    className={cn(
+                      'min-h-10 flex-1 rounded-md px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      videoMode === mode
+                        ? 'bg-background text-foreground shadow-sm group-data-[slide=ready]/slide:bg-transparent group-data-[slide=ready]/slide:shadow-none'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
                   >
-                    {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Generating...</> : <><ImageIcon className="w-4 h-4 mr-2" />Generate Image · {tokenCost} tokens</>}
-                  </Button>
+                    {label}
+                  </button>
+                ))}
+                <SlidingIndicator className="rounded-md bg-background shadow-sm" />
+              </div>
+            ),
+            extra: videoMode === 'image-to-video' && (
+              <div className="animate-fade-in">
+                <p className={FIELD_LABEL}>Start Image</p>
+                {imagePicker('image/jpeg,image/png', 'Upload start frame')}
+              </div>
+            ),
+          })}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className={OPTIONS}>
+              {/* Aspect ratio: a start image sets the shape itself */}
+              {videoMode === 'text-to-video' && model?.aspectRatios && (
+                <div>
+                  <p className={FIELD_LABEL}>Aspect Ratio</p>
+                  <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect Ratio">
+                    {ASPECT_RATIOS.filter((ar) => model.aspectRatios!.includes(ar.value)).map((ar) => (
+                      <button key={ar.value} type="button" aria-pressed={aspectRatio === ar.value} onClick={() => setAspectRatio(ar.value)} className={choice(aspectRatio === ar.value, 'min-h-10 px-1 text-xs font-semibold')}>
+                        {ar.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Output + History */}
-              <div className="lg:col-span-3 space-y-4">
-                {loading ? (
-                  <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-12 flex flex-col items-center gap-4">
-                    <div className="relative w-14 h-14">
-                      <div className="absolute inset-0 rounded-full border-2 border-white/5 border-t-cyan-400 animate-spin" />
-                      <div className="absolute inset-3 rounded-full border-2 border-white/5 border-t-blue-400/40 animate-spin" style={{ animationDuration: '1.5s', animationDirection: 'reverse' }} />
-                    </div>
-                    <p className="text-sm text-gray-400 animate-pulse">Generating...</p>
-                    <p className="text-xs text-gray-600">Image generation may take 5-15 seconds</p>
-                  </div>
-                ) : errorMsg ? (
-                  <div className="rounded-2xl bg-red-500/5 border border-red-500/10 p-4 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
-                    <div><p className="text-sm font-semibold text-red-300">Generation failed</p><p className="text-xs text-red-400/70 mt-1">{errorMsg}</p></div>
-                  </div>
-                ) : outputUrl ? (
-                  <div className="rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl overflow-hidden">
-                    <img src={outputUrl} alt="AI Generated" className="w-full object-cover" />
-                    <div className="p-4 flex gap-2">
-                      <Button variant="outline" size="sm" className="flex-1 h-9 text-xs border-white/10 bg-white/5 text-gray-300 hover:bg-white/10" asChild>
-                        <a href={outputUrl} download target="_blank" rel="noopener noreferrer"><Download className="w-3.5 h-3.5 mr-1.5" />Download</a>
-                      </Button>
-                      <Button size="sm" className="flex-1 h-9 text-xs bg-gradient-to-r from-blue-600 to-cyan-500 text-white" onClick={handleSaveLibrary}>
-                        <BookmarkPlus className="w-3.5 h-3.5 mr-1.5" />Save
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-12 flex flex-col items-center gap-3">
-                    <div className="w-14 h-14 rounded-xl bg-white/5 flex items-center justify-center">
-                      <ImageIcon className="w-7 h-7 text-gray-700" />
-                    </div>
-                    <p className="text-sm text-gray-600">Your generated images will appear here</p>
-                    <p className="text-xs text-gray-700">Write a prompt and hit generate</p>
-                  </div>
-                )}
-
-                {/* History strip */}
-                {history.length > 0 && (
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <h3 className="text-sm font-semibold text-gray-400 flex items-center gap-2"><History className="w-4 h-4" />Recent</h3>
-                      <button onClick={() => setShowHistory(!showHistory)} className="text-xs text-gray-500 hover:text-white">{showHistory ? 'Hide' : 'Show all'}</button>
-                    </div>
-                    <div className={`grid grid-cols-3 sm:grid-cols-4 gap-2 ${showHistory ? '' : 'max-h-32 overflow-hidden'}`}>
-                      {history.map((gen) => (
-                        <div key={gen.id} className="rounded-xl bg-white/[0.02] border border-white/5 p-2 cursor-pointer hover:border-white/10 transition-all group" onClick={() => {
-                          if (loading || improving) return;
-                          clearOutput();
-                          setOutput(gen.output ?? '');
-                          setOutputUrl(gen.output_url ?? '');
-                          setPrompt(gen.prompt);
-                          setGenerationId(gen.id);
-                          setLastRun({ prompt: gen.prompt, platform: gen.platform, contentType: gen.content_type });
-                        }}>
-                          {gen.output_url ? (
-                            <img src={gen.output_url} alt="" className="w-full h-20 object-cover rounded-lg" />
-                          ) : (
-                            <div className="w-full h-20 bg-white/5 rounded-lg flex items-center justify-center"><FileText className="w-4 h-4 text-gray-700" /></div>
-                          )}
-                          <p className="text-[10px] text-gray-600 mt-1.5 line-clamp-1">{gen.prompt}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </TabsContent>
-
-          {/* ═══════════════ VIDEO STUDIO ═══════════════ */}
-          <TabsContent value="video" className="mt-4">
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-              <div className="lg:col-span-2 space-y-4 max-h-[calc(100vh-200px)] overflow-y-auto pr-2">
-                <div className="rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl p-5 space-y-4">
-                  {/* Mode toggle */}
-                  <div className="flex gap-2">
-                    <button onClick={() => setVideoMode('text-to-video')} className={`flex-1 p-2.5 rounded-xl border text-xs font-medium transition-all ${videoMode === 'text-to-video' ? 'bg-white/10 border-white/20 text-white' : 'bg-white/[0.02] border-white/5 text-gray-500'}`}>
-                      Text to Video
+              <div>
+                <p className={FIELD_LABEL}>Duration</p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Duration">
+                  {model?.durations?.map((d) => (
+                    <button key={d} type="button" aria-pressed={duration === d} onClick={() => setDuration(d)} className={choice(duration === d, 'min-h-10 px-4 text-sm font-semibold')}>
+                      {d}s
                     </button>
-                    <button onClick={() => setVideoMode('image-to-video')} className={`flex-1 p-2.5 rounded-xl border text-xs font-medium transition-all ${videoMode === 'image-to-video' ? 'bg-white/10 border-white/20 text-white' : 'bg-white/[0.02] border-white/5 text-gray-500'}`}>
-                      Image to Video
-                    </button>
-                  </div>
-
-                  {/* Model selector */}
-                  <div>
-                    <Label className="text-sm font-semibold text-gray-300 mb-2 block">Model</Label>
-                    <Select value={selectedModel} onValueChange={(key) => chooseModel('video', key)}>
-                      <SelectTrigger className="bg-white/5 border-white/10 text-gray-200 h-9 text-sm rounded-xl"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {models.map((m) => (
-                          <SelectItem key={m.key} value={m.key} className="text-sm">{m.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {/* Prompt */}
-                  <div>
-                    <Label className="text-sm font-semibold text-gray-300 mb-2 block">Prompt</Label>
-                    <Textarea
-                      placeholder="Describe the video scene..."
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      maxLength={4000}
-                      disabled={improving}
-                      rows={4}
-                      className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 resize-none text-sm rounded-xl"
-                    />
-                  </div>
-
-                  {improvePanel}
-
-                  {/* Aspect ratio: a start image sets the shape itself */}
-                  {videoMode === 'text-to-video' && model?.aspectRatios && (
-                    <div>
-                      <Label className="text-xs text-gray-400 mb-2 block">Aspect Ratio</Label>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {ASPECT_RATIOS.filter((ar) => model.aspectRatios!.includes(ar.value)).map((ar) => (
-                          <button key={ar.value} onClick={() => setAspectRatio(ar.value)} className={`p-2 rounded-lg border text-xs font-medium transition-all ${aspectRatio === ar.value ? 'bg-white/10 border-white/20 text-white' : 'bg-white/[0.02] border-white/5 text-gray-500'}`}>
-                            {ar.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Duration */}
-                  <div>
-                    <Label className="text-xs text-gray-400 mb-2 block">Duration</Label>
-                    <div className="flex gap-1.5">
-                      {model?.durations?.map((d) => (
-                        <button key={d} onClick={() => setDuration(d)} className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-all ${duration === d ? 'bg-white/10 border-white/20 text-white' : 'bg-white/[0.02] border-white/5 text-gray-500'}`}>
-                          {d}s
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Image upload for i2v */}
-                  {videoMode === 'image-to-video' && (
-                    <div>
-                      <Label className="text-xs text-gray-400 mb-1.5 block">Start Image</Label>
-                      {referenceImage ? (
-                        <div className="flex items-center gap-2 p-2 bg-white/5 border border-white/10 rounded-lg">
-                          <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
-                          <span className="text-xs text-gray-300 flex-1 truncate">{referenceImageName}</span>
-                          <button onClick={clearReferenceImage} className="text-gray-500"><X className="w-3.5 h-3.5" /></button>
-                        </div>
-                      ) : (
-                        <button onClick={() => fileInputRef.current?.click()} className="w-full flex items-center justify-center gap-2 p-3 border-2 border-dashed border-white/10 rounded-lg text-xs text-gray-500 hover:border-white/20">
-                          <Upload className="w-3.5 h-3.5" />Upload start frame
-                        </button>
-                      )}
-                      <input ref={fileInputRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={handleReferenceImageUpload} />
-                    </div>
-                  )}
-
-                  <Button onClick={handleGenerate} disabled={!prompt.trim() || !canGenerate || loading || improving || needsStartImage} className="w-full h-11 bg-gradient-to-r from-purple-600 to-pink-500 hover:from-purple-500 hover:to-pink-400 text-white font-medium rounded-xl">
-                    {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Generating...</> : <><Video className="w-4 h-4 mr-2" />Generate Video · {tokenCost} tokens</>}
-                  </Button>
+                  ))}
                 </div>
               </div>
 
-              <div className="lg:col-span-3 space-y-4">
-                {loading ? (
-                  <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-12 flex flex-col items-center gap-4">
-                    <div className="relative w-14 h-14">
-                      <div className="absolute inset-0 rounded-full border-2 border-white/5 border-t-purple-400 animate-spin" />
-                      <div className="absolute inset-3 rounded-full border-2 border-white/5 border-t-pink-400/40 animate-spin" style={{ animationDuration: '1.5s', animationDirection: 'reverse' }} />
-                    </div>
-                    <p className="text-sm text-gray-400 animate-pulse">Generating...</p>
-                    <p className="text-xs text-gray-600">This can take a few minutes. You can leave this page: the video will be in your history when it is ready.</p>
-                  </div>
-                ) : errorMsg ? (
-                  <div className="rounded-2xl bg-red-500/5 border border-red-500/10 p-4 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
-                    <div><p className="text-sm font-semibold text-red-300">Generation failed</p><p className="text-xs text-red-400/70 mt-1">{errorMsg}</p></div>
-                  </div>
-                ) : outputUrl ? (
-                  <div className="rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl overflow-hidden">
-                    <video src={outputUrl} controls className="w-full" />
-                    <div className="p-4 flex gap-2">
-                      <Button variant="outline" size="sm" className="flex-1 h-9 text-xs border-white/10 bg-white/5 text-gray-300" asChild>
-                        <a href={outputUrl} download target="_blank" rel="noopener noreferrer"><Download className="w-3.5 h-3.5 mr-1.5" />Download</a>
-                      </Button>
-                      <Button size="sm" className="flex-1 h-9 text-xs bg-gradient-to-r from-purple-600 to-pink-500 text-white" onClick={handleSaveLibrary}><BookmarkPlus className="w-3.5 h-3.5 mr-1.5" />Save</Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-12 flex flex-col items-center gap-3">
-                    <div className="w-14 h-14 rounded-xl bg-white/5 flex items-center justify-center"><Video className="w-7 h-7 text-gray-700" /></div>
-                    <p className="text-sm text-gray-600">Your generated videos will appear here</p>
-                  </div>
-                )}
-              </div>
+              {modelSelect('video')}
             </div>
-          </TabsContent>
 
-          {/* ═══════════════ AUDIO STUDIO ═══════════════ */}
-          <TabsContent value="audio" className="mt-4">
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-              <div className="lg:col-span-2 space-y-4 max-h-[calc(100vh-200px)] overflow-y-auto pr-2">
-                <div className="rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl p-5 space-y-4">
-                  {/* Model selector */}
-                  <div>
-                    <Label className="text-sm font-semibold text-gray-300 mb-2 block">Model</Label>
-                    <Select value={selectedModel} onValueChange={(key) => chooseModel('audio', key)}>
-                      <SelectTrigger className="bg-white/5 border-white/10 text-gray-200 h-9 text-sm rounded-xl"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {models.map((m) => (
-                          <SelectItem key={m.key} value={m.key} className="text-sm">{m.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {/* Text input */}
-                  <div>
-                    <Label className="text-sm font-semibold text-gray-300 mb-2 block">Text / Script</Label>
-                    <Textarea
-                      placeholder="Enter the text you want to turn into speech..."
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      maxLength={4000}
-                      disabled={improving}
-                      rows={5}
-                      className="bg-white/5 border-white/10 text-gray-200 placeholder-gray-600 resize-none text-sm rounded-xl"
-                    />
-                  </div>
-
-                  {improvePanel}
-
-                  {/* Voice */}
-                  <div>
-                    <Label className="text-xs text-gray-400 mb-1.5 block">Voice</Label>
-                    <Select value={voice} onValueChange={setVoice}>
-                      <SelectTrigger className="bg-white/5 border-white/10 text-gray-200 h-9 text-sm rounded-xl"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {MEDIA_VOICES.map((v) => (
-                          <SelectItem key={v} value={v} className="text-sm">{v}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {/* Speed */}
-                  <div>
-                    <div className="flex justify-between mb-1.5">
-                      <Label className="text-xs text-gray-400">Speaking Speed</Label>
-                      <span className="text-xs text-cyan-400">{speed.toFixed(1)}x</span>
-                    </div>
-                    <Slider value={[speed]} min={SPEECH_SPEED.min} max={SPEECH_SPEED.max} step={0.1} onValueChange={(v) => setSpeed(v[0])} />
-                  </div>
-
-                  <Button onClick={handleGenerate} disabled={!prompt.trim() || !canGenerate || loading || improving || needsStartImage} className="w-full h-11 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-medium rounded-xl">
-                    {loading ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Generating...</> : <><Music className="w-4 h-4 mr-2" />Generate Audio · {tokenCost} tokens</>}
-                  </Button>
+            <div className={RESULT_COLUMN}>
+              {resultPanel({ icon: Video, empty: 'Your generated videos will appear here', wait: 'This can take a few minutes. You can leave this page: when the video is ready, you will find it on the History page.' }, outputUrl && (
+                <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-card animate-fade-up">
+                  <video src={outputUrl} controls className="max-h-[80vh] w-full bg-muted" />
+                  <div className="p-4">{mediaActions}</div>
                 </div>
+              ))}
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* ═══════════════ AUDIO STUDIO ═══════════════ */}
+        <TabsContent value="audio" className="space-y-6">
+          {composer({
+            label: 'Text / Script',
+            placeholder: 'Enter the text you want to turn into speech...',
+            rows: 5,
+            button: 'Generate Audio',
+            icon: Music,
+            disabled: mediaBlocked,
+          })}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className={OPTIONS}>
+              <div>
+                <Label htmlFor="studio-speaker" className={FIELD_LABEL}>Voice</Label>
+                <Select value={voice} onValueChange={setVoice}>
+                  <SelectTrigger id="studio-speaker"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {MEDIA_VOICES.map((v) => (
+                      <SelectItem key={v} value={v} className="text-sm">{v}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
-              <div className="lg:col-span-3 space-y-4">
-                {loading ? (
-                  <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-12 flex flex-col items-center gap-4">
-                    <div className="relative w-14 h-14">
-                      <div className="absolute inset-0 rounded-full border-2 border-white/5 border-t-emerald-400 animate-spin" />
-                      <div className="absolute inset-3 rounded-full border-2 border-white/5 border-t-teal-400/40 animate-spin" style={{ animationDuration: '1.5s', animationDirection: 'reverse' }} />
-                    </div>
-                    <p className="text-sm text-gray-400 animate-pulse">Generating...</p>
-                  </div>
-                ) : errorMsg ? (
-                  <div className="rounded-2xl bg-red-500/5 border border-red-500/10 p-4 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
-                    <div><p className="text-sm font-semibold text-red-300">Generation failed</p><p className="text-xs text-red-400/70 mt-1">{errorMsg}</p></div>
-                  </div>
-                ) : outputUrl ? (
-                  <div className="rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-xl p-5 space-y-3">
-                    <p className="text-sm font-semibold text-gray-300">Audio Output</p>
-                    <audio src={outputUrl} controls className="w-full" />
-                    <div className="flex gap-2">
-                      <Button variant="outline" size="sm" className="flex-1 h-9 text-xs border-white/10 bg-white/5 text-gray-300" asChild>
-                        <a href={outputUrl} download target="_blank" rel="noopener noreferrer"><Download className="w-3.5 h-3.5 mr-1.5" />Download</a>
-                      </Button>
-                      <Button size="sm" className="flex-1 h-9 text-xs bg-gradient-to-r from-emerald-600 to-teal-500 text-white" onClick={handleSaveLibrary}><BookmarkPlus className="w-3.5 h-3.5 mr-1.5" />Save</Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl bg-white/[0.02] border border-white/5 p-12 flex flex-col items-center gap-3">
-                    <div className="w-14 h-14 rounded-xl bg-white/5 flex items-center justify-center"><Music className="w-7 h-7 text-gray-700" /></div>
-                    <p className="text-sm text-gray-600">Your generated audio will appear here</p>
-                  </div>
-                )}
+              <div>
+                <div className="mb-3 flex justify-between">
+                  <Label className="text-sm font-medium text-foreground">Speaking Speed</Label>
+                  <span className="text-sm font-medium tabular-nums text-primary">{speed.toFixed(1)}x</span>
+                </div>
+                <Slider value={[speed]} min={SPEECH_SPEED.min} max={SPEECH_SPEED.max} step={0.1} onValueChange={(v) => setSpeed(v[0])} />
               </div>
+
+              {modelSelect('audio')}
             </div>
-          </TabsContent>
-        </Tabs>
-      </div>
+
+            <div className={RESULT_COLUMN}>
+              {resultPanel({ icon: Music, empty: 'Your generated audio will appear here' }, outputUrl && (
+                <div className="space-y-5 rounded-xl border border-border/70 bg-card p-5 shadow-card animate-fade-up sm:p-6">
+                  <h2 className="text-lg font-semibold text-foreground">Audio Output</h2>
+                  <audio src={outputUrl} controls className="w-full" />
+                  {mediaActions}
+                </div>
+              ))}
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
 
       {/* Insufficient tokens warning */}
       {!canGenerate && (
-        <div className="fixed bottom-4 right-4 flex items-center gap-3 p-4 bg-red-500/10 backdrop-blur-xl rounded-xl border border-red-500/20 max-w-sm">
-          <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-red-300">Insufficient tokens</p>
-            <p className="text-xs text-red-400/70 mt-0.5">Need {tokenCost} tokens, have {tokenBank}.</p>
+        <div className="fixed inset-x-4 bottom-4 z-30 flex items-center gap-3 rounded-xl border border-destructive/20 bg-card p-4 shadow-float animate-fade-up sm:left-auto sm:max-w-sm">
+          <AlertCircle className="h-5 w-5 flex-shrink-0 text-destructive" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-destructive">Insufficient tokens</p>
+            <p className="mt-0.5 text-xs text-destructive">Need {tokenCost} tokens, have {tokenBank}.</p>
           </div>
-          <Button size="sm" className="bg-red-500 hover:bg-red-600 text-white h-8 text-xs flex-shrink-0" asChild>
+          <Button size="sm" variant="destructive" className="flex-shrink-0" asChild>
             <Link href="/billing">Upgrade</Link>
           </Button>
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

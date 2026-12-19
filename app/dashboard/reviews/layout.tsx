@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import { Star, Users, Megaphone, FileText, BarChart3, Settings } from 'lucide-react';
 
 const TABS = [
@@ -15,17 +16,20 @@ export default function ReviewsLayout({ children }: { children: React.ReactNode 
   const pathname = usePathname();
   return (
     <div className="flex flex-col h-full">
-      <div className="border-b border-gray-100 bg-white sticky top-0 z-10">
-        <nav className="flex gap-0.5 overflow-x-auto scrollbar-none px-4">
+      <div className="border-b border-border bg-card sticky top-0 z-10">
+        <nav aria-label="Review Center sections" className="group/slide relative isolate flex gap-1 overflow-x-auto scrollbar-none px-4 sm:px-6 lg:px-8">
           {TABS.map((t) => {
             const active = pathname === t.href;
             return (
-              <Link key={t.href} href={t.href}
-                className={`flex items-center gap-1.5 px-3 py-3.5 text-xs font-medium border-b-2 whitespace-nowrap transition-colors ${active ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-900'}`}>
-                <t.icon className={`w-3.5 h-3.5 ${active ? 'text-blue-600' : 'text-gray-400'}`} />{t.label}
+              <Link key={t.href} href={t.href} aria-current={active ? 'page' : undefined}
+                className={`flex min-h-[44px] items-center gap-2 px-3 py-3 text-sm font-medium border-b-2 whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${active ? 'border-primary text-primary group-data-[slide=ready]/slide:border-transparent' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+                <t.icon aria-hidden="true" className={`w-4 h-4 ${active ? 'text-primary' : 'text-muted-foreground'}`} />{t.label}
               </Link>
             );
           })}
+          <SlidingIndicator className="rounded-none">
+            <span className="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+          </SlidingIndicator>
         </nav>
       </div>
       <div className="flex-1 overflow-auto">{children}</div>

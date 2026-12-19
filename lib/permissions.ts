@@ -18,10 +18,14 @@ export const ROLE_COLORS: Record<WorkspaceRole, { bg: string; text: string; bord
   client: { bg: 'bg-gray-50', text: 'text-gray-700', border: 'border-gray-200' },
 };
 
-export const ROLES_INVITABLE: WorkspaceRole[] = ['manager', 'content_creator', 'client'];
+const WORKSPACE_ROLES: WorkspaceRole[] = ['admin', 'manager', 'content_creator', 'client'];
 
-export function roleCanInvite(role: WorkspaceRole | null): boolean {
-  return role === 'admin' || role === 'manager' || role === 'master_admin';
+/**
+ * Roles that someone may give in an invitation. Mirrors can_manage_workspace in the database,
+ * which makes the real decision: only a workspace admin or a master admin can invite.
+ */
+export function invitableRoles(role: WorkspaceRole | null): WorkspaceRole[] {
+  return role === 'admin' || role === 'master_admin' ? WORKSPACE_ROLES : [];
 }
 
 export function roleCanApprove(role: WorkspaceRole | null): boolean {

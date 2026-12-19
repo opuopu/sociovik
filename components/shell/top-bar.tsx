@@ -1,0 +1,126 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  Bell, ChevronDown, CreditCard, LogOut, Settings, ShieldCheck, SlidersHorizontal,
+  type LucideIcon,
+} from 'lucide-react';
+import { useAuth } from '@/lib/auth-context';
+import { useWorkspace } from '@/lib/workspace-context';
+import { ROLE_LABELS } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Logo } from '@/components/ux/logo';
+import { getTopBarLinks } from './nav';
+import { focusOnLight } from './nav-link';
+
+interface TopBarProps {
+  /** The menu button and its drawer, shown on phones and tablets. */
+  menu: ReactNode;
+}
+
+/**
+ * Fixed white bar next to the sidebar. The sibling rule moves <main> below it, so every
+ * layout that renders <Sidebar /> beside a <main> gets the bar without changes of its own.
+ */
+export function TopBar({ menu }: TopBarProps) {
+  const pathname = usePathname();
+  const { user, profile, signOut } = useAuth();
+  const { role } = useWorkspace();
+  const show = getTopBarLinks(role);
+  const onNotifications = pathname.startsWith('/dashboard/notifications');
+
+  const initials = profile?.full_name
+    ? profile.full_name.split(' ').filter(Boolean).map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+    : user?.email?.[0]?.toUpperCase() ?? 'U';
+
+  const menuLinks: { href: string; label: string; icon: LucideIcon; visible: boolean }[] = [
+    { href: '/billing',             label: 'Billing',            icon: CreditCard,        visible: show.billing },
+    { href: '/settings',            label: 'Settings',           icon: Settings,          visible: true },
+    { href: '/dashboard/workspace', label: 'Workspace settings', icon: SlidersHorizontal, visible: show.workspaceSettings },
+    { href: '/admin/workspaces',    label: 'Admin Panel',        icon: ShieldCheck,       visible: !!profile?.is_admin },
+  ];
+
+  return (
+    <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-background px-2 sm:px-4 lg:left-64 lg:px-8 [&~main]:mt-14">
+      <div className="flex items-center gap-1 lg:hidden">
+        {menu}
+        <Logo href="/" />
+      </div>
+
+      <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        {show.notifications && (
+          <Link
+            href="/dashboard/notifications"
+            aria-label="Notifications"
+            title="Notifications"
+            aria-current={onNotifications ? 'page' : undefined}
+            className={cn(
+              'inline-flex h-10 w-10 items-center justify-center rounded-full transition-[color,background-color,transform] duration-150 active:scale-95',
+              focusOnLight,
+              onNotifications
+                ? 'bg-accent text-accent-foreground'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            )}
+          >
+            <Bell className="h-5 w-5" aria-hidden="true" />
+          </Link>
+        )}
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Account menu"
+              className={cn(
+                'group flex h-10 items-center gap-1.5 rounded-full pl-1 pr-2 transition-colors hover:bg-muted data-[state=open]:bg-muted',
+                focusOnLight
+              )}
+            >
+              <Avatar className="h-8 w-8">
+                <AvatarImage src={profile?.avatar_url} alt="" />
+                <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">{initials}</AvatarFallback>
+              </Avatar>
+              <ChevronDown
+                aria-hidden="true"
+                className="h-4 w-4 text-muted-foreground transition-transform duration-200 ease-out-soft group-data-[state=open]:rotate-180"
+              />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={8} className="w-64 max-w-[calc(100vw-1rem)] rounded-xl p-1.5 shadow-float">
+            <div className="px-2 py-2">
+              <p className="truncate text-sm font-semibold text-foreground">{profile?.full_name || 'User'}</p>
+              <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
+              {role && <p className="mt-1 text-xs font-medium text-accent-foreground">{ROLE_LABELS[role]}</p>}
+            </div>
+            <DropdownMenuSeparator />
+            {menuLinks.filter((link) => link.visible).map((link) => {
+              const active = pathname.startsWith(link.href);
+              return (
+                <DropdownMenuItem key={link.href} asChild>
+                  <Link
+                    href={link.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn('cursor-pointer rounded-lg py-2', active && 'font-semibold')}
+                  >
+                    <link.icon className="mr-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />{link.label}
+                  </Link>
+                </DropdownMenuItem>
+              );
+            })}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={signOut} className="cursor-pointer rounded-lg py-2 text-destructive focus:text-destructive">
+              <LogOut className="mr-2.5 h-4 w-4" aria-hidden="true" />Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </header>
+  );
+}

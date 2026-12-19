@@ -5,24 +5,28 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { PLATFORM_PUBLISH_CONFIG, type PostTemplate, type TemplateType } from '@/lib/publish';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { SkeletonGrid } from '@/components/ux/skeleton';
+import { MotionList } from '@/components/ux/motion-list';
+import { RowIconButton } from '@/components/publish/post-row';
 import {
-  Layers, Plus, Trash2, Edit3, Copy, Search, RefreshCw,
+  Layers, Plus, Trash2, Edit3, Copy, Search,
   Hash, MessageSquare, Zap, BookOpen, BarChart3, Star,
 } from 'lucide-react';
 
 const TYPE_CONFIG: Record<TemplateType, { label: string; icon: any; color: string; bg: string }> = {
-  post:     { label: 'Post Template',     icon: BookOpen,      color: 'text-blue-600',   bg: 'bg-blue-50' },
-  caption:  { label: 'Caption Template',  icon: MessageSquare, color: 'text-green-600',  bg: 'bg-green-50' },
-  hashtag:  { label: 'Hashtag Set',       icon: Hash,          color: 'text-purple-600', bg: 'bg-purple-50' },
-  cta:      { label: 'CTA Template',      icon: Zap,           color: 'text-orange-600', bg: 'bg-orange-50' },
-  campaign: { label: 'Campaign Template', icon: BarChart3,     color: 'text-teal-600',   bg: 'bg-teal-50' },
+  post:     { label: 'Post Template',     icon: BookOpen,      color: 'text-info',   bg: 'bg-info-soft' },
+  caption:  { label: 'Caption Template',  icon: MessageSquare, color: 'text-success',  bg: 'bg-success-soft' },
+  hashtag:  { label: 'Hashtag Set',       icon: Hash,          color: 'text-accent-foreground', bg: 'bg-accent' },
+  cta:      { label: 'CTA Template',      icon: Zap,           color: 'text-warning', bg: 'bg-warning-soft' },
+  campaign: { label: 'Campaign Template', icon: BarChart3,     color: 'text-primary',   bg: 'bg-primary/10' },
 };
 
 const STARTER_TEMPLATES = [
@@ -40,6 +44,7 @@ export default function TemplatesPage() {
 
   const [templates, setTemplates] = useState<PostTemplate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<string>('all');
   const [createOpen, setCreateOpen] = useState(false);
@@ -54,8 +59,10 @@ export default function TemplatesPage() {
     if (!workspace) return;
     const { data, error } = await supabase.from('post_templates').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
     if (error) {
+      setLoadError(error.message);
       toast({ title: 'Could not load templates', description: error.message, variant: 'destructive' });
     } else {
+      setLoadError(null);
       setTemplates((data ?? []) as PostTemplate[]);
     }
     setLoading(false);
@@ -73,7 +80,7 @@ export default function TemplatesPage() {
       return;
     }
     loadTemplates();
-    toast({ title: `${STARTER_TEMPLATES.length} starter templates added` });
+    toast({ title: `${STARTER_TEMPLATES.length} starter templates added`, variant: 'success' });
   };
 
   const openCreate = () => {
@@ -116,7 +123,7 @@ export default function TemplatesPage() {
     }
     setCreateOpen(false);
     loadTemplates();
-    toast({ title: editTemplate ? 'Template updated' : 'Template created' });
+    toast({ title: editTemplate ? 'Template updated' : 'Template created', variant: 'success' });
   };
 
   const handleDelete = async (id: string) => {
@@ -144,7 +151,7 @@ export default function TemplatesPage() {
       return;
     }
     loadTemplates();
-    toast({ title: 'Template duplicated' });
+    toast({ title: 'Template duplicated', variant: 'success' });
   };
 
   const togglePlatform = (p: string) => {
@@ -166,105 +173,111 @@ export default function TemplatesPage() {
   }, {} as Record<string, number>);
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Templates</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Reusable post, caption, hashtag, CTA, and campaign templates</p>
-        </div>
-        <div className="flex gap-2">
-          {templates.length === 0 && (
-            <Button variant="outline" size="sm" className="h-9 border-gray-200 text-xs" onClick={handleSeed}>
-              <Layers className="w-4 h-4 mr-1.5" />Load Starter Templates
+    <PageContainer className="animate-fade-up max-w-6xl">
+      <PageHeader
+        title="Templates"
+        description="Reusable post, caption, hashtag, CTA, and campaign templates"
+        actions={
+          <>
+            {templates.length === 0 && (
+              <Button variant="outline" onClick={handleSeed}>
+                <Layers className="mr-1.5 h-4 w-4" />Load Starter Templates
+              </Button>
+            )}
+            <Button onClick={openCreate}>
+              <Plus className="mr-1.5 h-4 w-4" />New Template
             </Button>
-          )}
-          <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={openCreate}>
-            <Plus className="w-4 h-4 mr-1.5" />New Template
-          </Button>
+          </>
+        }
+      />
+
+      <div className="space-y-6">
+        {/* Type summary */}
+        <div className="grid grid-cols-2 gap-3 min-[480px]:grid-cols-3 sm:grid-cols-5">
+          {(Object.entries(TYPE_CONFIG) as [TemplateType, any][]).map(([type, cfg]) => (
+            <button key={type} onClick={() => setFilterType(filterType === type ? 'all' : type)} aria-pressed={filterType === type}
+              className={`flex min-h-[72px] items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${filterType === type ? 'border-primary bg-accent' : 'border-border/70 bg-card hover:bg-secondary'}`}>
+              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${cfg.bg}`}>
+                <cfg.icon className={`h-5 w-5 ${cfg.color}`} aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-lg font-bold leading-tight tabular-nums text-foreground">{byType[type] ?? 0}</p>
+                <p className="truncate text-xs capitalize text-muted-foreground">{type}</p>
+              </div>
+            </button>
+          ))}
         </div>
-      </div>
 
-      {/* Type summary */}
-      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
-        {(Object.entries(TYPE_CONFIG) as [TemplateType, any][]).map(([type, cfg]) => (
-          <button key={type} onClick={() => setFilterType(filterType === type ? 'all' : type)}
-            className={`p-3 rounded-xl border text-center transition-all ${filterType === type ? 'border-blue-500 bg-blue-50' : 'border-gray-100 bg-white hover:border-gray-200'}`}>
-            <div className={`w-8 h-8 ${cfg.bg} rounded-lg flex items-center justify-center mx-auto mb-1.5`}>
-              <cfg.icon className={`w-4 h-4 ${cfg.color}`} />
-            </div>
-            <p className="text-xs font-semibold text-gray-900">{byType[type] ?? 0}</p>
-            <p className="text-[10px] text-gray-400">{type}</p>
-          </button>
-        ))}
-      </div>
-
-      {/* Filters */}
-      <div className="flex gap-3">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
+        {/* Filters */}
+        <div className="relative sm:max-w-xs">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search templates…" className="pl-9 h-9 border-gray-200 text-sm" />
+            placeholder="Search templates…" aria-label="Search templates" className="h-10 pl-9" />
         </div>
-      </div>
 
-      {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-      ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <Layers className="w-12 h-12 text-gray-200 mb-3" />
-          <p className="text-sm text-gray-400 mb-3">{templates.length === 0 ? 'No templates yet' : 'No results match your filters'}</p>
-          {templates.length === 0 && (
-            <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={openCreate}>
-              <Plus className="w-4 h-4 mr-1.5" />Create First Template
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((tmpl) => {
-            const tc = TYPE_CONFIG[tmpl.template_type];
-            return (
-              <div key={tmpl.id} className="bg-white border border-gray-100 rounded-xl hover:shadow-md transition-all group flex flex-col">
-                <div className="p-4 flex-1">
-                  <div className="flex items-start gap-3 mb-3">
-                    <div className={`w-9 h-9 ${tc.bg} rounded-xl flex items-center justify-center flex-shrink-0`}>
-                      <tc.icon className={`w-4 h-4 ${tc.color}`} />
+        {loading ? (
+          <SkeletonGrid count={3} />
+        ) : loadError ? (
+          <ErrorState title="Could not load templates" message={loadError} onRetry={loadTemplates} />
+        ) : filtered.length === 0 ? (
+          templates.length === 0 ? (
+            <EmptyState
+              icon={Layers}
+              title="No templates yet"
+              description="Save the posts you reuse, or start from a few ready-made ones."
+              actionLabel="Create First Template"
+              onAction={openCreate}
+            />
+          ) : (
+            <EmptyState icon={Search} title="No results match your filters" />
+          )
+        ) : (
+          <MotionList className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filtered.map((tmpl) => {
+              const tc = TYPE_CONFIG[tmpl.template_type];
+              return (
+                <div key={tmpl.id} className="flex flex-col rounded-xl border border-border/70 bg-card shadow-card transition-shadow hover:shadow-card-hover">
+                  <div className="flex-1 p-4">
+                    <div className="mb-3 flex items-start gap-3">
+                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tc.bg}`}>
+                        <tc.icon className={`h-5 w-5 ${tc.color}`} aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-foreground">{tmpl.name}</p>
+                        <span className={`mt-0.5 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${tc.bg} ${tc.color}`}>{tc.label}</span>
+                      </div>
+                      {tmpl.use_count > 0 && (
+                        <div className="flex items-center gap-1 text-xs font-semibold text-warning">
+                          <Star className="h-3.5 w-3.5" aria-hidden="true" />{tmpl.use_count}
+                        </div>
+                      )}
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 truncate">{tmpl.name}</p>
-                      <Badge className={`text-[10px] ${tc.bg} ${tc.color} border-0 mt-0.5`}>{tc.label}</Badge>
-                    </div>
-                    {tmpl.use_count > 0 && (
-                      <div className="flex items-center gap-1 text-xs text-amber-600">
-                        <Star className="w-3 h-3" />{tmpl.use_count}
+                    <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">{tmpl.content}</p>
+                    {tmpl.platforms.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {tmpl.platforms.slice(0, 3).map((p) => (
+                          <span key={p} className="rounded-md bg-muted px-2 py-0.5 text-xs capitalize text-muted-foreground">{p}</span>
+                        ))}
                       </div>
                     )}
                   </div>
-                  <p className="text-xs text-gray-500 line-clamp-3 leading-relaxed">{tmpl.content}</p>
-                  {tmpl.platforms.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-2">
-                      {tmpl.platforms.slice(0, 3).map((p) => (
-                        <span key={p} className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-100 text-gray-500 capitalize">{p}</span>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex items-center gap-2 border-t border-border/70 p-3">
+                    <Button variant="outline" size="sm" className="h-10 flex-1" onClick={() => openEdit(tmpl)}>
+                      <Edit3 className="mr-1.5 h-4 w-4" />Edit
+                    </Button>
+                    <RowIconButton label="Duplicate template" onClick={() => handleDuplicate(tmpl)}>
+                      <Copy className="h-4 w-4" />
+                    </RowIconButton>
+                    <RowIconButton label="Delete template" danger onClick={() => handleDelete(tmpl.id)}>
+                      <Trash2 className="h-4 w-4" />
+                    </RowIconButton>
+                  </div>
                 </div>
-                <div className="border-t border-gray-50 p-3 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Button variant="outline" size="sm" className="flex-1 h-8 border-gray-200 text-xs" onClick={() => openEdit(tmpl)}>
-                    <Edit3 className="w-3 h-3 mr-1" />Edit
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-8 border-gray-200 text-xs" onClick={() => handleDuplicate(tmpl)}>
-                    <Copy className="w-3 h-3" />
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-8 border-red-200 text-red-500 hover:bg-red-50 text-xs" onClick={() => handleDelete(tmpl.id)}>
-                    <Trash2 className="w-3 h-3" />
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </MotionList>
+        )}
+      </div>
 
       {/* Create/Edit Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -273,14 +286,14 @@ export default function TemplatesPage() {
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Name *</label>
+                <label className="text-sm font-semibold text-foreground mb-1.5 block">Name *</label>
                 <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Template name" className="h-10 border-gray-200" />
+                  placeholder="Template name" className="h-10" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Type</label>
+                <label className="text-sm font-semibold text-foreground mb-1.5 block">Type</label>
                 <Select value={form.template_type} onValueChange={(v) => setForm({ ...form, template_type: v as TemplateType })}>
-                  <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-10 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {(Object.entries(TYPE_CONFIG) as [TemplateType, any][]).map(([t, c]) => <SelectItem key={t} value={t}>{c.label}</SelectItem>)}
                   </SelectContent>
@@ -288,36 +301,36 @@ export default function TemplatesPage() {
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Content *</label>
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Content *</label>
               <textarea value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })}
                 placeholder="Template content. Use [PLACEHOLDERS] for dynamic values."
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[120px]" />
+                className="w-full px-3 py-2 border border-input bg-background rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring min-h-[120px]" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-2 block">Platforms</label>
+              <label className="text-sm font-semibold text-foreground mb-2 block">Platforms</label>
               <div className="flex flex-wrap gap-2">
                 {Object.entries(PLATFORM_PUBLISH_CONFIG).map(([p, m]) => (
                   <button key={p} onClick={() => togglePlatform(p)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${form.platforms.includes(p) ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-500 hover:border-gray-300'}`}>
+                    className={`min-h-[40px] px-3 rounded-lg text-sm font-medium border transition-colors ${form.platforms.includes(p) ? 'border-primary bg-accent text-accent-foreground' : 'border-input text-muted-foreground hover:bg-secondary'}`}>
                     {m.label.split(' ')[0]}
                   </button>
                 ))}
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Tags</label>
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Tags</label>
               <Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })}
-                placeholder="launch, product, marketing (comma-separated)" className="h-10 border-gray-200 text-sm" />
+                placeholder="launch, product, marketing (comma-separated)" className="h-10 text-sm" />
             </div>
             <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleSave} disabled={saving || !form.name.trim() || !form.content.trim()}>
-                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : editTemplate ? 'Update' : 'Create'}
+              <Button variant="outline" className="h-10 flex-1" onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button className="h-10 flex-1" onClick={handleSave} pending={saving} disabled={!form.name.trim() || !form.content.trim()}>
+                {editTemplate ? 'Update' : 'Create'}
               </Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

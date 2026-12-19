@@ -7,6 +7,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { SkeletonList } from '@/components/ux/skeleton';
 import { Mail, RefreshCw } from 'lucide-react';
 
 type Status = 'new' | 'read' | 'closed';
@@ -24,9 +29,9 @@ interface ContactMessage {
 const PAGE_SIZE = 200;
 
 const STATUS_BADGE: Record<Status, string> = {
-  new: 'bg-blue-600 text-white',
-  read: 'bg-blue-50 text-blue-700',
-  closed: 'bg-gray-100 text-gray-600',
+  new: 'bg-primary text-primary-foreground',
+  read: 'bg-info-soft text-info',
+  closed: 'bg-secondary text-muted-foreground',
 };
 
 export default function AdminMessagesPage() {
@@ -78,25 +83,26 @@ export default function AdminMessagesPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in">
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Mail className="w-6 h-6 text-amber-600" /> Contact Messages
-          </h1>
-          <p className="text-gray-500 mt-1 text-sm">
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        icon={Mail}
+        title="Contact Messages"
+        description={
+          <>
             Messages sent from the contact page.
             {messages.length === PAGE_SIZE && ` Showing the newest ${PAGE_SIZE}.`}
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={loadMessages} disabled={loading} className="h-9 border-gray-200">
-          <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
-        </Button>
-      </div>
+          </>
+        }
+        actions={
+          <Button variant="outline" size="sm" onClick={loadMessages} pending={loading} disabled={loading}>
+            <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Refresh
+          </Button>
+        }
+      />
 
       <div className="mb-5">
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as 'all' | Status)}>
-          <SelectTrigger aria-label="Filter by status" className="h-9 border-gray-200 w-40 text-sm"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Filter by status" className="h-10 w-44 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All messages</SelectItem>
             <SelectItem value="new">New</SelectItem>
@@ -106,48 +112,41 @@ export default function AdminMessagesPage() {
         </Select>
       </div>
 
-      <Card className="border-gray-100 shadow-none">
+      <Card>
         <CardContent className="p-0">
-          {loading ? (
-            <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-          ) : loadError ? (
-            <div role="alert" className="py-16 px-5 text-center">
-              <p className="text-sm font-semibold text-red-700">Could not load messages</p>
-              <p className="text-sm text-gray-500 mt-1">{loadError}</p>
-            </div>
+          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList /></div>}>
+          {loadError ? (
+            <div role="alert"><ErrorState title="Could not load messages" message={loadError} onRetry={loadMessages} /></div>
           ) : messages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <Mail className="w-10 h-10 text-gray-200 mb-3" />
-              <p className="text-sm text-gray-500">No messages found.</p>
-            </div>
+            <EmptyState icon={Mail} title="No messages found." />
           ) : (
-            <div className="divide-y divide-gray-50">
+            <div className="divide-y divide-border/70">
               {messages.map((m) => (
-                <div key={m.id} className="px-5 py-4">
+                <div key={m.id} className="px-5 py-5 sm:px-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 break-words">{m.subject}</p>
-                      <p className="text-xs text-gray-500 break-all">
+                      <p className="break-words text-base font-semibold text-foreground">{m.subject}</p>
+                      <p className="break-all text-xs text-muted-foreground">
                         {m.name},{' '}
-                        <a href={`mailto:${encodeURIComponent(m.email)}`} className="text-blue-600 hover:underline">{m.email}</a>
+                        <a href={`mailto:${encodeURIComponent(m.email)}`} className="text-primary hover:underline">{m.email}</a>
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="text-xs text-gray-400">
+                      <span className="text-xs text-muted-foreground">
                         {new Date(m.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
                       </span>
-                      <Badge className={`text-[10px] capitalize ${STATUS_BADGE[m.status]}`}>{m.status}</Badge>
+                      <Badge className={`text-xs capitalize ${STATUS_BADGE[m.status]}`}>{m.status}</Badge>
                     </div>
                   </div>
-                  <p className="text-sm text-gray-700 mt-3 whitespace-pre-wrap break-words">{m.message}</p>
-                  <div className="flex gap-2 mt-3">
+                  <p className="mt-3 max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{m.message}</p>
+                  <div className="mt-3 flex gap-2">
                     {m.status !== 'read' && (
-                      <Button variant="outline" size="sm" className="h-8 border-gray-200 text-xs" disabled={savingId !== null} onClick={() => changeStatus(m, 'read')}>
+                      <Button variant="outline" size="sm" disabled={savingId !== null} onClick={() => changeStatus(m, 'read')}>
                         {m.status === 'closed' ? 'Reopen' : 'Mark as read'}
                       </Button>
                     )}
                     {m.status !== 'closed' && (
-                      <Button variant="outline" size="sm" className="h-8 border-gray-200 text-xs" disabled={savingId !== null} onClick={() => changeStatus(m, 'closed')}>
+                      <Button variant="outline" size="sm" disabled={savingId !== null} onClick={() => changeStatus(m, 'closed')}>
                         Close
                       </Button>
                     )}
@@ -156,8 +155,9 @@ export default function AdminMessagesPage() {
               ))}
             </div>
           )}
+          </LoadingSwap>
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

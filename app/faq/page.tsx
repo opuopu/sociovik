@@ -3,9 +3,11 @@
 import { useState } from 'react';
 import { Navbar } from '@/components/navbar';
 import { Footer } from '@/components/footer';
-import { Badge } from '@/components/ui/badge';
+import { Reveal } from '@/components/ux/reveal';
 import { Button } from '@/components/ui/button';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { Collapse } from '@/components/ux/collapse';
+import { ClosingCta, PageHero, Wrap } from '@/components/marketing/sections';
+import { ArrowDown, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 
 const faqs = [
@@ -75,68 +77,86 @@ const faqs = [
   },
 ];
 
+const topicId = (category: string) => `faq-${category.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
 export default function FAQPage() {
   const [open, setOpen] = useState<string | null>(null);
 
   const toggle = (key: string) => setOpen(open === key ? null : key);
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-background">
       <Navbar />
 
-      <section className="pt-28 pb-16 px-4 sm:px-6 lg:px-8 text-center">
-        <div className="max-w-2xl mx-auto">
-          <Badge variant="secondary" className="mb-6 bg-blue-50 text-blue-700 border-blue-100">FAQ</Badge>
-          <h1 className="text-5xl font-bold text-gray-900 mb-4">Frequently asked questions</h1>
-          <p className="text-xl text-gray-500">Can&apos;t find what you&apos;re looking for? <Link href="/contact" className="text-blue-600 hover:underline">Contact us</Link>.</p>
-        </div>
-      </section>
+      <main id="main-content">
+        <PageHero
+          title="Frequently asked questions"
+          lead={<>Can&apos;t find what you&apos;re looking for? <Link href="/contact" className="font-semibold text-white underline underline-offset-4 hover:no-underline">Contact us</Link>.</>}
+          aside={
+            <nav aria-label="FAQ topics">
+              <ul className="divide-y divide-sidebar-border border-y border-sidebar-border">
+                {faqs.map((section) => (
+                  <li key={section.category}>
+                    <a href={`#${topicId(section.category)}`} className="group flex min-h-[3.25rem] items-center justify-between gap-4 rounded-lg py-2 text-lg font-semibold">
+                      {section.category}
+                      <ArrowDown className="h-5 w-5 text-sidebar-foreground transition-transform duration-200 ease-out-soft group-hover:translate-y-1" aria-hidden="true" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          }
+        />
 
-      <section className="pb-24 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-3xl mx-auto space-y-10">
+        <Wrap className="space-y-16 py-16 sm:space-y-20 sm:py-24">
           {faqs.map((section) => (
-            <div key={section.category}>
-              <h2 className="text-lg font-bold text-gray-900 mb-4">{section.category}</h2>
-              <div className="space-y-2">
-                {section.questions.map((item) => {
-                  const key = `${section.category}-${item.q}`;
-                  const isOpen = open === key;
-                  return (
-                    <div key={item.q} className="border border-gray-100 rounded-xl overflow-hidden">
-                      <button
-                        className="w-full flex items-center justify-between px-5 py-4 text-left bg-white hover:bg-gray-50 transition-colors"
-                        onClick={() => toggle(key)}
-                      >
-                        <span className="font-medium text-gray-900 text-sm">{item.q}</span>
-                        {isOpen ? (
-                          <ChevronUp className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                        )}
-                      </button>
-                      {isOpen && (
-                        <div className="px-5 pb-4 text-sm text-gray-500 leading-relaxed bg-white border-t border-gray-50">
-                          {item.a}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <section key={section.category} id={topicId(section.category)} className="scroll-mt-24">
+              <Reveal className="grid gap-4 lg:grid-cols-12 lg:gap-16">
+                <h2 className="text-2xl font-bold leading-tight text-foreground lg:col-span-4 lg:pt-3">{section.category}</h2>
+                <div className="divide-y divide-border border-y border-border lg:col-span-8">
+                  {section.questions.map((item) => {
+                    const key = `${section.category}-${item.q}`;
+                    const isOpen = open === key;
+                    const panelId = `faq-panel-${key.replace(/[^a-zA-Z0-9]+/g, '-')}`;
+                    return (
+                      <div key={item.q}>
+                        <h3>
+                          <button
+                            type="button"
+                            className="flex min-h-[3rem] w-full items-center justify-between gap-4 rounded-lg px-1 py-4 text-left transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => toggle(key)}
+                            aria-expanded={isOpen}
+                            aria-controls={panelId}
+                          >
+                            <span className="text-base font-semibold sm:text-lg">{item.q}</span>
+                            <ChevronDown
+                              className={`h-5 w-5 flex-shrink-0 transition-transform duration-250 ease-out-soft ${isOpen ? 'rotate-180 text-primary' : 'text-muted-foreground'}`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </h3>
+                        <Collapse open={isOpen} id={panelId} role="region">
+                          <p className="max-w-2xl px-1 pb-6 text-base leading-7 text-muted-foreground">{item.a}</p>
+                        </Collapse>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Reveal>
+            </section>
           ))}
-        </div>
-      </section>
+        </Wrap>
 
-      <section className="py-16 bg-blue-50 px-4 sm:px-6 lg:px-8 text-center">
-        <div className="max-w-xl mx-auto">
-          <h2 className="text-2xl font-bold text-gray-900 mb-3">Still have questions?</h2>
-          <p className="text-gray-500 mb-6">Our support team is here to help you get the most out of SocioVik.</p>
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white" asChild>
-            <Link href="/contact">Contact support</Link>
-          </Button>
-        </div>
-      </section>
+        <ClosingCta
+          title="Still have questions?"
+          text="Our support team is here to help you get the most out of SocioVik."
+          actions={
+            <Button size="lg" asChild>
+              <Link href="/contact">Contact support</Link>
+            </Button>
+          }
+        />
+      </main>
 
       <Footer />
     </div>

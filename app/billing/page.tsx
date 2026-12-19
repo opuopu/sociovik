@@ -11,7 +11,13 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
-import { CheckCircle, Loader2, CreditCard, ArrowUpRight, Zap, Clock, Shield } from 'lucide-react';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { SkeletonList } from '@/components/ux/skeleton';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { Spinner } from '@/components/ux/spinner';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { CheckCircle, CreditCard, ArrowUpRight, Zap, Clock, Shield } from 'lucide-react';
 
 declare global {
   interface Window {
@@ -52,10 +58,10 @@ function formatCharge(amount: number, currency = 'INR') {
 const planOrder: Plan[] = ['free', 'essential', 'premium', 'ultimate'];
 
 const planBorderStyle: Record<Plan, string> = {
-  free: 'border-gray-200',
-  essential: 'border-blue-200',
-  premium: 'border-blue-500 ring-2 ring-blue-100',
-  ultimate: 'border-gray-800',
+  free: 'border-border',
+  essential: 'border-border',
+  premium: 'border-primary ring-1 ring-primary',
+  ultimate: 'border-border',
 };
 
 export default function BillingPage() {
@@ -63,6 +69,7 @@ export default function BillingPage() {
   const { toast } = useToast();
   const [subscription, setSubscription] = useState<any>(null);
   const [billingHistory, setBillingHistory] = useState<any[]>([]);
+  const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [processingPlan, setProcessingPlan] = useState<Plan | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -85,18 +92,26 @@ export default function BillingPage() {
         .order('created_at', { ascending: false })
         .limit(10),
     ]);
+    if (!historyRes.error) {
+      setBillingHistory(historyRes.data ?? []);
+      setHistoryState('ready');
+    }
     const error = subRes.error ?? historyRes.error;
     if (error) throw new Error(error.message);
     setSubscription(subRes.data);
-    setBillingHistory(historyRes.data ?? []);
     return subRes.data;
   };
 
-  useEffect(() => {
-    if (!user) return;
-    loadBilling(user.id).catch((err: any) => {
+  const loadPage = (userId: string) => {
+    setHistoryState('loading');
+    loadBilling(userId).catch((err: any) => {
+      setHistoryState((state) => (state === 'ready' ? state : 'error'));
       toast({ title: 'Could not load billing details', description: err.message, variant: 'destructive' });
     });
+  };
+
+  useEffect(() => {
+    if (user) loadPage(user.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -145,7 +160,7 @@ export default function BillingPage() {
         name: 'SocioVik',
         description: `${PLAN_CONFIG[plan].name} Plan — Monthly`,
         prefill: { email: user.email },
-        theme: { color: '#2563eb' },
+        theme: { color: '#1F60C9' },
         handler: async () => {
           toast({
             title: 'Payment submitted',
@@ -187,7 +202,7 @@ export default function BillingPage() {
       if (stillActive) {
         toast({ title: 'Subscription is still active', description: 'The cancellation was not completed. Please try again or contact support.', variant: 'destructive' });
       } else {
-        toast({ title: 'Subscription cancelled', description: 'Your subscription is no longer active.' });
+        toast({ title: 'Subscription cancelled', description: 'Your subscription is no longer active.', variant: 'success' });
       }
     } catch (err: any) {
       toast({ title: 'Could not cancel subscription', description: err.message, variant: 'destructive' });
@@ -198,54 +213,52 @@ export default function BillingPage() {
   };
 
   const currentPlan = (profile?.plan ?? 'free') as Plan;
+  const paidHistory = billingHistory.filter((h) => h.plan !== 'free');
   const currentPlanConfig = PLAN_CONFIG[currentPlan];
 
   return (
-    <div className="p-6 lg:p-8 max-w-5xl">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Billing & Subscription</h1>
-        <p className="text-gray-500 mt-1">Manage your plan, payments, and billing history.</p>
-      </div>
+    <PageContainer className="animate-fade-up">
+      <PageHeader title="Billing & Subscription" description="Manage your plan, payments, and billing history." />
 
       {/* Current plan */}
-      <Card className="border-gray-100 shadow-none mb-8">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold text-gray-900">Current plan</CardTitle>
+      <Card className="mb-10">
+        <CardHeader className="pb-4">
+          <CardTitle>Current plan</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
             <div className="flex items-center gap-4">
-              <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center">
-                <Zap className="w-6 h-6 text-blue-600" />
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent">
+                <Zap className="h-6 w-6 text-accent-foreground" aria-hidden="true" />
               </div>
               <div>
-                <div className="flex items-center gap-2 mb-0.5">
-                  <span className="text-lg font-bold text-gray-900">{currentPlanConfig.name} Plan</span>
-                  <Badge className="bg-green-50 text-green-700 border-green-100 text-xs">Active</Badge>
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <span className="text-xl font-bold text-foreground">{currentPlanConfig.name} Plan</span>
+                  <Badge variant="success">Active</Badge>
                 </div>
-                <p className="text-sm text-gray-500">
+                <p className="text-sm leading-relaxed text-muted-foreground">
                   {currentPlan === 'free'
                     ? '150 Fast Tokens/day · Token Bank: 150 · Free forever'
                     : `${currentPlanConfig.monthlyTokens.toLocaleString()} Fast Tokens/month · Token Bank: ${currentPlanConfig.tokenBank.toLocaleString()} · ${formatCharge(currentPlanConfig.price)}/month`}
                 </p>
               </div>
             </div>
-            <div className="text-right">
-              <p className="text-sm text-gray-500">Token bank</p>
-              <p className="text-xl font-bold text-gray-900">{(profile?.token_bank ?? 0).toLocaleString()}</p>
+            <div className="shrink-0 sm:text-right">
+              <p className="text-sm text-muted-foreground">Token bank</p>
+              <p className="text-4xl font-bold tabular-nums text-foreground">{(profile?.token_bank ?? 0).toLocaleString()}</p>
             </div>
           </div>
 
           {subscription?.current_period_end && (
-            <div className="mt-4 pt-4 border-t border-gray-100 flex items-center gap-2 text-sm text-gray-500">
-              <Clock className="w-4 h-4" />
+            <div className="mt-5 flex items-center gap-2 border-t pt-4 text-sm text-muted-foreground">
+              <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
               Next renewal: {new Date(subscription.current_period_end).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
             </div>
           )}
 
           {currentPlan !== 'free' && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
-              <button onClick={() => setConfirmCancel(true)} disabled={cancelling} className="text-sm text-red-500 hover:text-red-700 hover:underline disabled:opacity-50">
+            <div className="mt-5 border-t pt-2">
+              <button onClick={() => setConfirmCancel(true)} disabled={cancelling} className="min-h-[40px] rounded-md text-sm font-semibold text-destructive underline-offset-4 hover:underline disabled:opacity-50">
                 {cancelling ? 'Cancelling...' : 'Cancel subscription'}
               </button>
             </div>
@@ -254,15 +267,15 @@ export default function BillingPage() {
       </Card>
 
       {/* Plan selector */}
-      <div className="mb-8">
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">Available plans</h2>
+      <div className="mb-10">
+        <h2 className="mb-5 text-lg font-semibold text-foreground">Available plans</h2>
         {!PAYMENTS_ENABLED && (
-          <div className="mb-5 flex items-center gap-3 p-4 bg-amber-50 rounded-xl border border-amber-100 text-sm text-amber-700">
-            <CreditCard className="w-4 h-4 flex-shrink-0" />
+          <div className="mb-6 flex items-center gap-3 rounded-xl bg-warning-soft p-4 text-sm font-medium text-warning">
+            <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
             {PAYMENTS_OFF_MESSAGE}
           </div>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="stagger grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
           {planOrder.map((plan) => {
             const config = PLAN_CONFIG[plan];
             const isCurrent = plan === currentPlan;
@@ -273,49 +286,47 @@ export default function BillingPage() {
             return (
               <div
                 key={plan}
-                className={`relative rounded-xl border bg-white p-5 flex flex-col ${planBorderStyle[plan]} ${isCurrent ? 'opacity-70' : ''}`}
+                className={`relative flex flex-col rounded-xl border p-6 shadow-card ${planBorderStyle[plan]} ${isCurrent ? 'bg-accent/50' : 'bg-card'}`}
               >
                 {isHighlighted && !isCurrent && (
-                  <div className="absolute -top-2.5 left-1/2 -translate-x-1/2">
-                    <Badge className="bg-blue-600 text-white text-xs px-2">Popular</Badge>
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2">
+                    <Badge>Popular</Badge>
                   </div>
                 )}
-                <h3 className="font-bold text-gray-900 mb-1">{config.name}</h3>
-                <div className="flex items-end gap-1 mb-1">
-                  <span className="text-2xl font-bold text-gray-900">
+                <h3 className="mb-2 font-semibold text-foreground">{config.name}</h3>
+                <div className="mb-2 flex items-baseline gap-1">
+                  <span className="text-3xl font-bold tabular-nums text-foreground">
                     {formatCharge(config.price)}
                   </span>
-                  {plan !== 'free' && <span className="text-xs text-gray-500 pb-1">/mo</span>}
+                  {plan !== 'free' && <span className="text-sm text-muted-foreground">/mo</span>}
                 </div>
-                <p className="text-xs text-gray-500 mb-1">
+                <p className="mb-1 text-sm text-muted-foreground">
                   {plan === 'free' ? '150 Fast Tokens/day' : `${config.monthlyTokens.toLocaleString()} Fast Tokens/mo`}
                 </p>
-                <p className="text-xs text-blue-600 font-medium mb-4">Token Bank: {config.tokenBank.toLocaleString()}</p>
-                <ul className="space-y-1.5 flex-1 mb-4">
+                <p className="mb-5 text-sm font-semibold text-accent-foreground">Token Bank: {config.tokenBank.toLocaleString()}</p>
+                <ul className="mb-6 flex-1 space-y-2.5">
                   {config.features.slice(0, 5).map((f) => (
-                    <li key={f} className="flex items-start gap-1.5 text-xs text-gray-600">
-                      <CheckCircle className="w-3.5 h-3.5 text-green-500 flex-shrink-0 mt-0.5" />
+                    <li key={f} className="flex items-start gap-2 text-sm text-muted-foreground">
+                      <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
                       {f}
                     </li>
                   ))}
                 </ul>
                 <Button
-                  size="sm"
                   onClick={() => !isCurrent && handlePlanUpgrade(plan)}
                   disabled={!PAYMENTS_ENABLED || isCurrent || isDowngrade || plan === 'free' || processingPlan !== null}
-                  className={`w-full h-8 text-xs ${isHighlighted && !isCurrent ? 'bg-blue-600 hover:bg-blue-700 text-white' : ''}`}
+                  className="w-full px-3"
+                  pending={isProcessing}
                   variant={isHighlighted && !isCurrent ? 'default' : 'outline'}
                 >
-                  {isProcessing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : isCurrent ? (
+                  {isCurrent ? (
                     'Current plan'
                   ) : plan === 'free' ? (
                     'Free forever'
                   ) : isDowngrade ? (
                     'Contact us to change'
                   ) : (
-                    <>Upgrade <ArrowUpRight className="w-3 h-3 ml-1" /></>
+                    <>Upgrade <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden="true" /></>
                   )}
                 </Button>
               </div>
@@ -326,37 +337,46 @@ export default function BillingPage() {
 
       {/* Security notice */}
       {PAYMENTS_ENABLED && (
-        <div className="mb-8 flex items-center gap-3 p-4 bg-gray-50 rounded-xl border border-gray-100 text-sm text-gray-500">
-          <Shield className="w-4 h-4 text-gray-400 flex-shrink-0" />
+        <div className="mb-10 flex items-center gap-3 rounded-xl bg-muted p-4 text-sm text-muted-foreground">
+          <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
           Payments are securely processed by Razorpay. We never store your card details.
         </div>
       )}
 
       {/* Billing history */}
-      <Card className="border-gray-100 shadow-none">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold text-gray-900 flex items-center gap-2">
-            <CreditCard className="w-4 h-4" />Billing history
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle className="flex items-center gap-2.5">
+            <CreditCard className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Billing history
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {billingHistory.filter((h) => h.plan !== 'free').length === 0 ? (
-            <div className="text-center py-8 text-sm text-gray-400">No billing history yet</div>
+          <LoadingSwap loading={historyState === 'loading'} skeleton={<div role="status" aria-label="Loading billing history"><SkeletonList count={3} /></div>}>
+          {historyState === 'error' ? (
+            <div role="alert">
+              <ErrorState
+                title="Could not load billing history"
+                message="Check your connection and try again."
+                onRetry={() => user && loadPage(user.id)}
+              />
+            </div>
+          ) : paidHistory.length === 0 ? (
+            <EmptyState icon={CreditCard} title="No billing history yet" description="Payments for paid plans will appear here." />
           ) : (
-            <div className="divide-y divide-gray-100">
-              {billingHistory.filter((h) => h.plan !== 'free').map((record) => (
-                <div key={record.id} className="py-3 flex items-center justify-between">
+            <div className="divide-y">
+              {paidHistory.map((record) => (
+                <div key={record.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                   <div>
-                    <p className="text-sm font-medium text-gray-900">{PLAN_CONFIG[record.plan as Plan]?.name} Plan</p>
-                    <p className="text-xs text-gray-400 mt-0.5">
+                    <p className="text-sm font-semibold text-foreground">{PLAN_CONFIG[record.plan as Plan]?.name} Plan</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       {new Date(record.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <Badge className={`text-xs ${record.status === 'active' ? 'bg-green-50 text-green-700 border-green-100' : 'bg-gray-100 text-gray-500'}`}>
+                    <Badge variant={record.status === 'active' ? 'success' : 'neutral'}>
                       {record.status}
                     </Badge>
-                    <span className="text-sm font-semibold text-gray-900">
+                    <span className="text-sm font-semibold tabular-nums text-foreground">
                       {formatCharge(record.amount ?? 0, record.currency ?? 'INR')}
                     </span>
                   </div>
@@ -364,6 +384,7 @@ export default function BillingPage() {
               ))}
             </div>
           )}
+          </LoadingSwap>
         </CardContent>
       </Card>
 
@@ -380,13 +401,13 @@ export default function BillingPage() {
             <AlertDialogAction
               onClick={(e) => { e.preventDefault(); handleCancelSubscription(); }}
               disabled={cancelling}
-              className="bg-red-600 hover:bg-red-700 text-white"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive-hover"
             >
-              {cancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Cancel subscription'}
+              {cancelling ? <Spinner className="h-4 w-4 text-current" label="Cancelling subscription" /> : 'Cancel subscription'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </PageContainer>
   );
 }

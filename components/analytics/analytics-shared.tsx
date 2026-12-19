@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Calendar, ChevronDown, AlertCircle, Info, BarChart3, Eye, Heart, MessageCircle, Share2 } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ux/skeleton';
+import { Calendar, AlertCircle, Info, BarChart3, Eye, Heart, MessageCircle, Share2 } from 'lucide-react';
 import { PLATFORM_META, formatMetric, getDateRangeLabel, type DateRange, type Platform } from '@/lib/analytics';
 import {
   METRIC_KEYS, lastMetricsSync, metricTotals, metricsSupported, missingMetricText,
@@ -19,66 +21,123 @@ export function platformLabel(p: string): string {
 }
 
 export function platformColor(p: string): string {
-  return PLATFORM_META[p as Platform]?.color ?? '#64748b';
+  return PLATFORM_META[p as Platform]?.color ?? 'hsl(var(--muted-foreground))';
 }
+
+// Shared chart styling: theme colours, readable ticks, quiet grid.
+export const CHART_COLORS = [
+  'hsl(var(--chart-1))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))',
+  'hsl(var(--chart-4))', 'hsl(var(--chart-5))',
+];
+export const AXIS_TICK = { fontSize: 12, fill: 'hsl(var(--muted-foreground))' };
+export const GRID_STROKE = 'hsl(var(--border))';
+export const CURSOR_STYLE = { fill: 'hsl(var(--muted))', opacity: 0.6 };
 
 export const ChartTip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white border border-gray-100 rounded-xl px-3 py-2 shadow-lg text-xs">
-      {label && <p className="text-gray-500 mb-1.5 font-medium">{label}</p>}
+    <div className="rounded-lg border border-border bg-card px-3 py-2 text-xs shadow-float">
+      {label && <p className="mb-1.5 font-semibold text-foreground">{label}</p>}
       {payload.map((e: any, i: number) => (
-        <p key={i} className="font-semibold" style={{ color: e.color ?? e.payload?.fill ?? '#2563eb' }}>
-          {formatMetric(e.value)} <span className="font-normal text-gray-400">{e.name}</span>
+        <p key={i} className="flex items-center gap-2 text-muted-foreground">
+          <span className="h-2.5 w-2.5 flex-shrink-0 rounded-sm" style={{ backgroundColor: e.color ?? e.payload?.fill ?? 'hsl(var(--chart-1))' }} />
+          <span>{e.name}</span>
+          <span className="ml-auto pl-3 font-semibold tabular-nums text-foreground">{formatMetric(e.value)}</span>
         </p>
       ))}
     </div>
   );
 };
 
-export function LoadingState() {
+// A small colour key for charts with more than one series.
+export function ChartLegend({ items }: { items: { label: string; color: string }[] }) {
   return (
-    <div className="flex justify-center py-16">
-      <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+    <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground" aria-label="Chart legend">
+      {items.map((it) => (
+        <li key={it.label} className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: it.color }} />
+          {it.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Charts draw in once, on the first load. Filters and refetches change the data without replaying it,
+// and nothing moves when the visitor prefers reduced motion.
+export function useChartMotion(ready: boolean) {
+  const [on, setOn] = useState(
+    () => typeof window === 'undefined' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const started = useRef(false);
+  useEffect(() => {
+    if (!ready || started.current) return;
+    started.current = true;
+    setTimeout(() => setOn(false), 1200);
+  }, [ready]);
+  return { isAnimationActive: on, animationDuration: 600, animationEasing: 'ease-out' as const };
+}
+
+// Same rough size as a stats row plus a chart card, shown while the first load runs.
+export function AnalyticsSkeleton({ stats = 4 }: { stats?: number }) {
+  return (
+    <div className="space-y-6" role="status" aria-label="Loading analytics">
+      <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: stats }).map((_, i) => (
+          <div key={i} className="space-y-3 rounded-xl border border-border/70 bg-card p-5 shadow-card">
+            <Skeleton className="h-9 w-9 rounded-lg" />
+            <Skeleton className="h-6 w-20" />
+            <Skeleton className="h-3 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="space-y-4 rounded-xl border border-border/70 bg-card p-6 shadow-card">
+        <Skeleton className="h-5 w-40" />
+        <Skeleton className="h-56 w-full" />
+      </div>
     </div>
   );
 }
 
+export function LoadingState() {
+  return <AnalyticsSkeleton />;
+}
+
 export function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <div className="w-14 h-14 bg-red-50 rounded-2xl flex items-center justify-center mb-3">
-        <AlertCircle className="w-7 h-7 text-red-400" />
+    <div className="flex flex-col items-center justify-center py-16 text-center animate-fade-in">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-destructive-soft">
+        <AlertCircle className="h-6 w-6 text-destructive" />
       </div>
-      <h3 className="text-sm font-semibold text-gray-900 mb-1">Could not load analytics</h3>
-      <p className="text-xs text-gray-400 mb-4 max-w-sm">{message}</p>
-      <Button variant="outline" size="sm" className="h-8 border-gray-200 text-xs" onClick={onRetry}>Try again</Button>
+      <h3 className="mb-1 text-base font-semibold text-foreground">Could not load analytics</h3>
+      <p className="mb-4 max-w-sm text-sm text-muted-foreground">{message}</p>
+      <Button variant="outline" size="sm" onClick={onRetry}>Try again</Button>
     </div>
   );
 }
 
 export function EmptyState({ title, text }: { title: string; text: string }) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <div className="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center mb-3">
-        <BarChart3 className="w-7 h-7 text-blue-300" />
+    <div className="flex flex-col items-center justify-center py-16 text-center animate-fade-in">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-accent">
+        <BarChart3 className="h-6 w-6 text-accent-foreground" />
       </div>
-      <h3 className="text-sm font-semibold text-gray-900 mb-1">{title}</h3>
-      <p className="text-xs text-gray-400 max-w-sm">{text}</p>
+      <h3 className="mb-1 text-base font-semibold text-foreground">{title}</h3>
+      <p className="max-w-sm text-sm text-muted-foreground">{text}</p>
     </div>
   );
 }
 
 export function NotAvailableCard({ title = 'Not available yet', text, className = '' }: { title?: string; text?: string; className?: string }) {
   return (
-    <Card className={`border-gray-100 shadow-none ${className}`}>
-      <CardContent className="p-4 flex items-start gap-3">
-        <div className="w-9 h-9 bg-gray-50 rounded-lg flex items-center justify-center flex-shrink-0">
-          <Info className="w-4 h-4 text-gray-400" />
+    <Card className={`border-dashed shadow-none ${className}`}>
+      <CardContent className="flex items-start gap-3 p-5">
+        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-muted">
+          <Info className="h-5 w-5 text-muted-foreground" />
         </div>
         <div>
-          <p className="text-sm font-semibold text-gray-900">{title}</p>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-sm font-semibold text-foreground">{title}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             {text ?? 'Not available yet: needs data from the social networks.'}
           </p>
         </div>
@@ -106,30 +165,30 @@ export function EngagementCard({ posts, metrics, failed, platform }: {
   const totals = metricTotals(posts, metrics);
   const updated = lastMetricsSync(posts, metrics);
   return (
-    <Card className="border-gray-100 shadow-none">
-      <CardContent className="p-4">
-        <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-          <p className="text-sm font-semibold text-gray-900">Engagement on published posts</p>
-          <p className="text-xs text-gray-400">{updated ? `Last updated ${formatSyncTime(updated)}` : 'Not updated yet'}</p>
+    <Card>
+      <CardContent className="p-5 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-lg font-semibold text-foreground">Engagement on published posts</p>
+          <p className="text-sm text-muted-foreground">{updated ? `Last updated ${formatSyncTime(updated)}` : 'Not updated yet'}</p>
         </div>
         {failed ? (
-          <p className="text-xs text-red-600">The figures from the networks could not be loaded. Reload the page to try again.</p>
+          <p className="text-sm text-destructive">The figures from the networks could not be loaded. Reload the page to try again.</p>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {METRIC_KEYS.map((key) => {
               const { label, icon: Icon } = METRIC_META[key];
               const { total, known } = totals[key];
               return (
-                <div key={key}>
-                  <p className="text-xs text-gray-500 flex items-center gap-1.5"><Icon className="w-3.5 h-3.5 text-gray-400" />{label}</p>
+                <div key={key} className="rounded-lg bg-secondary p-4">
+                  <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Icon className="h-4 w-4" />{label}</p>
                   {total === null ? (
-                    <p className="text-xs text-gray-400 mt-1">
+                    <p className="mt-1 text-sm text-muted-foreground">
                       {platform === 'all' ? 'No figures yet' : missingMetricText(platform, key, updated !== null)}
                     </p>
                   ) : (
                     <>
-                      <p className="text-xl font-bold text-gray-900 mt-0.5">{formatMetric(total)}</p>
-                      <p className="text-[10px] text-gray-400">from {known} of {published} published {published === 1 ? 'post' : 'posts'}</p>
+                      <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">{formatMetric(total)}</p>
+                      <p className="text-xs text-muted-foreground">from {known} of {published} published {published === 1 ? 'post' : 'posts'}</p>
                     </>
                   )}
                 </div>
@@ -137,7 +196,7 @@ export function EngagementCard({ posts, metrics, failed, platform }: {
             })}
           </div>
         )}
-        <p className="text-[10px] text-gray-400 mt-3">
+        <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
           Read from Facebook, Instagram and YouTube for posts of the last 30 days; older posts keep their last figures.
           Facebook likes include all reactions. Instagram views include promoted views and replays.
         </p>
@@ -150,11 +209,11 @@ export function EngagementCard({ posts, metrics, failed, platform }: {
 export function PostMetricsLine({ post, metrics }: { post: PostRow; metrics?: PostMetricsRow }) {
   if (post.status !== 'published') return null;
   if (!metricsSupported(post.platform)) {
-    return <p className="text-[10px] text-gray-400 mt-1.5">Likes, comments, shares and views: not available from this network</p>;
+    return <p className="mt-1.5 text-xs text-muted-foreground">Likes, comments, shares and views: not available from this network</p>;
   }
-  if (!metrics?.synced_at) return <p className="text-[10px] text-gray-400 mt-1.5">Likes, comments, shares and views: not read yet</p>;
+  if (!metrics?.synced_at) return <p className="mt-1.5 text-xs text-muted-foreground">Likes, comments, shares and views: not read yet</p>;
   return (
-    <div className="flex items-center gap-x-3 gap-y-1 mt-1.5 flex-wrap text-[10px] text-gray-400">
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {METRIC_KEYS.map((key) => {
         const value = metrics[key];
         return (
@@ -162,7 +221,7 @@ export function PostMetricsLine({ post, metrics }: { post: PostRow; metrics?: Po
             {METRIC_META[key].label}:{' '}
             {value === null
               ? missingMetricText(post.platform, key, true).toLowerCase()
-              : <span className="text-xs font-semibold text-gray-900">{formatMetric(value)}</span>}
+              : <span className="text-sm font-semibold text-foreground">{formatMetric(value)}</span>}
           </span>
         );
       })}
@@ -185,55 +244,46 @@ interface FilterProps {
 }
 
 export function AnalyticsFilters(p: FilterProps) {
-  const [platformOpen, setPlatformOpen] = useState(false);
-  const [rangeOpen, setRangeOpen] = useState(false);
-  const btn = 'flex items-center gap-2 h-9 px-3 rounded-lg border border-gray-200 bg-white text-sm font-medium text-gray-700 hover:border-gray-300 transition-colors';
-  const dateInput = 'h-9 px-2 rounded-lg border border-gray-200 bg-white text-sm text-gray-700';
+  const trigger = 'h-10 min-w-[10rem] gap-2 rounded-lg bg-card text-sm font-medium';
+  const dateInput = 'h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
   return (
-    <div className="flex items-center gap-2 flex-wrap">
-      <div className="relative">
-        <button onClick={() => { setPlatformOpen((o) => !o); setRangeOpen(false); }} className={btn}>
-          {p.platform !== 'all' && <span className="w-2 h-2 rounded-full" style={{ backgroundColor: platformColor(p.platform) }} />}
-          {p.platform === 'all' ? 'All platforms' : platformLabel(p.platform)}
-          <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
-        </button>
-        {platformOpen && (
-          <div className="absolute right-0 top-full mt-1 w-52 bg-white border border-gray-100 rounded-xl shadow-xl z-20 py-1.5">
-            {['all', ...p.platforms].map((id) => (
-              <button key={id} onClick={() => { p.onPlatform(id); setPlatformOpen(false); }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-gray-50 text-left ${p.platform === id ? 'text-blue-700 font-semibold' : 'text-gray-700'}`}>
-                {id !== 'all' && <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: platformColor(id) }} />}
+    <div className="flex flex-wrap items-center gap-2">
+      <Select value={p.platform} onValueChange={p.onPlatform}>
+        <SelectTrigger className={trigger} aria-label="Platform">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {['all', ...p.platforms].map((id) => (
+            <SelectItem key={id} value={id}>
+              <span className="flex items-center gap-2">
+                {id !== 'all' && <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ backgroundColor: platformColor(id) }} />}
                 {id === 'all' ? 'All platforms' : platformLabel(id)}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
 
       {!p.hideRange && (
         <>
-          <div className="relative">
-            <button onClick={() => { setRangeOpen((o) => !o); setPlatformOpen(false); }} className={btn}>
-              <Calendar className="w-3.5 h-3.5 text-gray-400" />
-              {getDateRangeLabel(p.range)}
-              <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
-            </button>
-            {rangeOpen && (
-              <div className="absolute right-0 top-full mt-1 w-44 bg-white border border-gray-100 rounded-xl shadow-xl z-20 py-1.5">
-                {DATE_RANGES.map((r) => (
-                  <button key={r} onClick={() => { p.onRange(r); setRangeOpen(false); }}
-                    className={`w-full px-3 py-2 text-sm text-left hover:bg-gray-50 ${p.range === r ? 'text-blue-700 font-semibold' : 'text-gray-700'}`}>
-                    {getDateRangeLabel(r)}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <Select value={p.range} onValueChange={(v) => p.onRange(v as DateRange)}>
+            <SelectTrigger className={trigger} aria-label="Date range">
+              <span className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-muted-foreground" />
+                <SelectValue>{getDateRangeLabel(p.range)}</SelectValue>
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              {DATE_RANGES.map((r) => (
+                <SelectItem key={r} value={r}>{getDateRangeLabel(r)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {p.range === 'custom' && (
             <>
               <input type="date" value={p.customStart} onChange={(e) => p.onCustomStart(e.target.value)} className={dateInput} aria-label="Start date" />
-              <span className="text-xs text-gray-400">to</span>
+              <span className="text-sm text-muted-foreground">to</span>
               <input type="date" value={p.customEnd} onChange={(e) => p.onCustomEnd(e.target.value)} className={dateInput} aria-label="End date" />
             </>
           )}

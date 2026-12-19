@@ -8,18 +8,23 @@ import { Button } from '@/components/ui/button';
 import { toCsv } from '@/lib/real-analytics';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { EmptyState } from '@/components/ux/states';
+import { SkeletonList } from '@/components/ux/skeleton';
 import { Activity, Search, Filter, RefreshCw, MessageSquare, CheckSquare, Plus, FileText, User, Download } from 'lucide-react';
 
 const ACTION_CONFIG: Record<string, { label: string; color: string; bg: string; icon: any }> = {
-  commented:         { label: 'Commented',          color: 'text-blue-700',   bg: 'bg-blue-100',   icon: MessageSquare },
-  approved:          { label: 'Approved',           color: 'text-green-700',  bg: 'bg-green-100',  icon: CheckSquare },
-  rejected:          { label: 'Rejected',           color: 'text-red-700',    bg: 'bg-red-100',    icon: CheckSquare },
-  changes_requested: { label: 'Changes Requested',  color: 'text-amber-700',  bg: 'bg-amber-100',  icon: MessageSquare },
-  assigned:          { label: 'Assigned',           color: 'text-purple-700', bg: 'bg-purple-100', icon: User },
-  created:           { label: 'Created',            color: 'text-gray-700',   bg: 'bg-gray-100',   icon: Plus },
-  updated:           { label: 'Updated',            color: 'text-gray-700',   bg: 'bg-gray-100',   icon: FileText },
-  completed:         { label: 'Completed',          color: 'text-green-700',  bg: 'bg-green-100',  icon: CheckSquare },
-  deleted:           { label: 'Deleted',            color: 'text-red-700',    bg: 'bg-red-100',    icon: FileText },
+  commented:         { label: 'Commented',          color: 'text-info',        bg: 'bg-info-soft',        icon: MessageSquare },
+  approved:          { label: 'Approved',           color: 'text-success',     bg: 'bg-success-soft',     icon: CheckSquare },
+  rejected:          { label: 'Rejected',           color: 'text-destructive', bg: 'bg-destructive-soft', icon: CheckSquare },
+  changes_requested: { label: 'Changes Requested',  color: 'text-warning',     bg: 'bg-warning-soft',     icon: MessageSquare },
+  assigned:          { label: 'Assigned',           color: 'text-accent-foreground', bg: 'bg-accent',     icon: User },
+  created:           { label: 'Created',            color: 'text-muted-foreground',  bg: 'bg-secondary',  icon: Plus },
+  updated:           { label: 'Updated',            color: 'text-muted-foreground',  bg: 'bg-secondary',  icon: FileText },
+  completed:         { label: 'Completed',          color: 'text-success',     bg: 'bg-success-soft',     icon: CheckSquare },
+  deleted:           { label: 'Deleted',            color: 'text-destructive', bg: 'bg-destructive-soft', icon: FileText },
 };
 
 export default function ActivityLogPage() {
@@ -75,37 +80,40 @@ export default function ActivityLogPage() {
   }, {} as Record<string, any[]>);
 
   return (
-    <div className="p-6 lg:p-8 max-w-4xl space-y-5 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Audit Log</h1>
-          <p className="text-xs text-gray-500 mt-0.5">{total ?? activity.length} events recorded{activity.length < (total ?? 0) ? ` · ${activity.length} loaded` : ''}</p>
-          {loadError && <p className="text-xs text-red-500 mt-1">Could not load activity: {loadError}</p>}
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="h-9 border-gray-200 text-xs" onClick={handleExport}>
-            <Download className="w-4 h-4 mr-1.5" />Export CSV
-          </Button>
-          <Button variant="outline" size="sm" className="h-9 border-gray-200 text-xs" onClick={() => load(true)}>
-            <RefreshCw className="w-4 h-4 mr-1.5" />Refresh
-          </Button>
-        </div>
-      </div>
+    <PageContainer size="narrow" className="space-y-6 animate-fade-up">
+      <PageHeader
+        className="!mb-0"
+        title="Audit Log"
+        icon={Activity}
+        description={`${total ?? activity.length} events recorded${activity.length < (total ?? 0) ? ` · ${activity.length} loaded` : ''}`}
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={handleExport}>
+              <Download className="w-4 h-4 mr-1.5" />Export CSV
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => load(true)}>
+              <RefreshCw className="w-4 h-4 mr-1.5" />Refresh
+            </Button>
+          </>
+        }
+      />
+
+      {loadError && <p className="rounded-xl bg-destructive-soft p-4 text-sm font-medium text-destructive" role="alert">Could not load activity: {loadError}</p>}
 
       <div className="flex gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[180px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
-          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search activity…" className="pl-9 h-9 border-gray-200 text-sm" />
+        <div className="relative w-full sm:w-auto sm:flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
+          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search activity…" aria-label="Search activity" className="pl-9 h-10 text-sm" />
         </div>
         <Select value={filterAction} onValueChange={setFilterAction}>
-          <SelectTrigger className="h-9 w-36 border-gray-200 text-sm"><SelectValue placeholder="All actions" /></SelectTrigger>
+          <SelectTrigger aria-label="Filter by action" className="h-10 min-w-0 flex-1 sm:w-40 sm:flex-none text-sm"><SelectValue placeholder="All actions" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All actions</SelectItem>
             {Object.entries(ACTION_CONFIG).map(([v, c]) => <SelectItem key={v} value={v}>{c.label}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={filterEntity} onValueChange={setFilterEntity}>
-          <SelectTrigger className="h-9 w-36 border-gray-200 text-sm"><SelectValue placeholder="All types" /></SelectTrigger>
+          <SelectTrigger aria-label="Filter by type" className="h-10 min-w-0 flex-1 sm:w-40 sm:flex-none text-sm"><SelectValue placeholder="All types" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All types</SelectItem>
             {['post','draft','task','approval','campaign','asset','comment'].map(t => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}
@@ -113,38 +121,33 @@ export default function ActivityLogPage() {
         </Select>
       </div>
 
-      {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-      ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <Activity className="w-12 h-12 text-gray-200 mb-3" />
-          <p className="text-sm text-gray-400">No activity recorded yet</p>
-          <p className="text-xs text-gray-300 mt-1">Actions across the workspace will appear here</p>
-        </div>
+      <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading activity" className="rounded-xl border border-border/70 bg-card shadow-card"><SkeletonList count={8} /></div>}>
+      {filtered.length === 0 ? (
+        <EmptyState icon={Activity} title="No activity recorded yet" description="Actions across the workspace will appear here" />
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {(Object.entries(grouped) as [string, any[]][]).map(([dateStr, events]) => (
             <div key={dateStr}>
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
+              <h2 className="text-sm font-semibold text-muted-foreground mb-2">
                 {dateStr === new Date().toDateString() ? 'Today' : dateStr === new Date(Date.now() - 86400000).toDateString() ? 'Yesterday' : dateStr}
-              </p>
-              <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden divide-y divide-gray-50">
+              </h2>
+              <div className="bg-card border border-border/70 rounded-xl shadow-card overflow-hidden divide-y divide-border/70">
                 {events.map((a: any) => {
                   const cfg = ACTION_CONFIG[a.action] ?? ACTION_CONFIG.updated;
                   const AIcon = cfg.icon;
                   return (
-                    <div key={a.id} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors">
-                      <div className={`w-7 h-7 ${cfg.bg} rounded-lg flex items-center justify-center flex-shrink-0`}>
-                        <AIcon className={`w-3.5 h-3.5 ${cfg.color}`} />
+                    <div key={a.id} className="flex items-center gap-3 px-4 py-3.5 sm:px-5 hover:bg-muted transition-colors">
+                      <div className={`w-9 h-9 ${cfg.bg} rounded-lg flex items-center justify-center flex-shrink-0`}>
+                        <AIcon className={`w-4 h-4 ${cfg.color}`} aria-hidden="true" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs text-gray-800">
+                        <p className="break-words text-sm text-foreground">
                           <span className={`font-semibold ${cfg.color}`}>{cfg.label}</span>
-                          {a.entity_title && <> — <span className="font-medium text-gray-900">{a.entity_title}</span></>}
-                          {a.entity_type && <span className="text-gray-400 capitalize"> ({a.entity_type})</span>}
+                          {a.entity_title && <> — <span className="font-medium text-foreground">{a.entity_title}</span></>}
+                          {a.entity_type && <span className="text-muted-foreground capitalize"> ({a.entity_type})</span>}
                         </p>
                       </div>
-                      <span className="text-[10px] text-gray-400 flex-shrink-0">
+                      <span className="text-xs text-muted-foreground flex-shrink-0">
                         {new Date(a.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                       </span>
                     </div>
@@ -154,10 +157,11 @@ export default function ActivityLogPage() {
             </div>
           ))}
           {activity.length < (total ?? 0) && (
-            <Button variant="outline" className="w-full h-9 border-gray-200 text-sm" onClick={() => load(false)}>Load More</Button>
+            <Button variant="outline" className="w-full" onClick={() => load(false)}>Load More</Button>
           )}
         </div>
       )}
-    </div>
+      </LoadingSwap>
+    </PageContainer>
   );
 }

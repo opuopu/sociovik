@@ -13,15 +13,15 @@ const TABS = [
 export default function CollaborationLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   return (
-    <div className="flex flex-col h-full">
-      <div className="border-b border-gray-100 bg-white sticky top-0 z-10">
-        <nav className="flex gap-0.5 overflow-x-auto scrollbar-none px-4">
+    <div className="flex h-full flex-col">
+      <div className="sticky top-0 z-10 border-b border-border bg-background">
+        <nav aria-label="Collaboration" className="mx-auto flex w-full max-w-7xl gap-1 overflow-x-auto px-2 scrollbar-none sm:px-4 lg:px-6">
           {TABS.map((t) => {
             const active = pathname === t.href;
             return (
-              <Link key={t.href} href={t.href}
-                className={`flex items-center gap-1.5 px-3 py-3.5 text-xs font-medium border-b-2 whitespace-nowrap transition-colors ${active ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-900'}`}>
-                <t.icon className={`w-3.5 h-3.5 ${active ? 'text-blue-600' : 'text-gray-400'}`} />{t.label}
+              <Link key={t.href} href={t.href} aria-current={active ? 'page' : undefined}
+                className={`flex h-12 flex-shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors focus-visible:ring-inset focus-visible:ring-offset-0 ${active ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+                <t.icon className="h-4 w-4" aria-hidden="true" />{t.label}
               </Link>
             );
           })}

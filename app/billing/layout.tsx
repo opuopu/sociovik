@@ -3,10 +3,11 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { WorkspaceProvider } from '@/lib/workspace-context';
 import { Sidebar } from '@/components/sidebar';
-import { Loader2 } from 'lucide-react';
+import { Spinner } from '@/components/ux/spinner';
 
-export default function BillingLayout({ children }: { children: React.ReactNode }) {
+function BillingShell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
 
@@ -16,8 +17,8 @@ export default function BillingLayout({ children }: { children: React.ReactNode 
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      <div className="flex min-h-screen items-center justify-center bg-muted">
+        <Spinner className="h-8 w-8" label="Loading" />
       </div>
     );
   }
@@ -25,9 +26,23 @@ export default function BillingLayout({ children }: { children: React.ReactNode 
   if (!user) return null;
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
+    <div className="flex h-screen overflow-hidden bg-muted supports-[height:100dvh]:h-[100dvh]">
       <Sidebar />
-      <main className="flex-1 overflow-y-auto">{children}</main>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="min-w-0 flex-1 overflow-y-auto scrollbar-thin focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+      >
+        {children}
+      </main>
     </div>
+  );
+}
+
+export default function BillingLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <WorkspaceProvider optional>
+      <BillingShell>{children}</BillingShell>
+    </WorkspaceProvider>
   );
 }

@@ -1,30 +1,40 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { APPROVAL_COLUMNS } from '@/lib/collaboration';
-import { Badge } from '@/components/ui/badge';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState } from '@/components/ux/states';
+import { SkeletonList } from '@/components/ux/skeleton';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { MotionList } from '@/components/ux/motion-list';
+import { ApprovalsTabs } from '@/components/approvals/approvals-tabs';
 import { useToast } from '@/hooks/use-toast';
 import {
-  CheckSquare, Plus, Check, X, Clock, Copy, Link as LinkIcon,
-  RefreshCw, MessageSquare, History, AlertCircle, Eye,
+  Plus, Check, X, Clock, Link as LinkIcon, MessageSquare, AlertCircle, Eye, FileText, PenLine, Megaphone, Image as ImageIcon, type LucideIcon,
 } from 'lucide-react';
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; border: string; icon: any }> = {
-  pending:           { label: 'Pending Review',     color: 'text-amber-700',  bg: 'bg-amber-50',  border: 'border-amber-200', icon: Clock },
-  approved:          { label: 'Approved',            color: 'text-green-700',  bg: 'bg-green-50',  border: 'border-green-200', icon: Check },
-  rejected:          { label: 'Rejected',            color: 'text-red-700',    bg: 'bg-red-50',    border: 'border-red-200',   icon: X },
-  changes_requested: { label: 'Changes Requested',   color: 'text-purple-700', bg: 'bg-purple-50', border: 'border-purple-200', icon: MessageSquare },
+const STATUS_CONFIG: Record<string, { label: string; color: string; variant: BadgeProps['variant']; icon: LucideIcon }> = {
+  pending:           { label: 'Pending Review',    color: 'text-warning',     variant: 'warning',     icon: Clock },
+  approved:          { label: 'Approved',          color: 'text-success',     variant: 'success',     icon: Check },
+  rejected:          { label: 'Rejected',          color: 'text-destructive', variant: 'destructive', icon: X },
+  changes_requested: { label: 'Changes Requested', color: 'text-info',        variant: 'info',        icon: MessageSquare },
 };
 
-const ENTITY_ICONS: Record<string, string> = { post: '📄', draft: '✏️', campaign: '📢', asset: '🖼️' };
+const ENTITY_ICONS: Record<string, LucideIcon> = { post: FileText, draft: PenLine, campaign: Megaphone, asset: ImageIcon };
+
+const LABEL = 'mb-1.5 block text-sm font-medium text-foreground';
+const DANGER_OUTLINE = 'border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive-soft hover:text-destructive';
 
 export default function ClientReviewLinksPage() {
   const { user } = useAuth();
@@ -75,7 +85,7 @@ export default function ClientReviewLinksPage() {
     setCreateOpen(false);
     setForm({ entity_type: 'post', entity_id: '', entity_title: '', notes: '', due_date: '' });
     load();
-    toast({ title: 'Review link created', description: activityError ? `Activity was not recorded: ${activityError.message}` : canCopyLink ? 'Copy the link and send it to your client.' : 'An admin or manager can copy the link and send it to the client.' });
+    toast({ title: 'Review link created', variant: activityError ? 'default' : 'success', description: activityError ? `Activity was not recorded: ${activityError.message}` : canCopyLink ? 'Copy the link and send it to your client.' : 'An admin or manager can copy the link and send it to the client.' });
   };
 
   const handleReview = async (id: string, status: string) => {
@@ -108,7 +118,7 @@ export default function ClientReviewLinksPage() {
     setDetailOpen(null);
     setReviewNotes('');
     load();
-    toast({ title: `${status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : 'Changes requested'}`, description: activityError ? `Activity was not recorded: ${activityError}` : undefined });
+    toast({ title: `${status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : 'Changes requested'}`, variant: activityError ? 'default' : 'success', description: activityError ? `Activity was not recorded: ${activityError}` : undefined });
   };
 
   const handleCopyLink = async (approval: any) => {
@@ -126,7 +136,7 @@ export default function ClientReviewLinksPage() {
     }
     setCopiedId(approval.id);
     setTimeout(() => setCopiedId(null), 2000);
-    toast({ title: 'Review link copied' });
+    toast({ title: 'Review link copied', variant: 'success' });
   };
 
   const filtered = approvals.filter(a => filterStatus === 'all' || a.status === filterStatus);
@@ -146,114 +156,119 @@ export default function ClientReviewLinksPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-5xl space-y-5 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Client review links</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Links that let clients review content without logging in</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" className="h-9 border-gray-200" asChild>
-            <Link href="/dashboard/approvals"><CheckSquare className="w-4 h-4 mr-1.5" />Team approvals</Link>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Client review links"
+        description="Links that let clients review content without logging in"
+        icon={LinkIcon}
+        actions={
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />New Review Link
           </Button>
-          <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setCreateOpen(true)}>
-            <Plus className="w-4 h-4 mr-1.5" />New Review Link
-          </Button>
-        </div>
-      </div>
+        }
+      >
+        <ApprovalsTabs />
+      </PageHeader>
 
-      {/* Status summary */}
-      <div className="grid grid-cols-4 gap-3">
+      {/* Status summary, also used as filters */}
+      <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {(Object.entries(STATUS_CONFIG) as [string, any][]).map(([status, cfg]) => (
-          <button key={status} onClick={() => setFilterStatus(filterStatus === status ? 'all' : status)}
-            className={`p-3 rounded-xl border text-left transition-all ${filterStatus === status ? `${cfg.bg} ${cfg.border}` : 'bg-white border-gray-100 hover:border-gray-200'}`}>
-            <p className={`text-xl font-bold ${cfg.color}`}>{statusCounts[status as keyof typeof statusCounts] ?? 0}</p>
-            <p className="text-xs text-gray-500">{cfg.label}</p>
+          <button key={status} type="button" aria-pressed={filterStatus === status} onClick={() => setFilterStatus(filterStatus === status ? 'all' : status)}
+            className={`rounded-xl border bg-card p-4 text-left shadow-card transition-[border-color,box-shadow] hover:shadow-card-hover ${filterStatus === status ? 'border-primary ring-1 ring-primary' : 'border-border/70'}`}>
+            <span className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+              <cfg.icon className={`h-4 w-4 shrink-0 ${cfg.color}`} aria-hidden="true" />{cfg.label}
+            </span>
+            <span className="mt-2 block text-3xl font-bold tabular-nums text-foreground">{statusCounts[status as keyof typeof statusCounts] ?? 0}</span>
           </button>
         ))}
       </div>
 
-      {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-      ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <CheckSquare className="w-12 h-12 text-gray-200 mb-3" />
-          <p className="text-sm text-gray-400 mb-3">{approvals.length === 0 ? 'No client review links yet' : 'No results for this filter'}</p>
-          {approvals.length === 0 && <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setCreateOpen(true)}><Plus className="w-4 h-4 mr-1.5" />New Review Link</Button>}
-        </div>
+      <LoadingSwap loading={loading} skeleton={<Card role="status" aria-label="Loading client reviews"><SkeletonList /></Card>}>
+      {filtered.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={LinkIcon}
+            title={approvals.length === 0 ? 'No client review links yet' : 'No results for this filter'}
+            actionLabel={approvals.length === 0 ? 'New Review Link' : undefined}
+            onAction={() => setCreateOpen(true)}
+          />
+        </Card>
       ) : (
-        <div className="space-y-3">
+        <MotionList as="ul" className="space-y-3">
           {filtered.map(a => {
             const sc = STATUS_CONFIG[a.status] ?? STATUS_CONFIG.pending;
             const StatusIcon = sc.icon;
+            const EntityIcon = ENTITY_ICONS[a.entity_type] ?? FileText;
             const isOverdue = a.due_date && new Date(a.due_date) < new Date() && a.status === 'pending';
             return (
-              <div key={a.id} className="bg-white border border-gray-100 rounded-xl p-4 hover:shadow-sm transition-all">
-                <div className="flex items-start gap-3">
-                  <div className="text-2xl flex-shrink-0 mt-0.5">{ENTITY_ICONS[a.entity_type] ?? '📄'}</div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-sm font-semibold text-gray-900 truncate">{a.entity_title ?? a.entity_id}</p>
-                      {isOverdue && <AlertCircle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />}
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Badge className={`text-[10px] border ${sc.bg} ${sc.color} ${sc.border} flex items-center gap-1`}>
-                        <StatusIcon className="w-3 h-3" />{sc.label}
-                      </Badge>
-                      <span className="text-xs text-gray-400 capitalize">{a.entity_type}</span>
-                      <span className="text-xs text-gray-400">v{a.version}</span>
-                      {a.due_date && <span className={`text-xs flex items-center gap-1 ${isOverdue ? 'text-red-500' : 'text-gray-400'}`}><Clock className="w-3 h-3" />Due {new Date(a.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>}
-                    </div>
-                    {a.notes && <p className="text-xs text-gray-500 mt-1.5 italic">&quot;{a.notes}&quot;</p>}
-                    {a.reviewer_notes && a.status !== 'pending' && <p className="text-xs text-gray-600 mt-1 bg-gray-50 rounded-lg px-2 py-1">Reviewer: &quot;{a.reviewer_notes}&quot;</p>}
+              <li key={a.id} className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card p-4 shadow-card sm:flex-row sm:items-start sm:p-5">
+                <div className="flex min-w-0 flex-1 items-start gap-4">
+                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                    <EntityIcon className="h-5 w-5" aria-hidden="true" />
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="text-xs text-gray-400">{timeAgo(a.created_at)}</span>
-                    {canApprove && a.status === 'pending' && (
-                      <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => { setDetailOpen(a); setReviewNotes(''); }}>
-                        <Eye className="w-3.5 h-3.5 mr-1" />Review
-                      </Button>
-                    )}
-                    {canCopyLink && <button onClick={() => handleCopyLink(a)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md" title="Copy review link">
-                      {copiedId === a.id ? <Check className="w-3.5 h-3.5 text-green-500" /> : <LinkIcon className="w-3.5 h-3.5" />}
-                    </button>}
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                      <p className="min-w-0 break-words text-sm font-semibold text-foreground">{a.entity_title ?? a.entity_id}</p>
+                      <Badge variant={sc.variant} className="gap-1">
+                        <StatusIcon className="h-3 w-3" aria-hidden="true" />{sc.label}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span className="capitalize">{a.entity_type}</span>
+                      <span>v{a.version}</span>
+                      {a.due_date && <span className={`flex items-center gap-1 ${isOverdue ? 'font-semibold text-destructive' : ''}`}>{isOverdue ? <AlertCircle className="h-3.5 w-3.5" role="img" aria-label="Overdue" /> : <Clock className="h-3.5 w-3.5" aria-hidden="true" />}Due {new Date(a.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>}
+                      <span>{timeAgo(a.created_at)}</span>
+                    </div>
+                    {a.notes && <p className="mt-2 break-words text-sm text-muted-foreground">&quot;{a.notes}&quot;</p>}
+                    {a.reviewer_notes && a.status !== 'pending' && <p className="mt-2 break-words rounded-lg bg-muted px-3 py-2 text-sm text-foreground">Reviewer: &quot;{a.reviewer_notes}&quot;</p>}
                   </div>
                 </div>
-              </div>
+                <div className="flex flex-shrink-0 items-center gap-2 empty:hidden">
+                  {canApprove && a.status === 'pending' && (
+                    <Button className="flex-1 sm:flex-none" onClick={() => { setDetailOpen(a); setReviewNotes(''); }}>
+                      <Eye className="mr-2 h-4 w-4" />Review
+                    </Button>
+                  )}
+                  {canCopyLink && <Button variant="outline" size="icon" onClick={() => handleCopyLink(a)} title="Copy review link" aria-label="Copy review link">
+                    {copiedId === a.id ? <Check className="h-4 w-4 animate-pop text-success" /> : <LinkIcon className="h-4 w-4" />}
+                  </Button>}
+                </div>
+              </li>
             );
           })}
-        </div>
+        </MotionList>
       )}
+      </LoadingSwap>
 
       {/* Create Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader><DialogTitle>New Review Link</DialogTitle></DialogHeader>
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="text-xs font-semibold text-gray-700 mb-1.5 block">Content Type</label>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div><label htmlFor="link-type" className={LABEL}>Content Type</label>
                 <Select value={form.entity_type} onValueChange={v => setForm({ ...form, entity_type: v })}>
-                  <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="link-type" className="capitalize"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {['post','draft','campaign','asset'].map(t => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
-              <div><label className="text-xs font-semibold text-gray-700 mb-1.5 block">Due Date</label>
-                <input type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} className="w-full h-10 px-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" /></div>
+              <div><label htmlFor="link-due" className={LABEL}>Due Date</label>
+                <Input id="link-due" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} /></div>
             </div>
-            <div><label className="text-xs font-semibold text-gray-700 mb-1.5 block">Title *</label>
-              <Input value={form.entity_title} onChange={e => setForm({ ...form, entity_title: e.target.value })} placeholder="Content title or description" className="h-10 border-gray-200" /></div>
-            <div><label className="text-xs font-semibold text-gray-700 mb-1.5 block">Notes for Reviewer</label>
-              <textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Any context or instructions for the reviewer…" className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[72px]" /></div>
-            <div className="p-3 bg-blue-50 rounded-xl text-xs text-blue-700">
-              <p className="font-semibold mb-1">Share Link</p>
+            <div><label htmlFor="link-title" className={LABEL}>Title *</label>
+              <Input id="link-title" value={form.entity_title} onChange={e => setForm({ ...form, entity_title: e.target.value })} placeholder="Content title or description" /></div>
+            <div><label htmlFor="link-notes" className={LABEL}>Notes for Reviewer</label>
+              <Textarea id="link-notes" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Any context or instructions for the reviewer…" className="resize-none" /></div>
+            <div className="rounded-xl bg-accent p-4 text-sm leading-relaxed text-accent-foreground">
+              <p className="mb-1 font-semibold">Share Link</p>
               <p>An admin or manager can copy the link after it is created. Clients can approve, reject, or request changes without logging in.</p>
             </div>
-            <div className="flex gap-2">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCreate} disabled={saving || !form.entity_title.trim()}>
-                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Create Link'}
+            <div className="flex gap-3">
+              <Button variant="outline" className="flex-1" onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button className="flex-1" pending={saving} onClick={handleCreate} disabled={saving || !form.entity_title.trim()}>
+                Create Link
               </Button>
             </div>
           </div>
@@ -262,34 +277,33 @@ export default function ClientReviewLinksPage() {
 
       {/* Review Dialog */}
       <Dialog open={!!detailOpen} onOpenChange={() => { setDetailOpen(null); setReviewNotes(''); }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Review: {detailOpen?.entity_title}</DialogTitle></DialogHeader>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader><DialogTitle className="break-words pr-6 text-left">Review: {detailOpen?.entity_title}</DialogTitle></DialogHeader>
           {detailOpen && (
             <div className="space-y-4">
-              <div className="p-3 bg-gray-50 rounded-xl">
-                <p className="text-xs text-gray-500 mb-1 capitalize">{detailOpen.entity_type}</p>
-                <p className="text-sm font-semibold text-gray-900">{detailOpen.entity_title}</p>
-                {detailOpen.notes && <p className="text-xs text-gray-500 mt-1 italic">&quot;{detailOpen.notes}&quot;</p>}
+              <div className="rounded-xl bg-muted p-4">
+                <p className="text-sm font-semibold capitalize text-foreground">{detailOpen.entity_type}</p>
+                {detailOpen.notes && <p className="mt-1 break-words text-sm text-muted-foreground">&quot;{detailOpen.notes}&quot;</p>}
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Review Notes (optional)</label>
-                <textarea value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} placeholder="Add feedback or reason for decision…" className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[72px]" />
+                <label htmlFor="link-review-notes" className={LABEL}>Review Notes (optional)</label>
+                <Textarea id="link-review-notes" value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} placeholder="Add feedback or reason for decision…" className="resize-none" />
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                <Button className="h-10 bg-green-600 hover:bg-green-700 text-white text-xs" onClick={() => handleReview(detailOpen.id, 'approved')} disabled={saving}>
-                  <Check className="w-3.5 h-3.5 mr-1" />Approve
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <Button variant="success" onClick={() => handleReview(detailOpen.id, 'approved')} disabled={saving}>
+                  <Check className="mr-2 h-4 w-4" />Approve
                 </Button>
-                <Button variant="outline" className="h-10 border-purple-200 text-purple-700 hover:bg-purple-50 text-xs" onClick={() => handleReview(detailOpen.id, 'changes_requested')} disabled={saving}>
-                  <MessageSquare className="w-3.5 h-3.5 mr-1" />Changes
+                <Button variant="outline" onClick={() => handleReview(detailOpen.id, 'changes_requested')} disabled={saving}>
+                  <MessageSquare className="mr-2 h-4 w-4" />Changes
                 </Button>
-                <Button variant="outline" className="h-10 border-red-200 text-red-600 hover:bg-red-50 text-xs" onClick={() => handleReview(detailOpen.id, 'rejected')} disabled={saving}>
-                  <X className="w-3.5 h-3.5 mr-1" />Reject
+                <Button variant="outline" className={DANGER_OUTLINE} onClick={() => handleReview(detailOpen.id, 'rejected')} disabled={saving}>
+                  <X className="mr-2 h-4 w-4" />Reject
                 </Button>
               </div>
             </div>
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

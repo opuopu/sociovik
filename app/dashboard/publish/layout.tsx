@@ -6,6 +6,7 @@ import {
   LayoutDashboard, Edit3, Calendar, FileText, AlignLeft,
   Clock, CheckCircle, XCircle, Image, FolderOpen, Layers, ChevronRight,
 } from 'lucide-react';
+import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 
 const TABS = [
   { href: '/dashboard/publish',              label: 'Planner',     icon: LayoutDashboard },
@@ -26,25 +27,29 @@ export default function PublishLayout({ children }: { children: React.ReactNode 
 
   return (
     <div className="flex flex-col h-full">
-      <div className="border-b border-gray-100 bg-white sticky top-0 z-10">
-        <nav className="flex gap-0.5 overflow-x-auto scrollbar-none px-4" aria-label="Publish Hub sections">
+      <div className="sticky top-0 z-10 border-b border-border bg-background">
+        <nav className="group/slide relative isolate flex gap-1 overflow-x-auto scrollbar-none px-2 sm:px-4" aria-label="Publish Hub sections">
           {TABS.map((tab) => {
             const active = pathname === tab.href;
             return (
               <Link
                 key={tab.href}
                 href={tab.href}
-                className={`flex items-center gap-1.5 px-3 py-3.5 text-xs font-medium border-b-2 whitespace-nowrap transition-colors ${
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-[48px] items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
                   active
-                    ? 'border-blue-600 text-blue-700'
-                    : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-200'
+                    ? 'border-primary text-primary group-data-[slide=ready]/slide:border-transparent'
+                    : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'
                 }`}
               >
-                <tab.icon className={`w-3.5 h-3.5 ${active ? 'text-blue-600' : 'text-gray-400'}`} />
+                <tab.icon className={`h-4 w-4 ${active ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
                 {tab.label}
               </Link>
             );
           })}
+          <SlidingIndicator className="pointer-events-none">
+            <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />
+          </SlidingIndicator>
         </nav>
       </div>
       <div className="flex-1 overflow-auto">

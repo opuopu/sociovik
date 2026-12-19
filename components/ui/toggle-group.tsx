@@ -6,6 +6,7 @@ import { type VariantProps } from 'class-variance-authority';
 
 import { cn } from '@/lib/utils';
 import { toggleVariants } from '@/components/ui/toggle';
+import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 
 const ToggleGroupContext = React.createContext<
   VariantProps<typeof toggleVariants>
@@ -21,12 +22,13 @@ const ToggleGroup = React.forwardRef<
 >(({ className, variant, size, children, ...props }, ref) => (
   <ToggleGroupPrimitive.Root
     ref={ref}
-    className={cn('flex items-center justify-center gap-1', className)}
+    className={cn('flex items-center justify-center gap-1', props.type === 'single' && 'group/slide relative isolate', className)}
     {...props}
   >
     <ToggleGroupContext.Provider value={{ variant, size }}>
       {children}
     </ToggleGroupContext.Provider>
+    {props.type === 'single' && <SlidingIndicator className="rounded-lg bg-accent" />}
   </ToggleGroupPrimitive.Root>
 ));
 
@@ -47,6 +49,7 @@ const ToggleGroupItem = React.forwardRef<
           variant: context.variant || variant,
           size: context.size || size,
         }),
+        'group-data-[slide=ready]/slide:data-[state=on]:bg-transparent',
         className
       )}
       {...props}

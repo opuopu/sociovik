@@ -1,12 +1,12 @@
 import { cn } from '@/lib/utils';
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-md bg-gray-200', className)} aria-hidden="true" />;
+  return <div className={cn('skeleton relative overflow-hidden rounded-md bg-border/60', className)} aria-hidden="true" />;
 }
 
 export function SkeletonCard() {
   return (
-    <div className="border border-gray-100 rounded-xl p-5 space-y-3">
+    <div className="rounded-xl border border-border/70 bg-card shadow-card p-5 space-y-4">
       <div className="flex items-center gap-3">
         <Skeleton className="w-9 h-9 rounded-lg" />
         <div className="flex-1 space-y-1.5">
@@ -22,7 +22,7 @@ export function SkeletonCard() {
 
 export function SkeletonList({ count = 5 }: { count?: number }) {
   return (
-    <div className="divide-y divide-gray-50">
+    <div className="divide-y divide-border/70">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="flex items-center gap-3 px-4 py-3">
           <Skeleton className="w-8 h-8 rounded-lg flex-shrink-0" />
@@ -51,7 +51,7 @@ export function SkeletonStatsRow({ count = 4 }: { count?: number }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="border border-gray-100 rounded-xl p-5 space-y-3">
+        <div key={i} className="rounded-xl border border-border/70 bg-card shadow-card p-5 space-y-4">
           <Skeleton className="w-9 h-9 rounded-lg" />
           <Skeleton className="h-6 w-20" />
           <Skeleton className="h-3 w-16" />

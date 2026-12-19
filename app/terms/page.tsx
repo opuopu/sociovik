@@ -1,8 +1,6 @@
 'use client';
 
-import { Navbar } from '@/components/navbar';
-import { Footer } from '@/components/footer';
-import { Badge } from '@/components/ui/badge';
+import { LegalPage } from '@/components/legal/legal-page';
 
 const sections = [
   {
@@ -49,29 +47,6 @@ const sections = [
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-white">
-      <Navbar />
-
-      <section className="pt-28 pb-12 px-4 sm:px-6 lg:px-8 text-center">
-        <div className="max-w-2xl mx-auto">
-          <Badge variant="secondary" className="mb-6 bg-blue-50 text-blue-700 border-blue-100">Legal</Badge>
-          <h1 className="text-5xl font-bold text-gray-900 mb-4">Terms & Conditions</h1>
-          <p className="text-gray-400 text-sm">Last updated: June 1, 2026</p>
-        </div>
-      </section>
-
-      <section className="pb-24 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-3xl mx-auto space-y-8">
-          {sections.map((section) => (
-            <div key={section.title}>
-              <h2 className="text-lg font-semibold text-gray-900 mb-3">{section.title}</h2>
-              <p className="text-gray-500 text-sm leading-relaxed">{section.content}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <Footer />
-    </div>
+    <LegalPage title="Terms & Conditions" updated="Last updated: June 1, 2026" sections={sections} />
   );
 }

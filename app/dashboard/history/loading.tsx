@@ -1,12 +1,13 @@
-import { SkeletonList } from '@/components/ux/skeleton';
+import { SkeletonCard, Skeleton } from '@/components/ux/skeleton';
+import { PageContainer } from '@/components/ux/page-container';
 
 export default function HistoryLoading() {
   return (
-    <div className="p-6 lg:p-8 max-w-7xl">
-      <div className="h-8 w-48 bg-gray-200 rounded-lg animate-pulse mb-6" />
-      <div className="border border-gray-100 rounded-xl overflow-hidden">
-        <SkeletonList count={8} />
+    <PageContainer>
+      <Skeleton className="mb-6 h-8 w-56 rounded-lg" />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
       </div>
-    </div>
+    </PageContainer>
   );
 }

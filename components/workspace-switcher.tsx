@@ -1,158 +1,141 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useWorkspace } from '@/lib/workspace-context';
-import { PLAN_CONFIG } from '@/lib/supabase';
-import { CreateWorkspaceModal } from './workspace-create-modal';
+import { PlanBadge } from '@/components/ux/plan-badge';
 import {
-  ChevronDown, Check, Plus, Settings, UserPlus, Building2,
-} from 'lucide-react';
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { CreateWorkspaceModal } from './workspace-create-modal';
+import { focusOnDark, focusOnLight } from './shell/nav-link';
+import { ChevronDown, Check, Plus, Settings, UserPlus } from 'lucide-react';
 
-const PLAN_BADGE: Record<string, { label: string; cls: string }> = {
-  free:      { label: 'Free',      cls: 'bg-gray-100 text-gray-500' },
-  essential: { label: 'Essential', cls: 'bg-blue-50 text-blue-700' },
-  premium:   { label: 'Premium',   cls: 'bg-blue-600 text-white' },
-  ultimate:  { label: 'Ultimate',  cls: 'bg-gray-900 text-white' },
-};
+interface WorkspaceMarkProps {
+  name: string;
+  logoUrl?: string | null;
+  color?: string | null;
+}
 
-export function WorkspaceSwitcher() {
+function WorkspaceMark({ name, logoUrl, color }: WorkspaceMarkProps) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-8 w-8 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary text-xs font-bold text-white"
+      style={color ? { backgroundColor: color } : undefined}
+    >
+      {logoUrl
+        ? <img src={logoUrl} alt="" className="h-full w-full object-cover" />
+        : name.slice(0, 2).toUpperCase()
+      }
+    </span>
+  );
+}
+
+const actionIcon = 'flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground';
+const menuItem = 'cursor-pointer gap-3 rounded-lg px-2 py-2';
+
+interface WorkspaceSwitcherProps {
+  /** 'sidebar' is for dark teal surfaces. */
+  tone?: 'default' | 'sidebar';
+}
+
+export function WorkspaceSwitcher({ tone = 'default' }: WorkspaceSwitcherProps) {
   const { workspace, workspaces, role, switchWorkspace } = useWorkspace();
-  const [open, setOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
 
   if (!workspace) return null;
 
   const plan = workspace.plan ?? 'free';
-  const planBadge = PLAN_BADGE[plan] ?? PLAN_BADGE.free;
-  const initials = workspace.name.slice(0, 2).toUpperCase();
   const canAdmin = role === 'admin' || role === 'master_admin';
+  const onDark = tone === 'sidebar';
 
   return (
     <>
-      <div className="relative" ref={ref}>
-        <button
-          onClick={() => setOpen((o) => !o)}
-          className="flex items-center gap-2.5 h-9 pl-2.5 pr-3 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 max-w-[220px]"
-          aria-expanded={open}
-          aria-label="Switch workspace"
-        >
-          {/* Workspace avatar */}
-          <div
-            className="w-5 h-5 rounded flex items-center justify-center flex-shrink-0 text-white text-[9px] font-bold overflow-hidden"
-            style={{ backgroundColor: workspace.brand_color ?? '#3B82F6' }}
-          >
-            {workspace.logo_url
-              ? <img src={workspace.logo_url} alt="" className="w-full h-full object-cover" />
-              : initials
-            }
-          </div>
-
-          {/* Name + plan */}
-          <div className="flex flex-col items-start min-w-0 flex-1">
-            <span className="text-xs font-semibold text-gray-800 truncate leading-tight max-w-[120px]">
-              {workspace.name}
-            </span>
-            <span className={`text-[9px] font-semibold px-1.5 py-0 rounded-full leading-tight ${planBadge.cls}`}>
-              {planBadge.label}
-            </span>
-          </div>
-          <ChevronDown className={`w-3.5 h-3.5 text-gray-400 flex-shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
-        </button>
-
-        {open && (
-          <div className="absolute top-full left-0 mt-1.5 w-64 bg-white border border-gray-100 rounded-xl shadow-xl z-50 py-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
-
-            {/* Workspace list */}
-            {workspaces.length > 0 && (
-              <>
-                <p className="px-3 pt-1 pb-1 text-[10px] font-semibold text-gray-400 uppercase tracking-wider">
-                  Your Workspaces
-                </p>
-                <div className="max-h-48 overflow-y-auto">
-                  {workspaces.map((ws) => {
-                    const wsInitials = ws.name.slice(0, 2).toUpperCase();
-                    const isActive = workspace.id === ws.id;
-                    return (
-                      <button
-                        key={ws.id}
-                        onClick={() => { switchWorkspace(ws.id); setOpen(false); }}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 transition-colors text-left ${isActive ? 'bg-blue-50' : ''}`}
-                      >
-                        <div
-                          className="w-7 h-7 rounded-md flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0 overflow-hidden"
-                          style={{ backgroundColor: ws.brand_color ?? '#3B82F6' }}
-                        >
-                          {ws.logo_url
-                            ? <img src={ws.logo_url} alt="" className="w-full h-full object-cover" />
-                            : wsInitials
-                          }
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className={`text-xs font-semibold truncate ${isActive ? 'text-blue-700' : 'text-gray-800'}`}>
-                            {ws.name}
-                          </p>
-                          <p className="text-[10px] text-gray-400 truncate capitalize">{ws.plan ?? 'free'} plan</p>
-                        </div>
-                        {isActive && <Check className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mx-3 my-1 border-t border-gray-100" />
-              </>
+      {/* Non-modal, so opening the create dialog from the menu does not fight over focus. */}
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              'group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
+              onDark
+                ? cn('bg-sidebar-accent text-sidebar-foreground hover:bg-sidebar-accent/80', focusOnDark)
+                : cn('max-w-[260px] border border-border bg-background text-foreground hover:bg-muted', focusOnLight)
             )}
-
-            {/* Actions */}
-            <div className="px-1">
-              <button
-                onClick={() => { setCreateOpen(true); setOpen(false); }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition-colors text-left"
-              >
-                <div className="w-7 h-7 rounded-md border-2 border-dashed border-gray-300 flex items-center justify-center flex-shrink-0">
-                  <Plus className="w-3.5 h-3.5 text-gray-400" />
-                </div>
-                <span className="text-xs font-medium text-gray-600">Create Workspace</span>
-              </button>
-
-              {canAdmin && (
-                <Link
-                  href="/dashboard/workspace"
-                  onClick={() => setOpen(false)}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition-colors"
-                >
-                  <div className="w-7 h-7 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
-                    <Settings className="w-3.5 h-3.5 text-gray-500" />
-                  </div>
-                  <span className="text-xs font-medium text-gray-600">Workspace Settings</span>
-                </Link>
+            aria-label="Switch workspace"
+          >
+            <WorkspaceMark name={workspace.name} logoUrl={workspace.logo_url} color={workspace.brand_color} />
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{workspace.name}</span>
+            <PlanBadge plan={plan} className="flex-shrink-0" />
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                'h-4 w-4 flex-shrink-0 transition-transform duration-150 group-data-[state=open]:rotate-180',
+                onDark ? 'text-sidebar-muted' : 'text-muted-foreground'
               )}
+            />
+          </button>
+        </DropdownMenuTrigger>
 
-              {canAdmin && (
-                <Link
-                  href="/dashboard/team"
-                  onClick={() => setOpen(false)}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-gray-50 transition-colors"
-                >
-                  <div className="w-7 h-7 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
-                    <UserPlus className="w-3.5 h-3.5 text-gray-500" />
-                  </div>
-                  <span className="text-xs font-medium text-gray-600">Invite Members</span>
-                </Link>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+        <DropdownMenuContent align="start" sideOffset={6} className="w-72 max-w-[calc(100vw-1.5rem)] rounded-xl p-1.5 shadow-float">
+          {/* Workspace list */}
+          {workspaces.length > 0 && (
+            <>
+              <DropdownMenuLabel className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                Your Workspaces
+              </DropdownMenuLabel>
+              <div className="max-h-56 space-y-0.5 overflow-y-auto">
+                {workspaces.map((ws) => {
+                  const isActive = workspace.id === ws.id;
+                  return (
+                    <DropdownMenuItem
+                      key={ws.id}
+                      onSelect={() => { switchWorkspace(ws.id); }}
+                      aria-current={isActive ? 'true' : undefined}
+                      className={cn(menuItem, isActive && 'bg-accent text-accent-foreground')}
+                    >
+                      <WorkspaceMark name={ws.name} logoUrl={ws.logo_url} color={ws.brand_color} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">{ws.name}</span>
+                        <span className="block truncate text-xs capitalize text-muted-foreground">{ws.plan ?? 'free'} plan</span>
+                      </span>
+                      {isActive && <Check className="h-4 w-4 flex-shrink-0 text-primary" aria-hidden="true" />}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </div>
+              <DropdownMenuSeparator className="my-1.5" />
+            </>
+          )}
+
+          {/* Actions */}
+          <DropdownMenuItem onSelect={() => setCreateOpen(true)} className={menuItem}>
+            <span className={actionIcon}><Plus className="h-4 w-4" aria-hidden="true" /></span>
+            <span className="text-sm font-medium">Create Workspace</span>
+          </DropdownMenuItem>
+
+          {canAdmin && (
+            <DropdownMenuItem asChild className={menuItem}>
+              <Link href="/dashboard/workspace">
+                <span className={actionIcon}><Settings className="h-4 w-4" aria-hidden="true" /></span>
+                <span className="text-sm font-medium">Workspace Settings</span>
+              </Link>
+            </DropdownMenuItem>
+          )}
+
+          {canAdmin && (
+            <DropdownMenuItem asChild className={menuItem}>
+              <Link href="/dashboard/team">
+                <span className={actionIcon}><UserPlus className="h-4 w-4" aria-hidden="true" /></span>
+                <span className="text-sm font-medium">Invite Members</span>
+              </Link>
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <CreateWorkspaceModal
         open={createOpen}

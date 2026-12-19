@@ -1,34 +1,54 @@
 'use client';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Inbox, MessageSquare, AtSign, Star, CheckSquare, Settings, Search } from 'lucide-react';
 
+import { Suspense } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { Inbox, MessageSquare, MessageCircle, AtSign, Star } from 'lucide-react';
+import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+
+// The type is a value of inbox_conversations.message_type; the page filters by it.
 const TABS = [
-  { href: '/dashboard/inbox',                label: 'All',       icon: Inbox },
-  { href: '/dashboard/inbox?type=message',   label: 'Messages',  icon: MessageSquare },
-  { href: '/dashboard/inbox?type=comment',   label: 'Comments',  icon: MessageSquare },
-  { href: '/dashboard/inbox?type=mention',   label: 'Mentions',  icon: AtSign },
-  { href: '/dashboard/inbox?type=review',    label: 'Reviews',   icon: Star },
+  { type: 'all',     href: '/dashboard/inbox',              label: 'All',      icon: Inbox },
+  { type: 'message', href: '/dashboard/inbox?type=message', label: 'Messages', icon: MessageSquare },
+  { type: 'comment', href: '/dashboard/inbox?type=comment', label: 'Comments', icon: MessageCircle },
+  { type: 'mention', href: '/dashboard/inbox?type=mention', label: 'Mentions', icon: AtSign },
+  { type: 'review',  href: '/dashboard/inbox?type=review',  label: 'Reviews',  icon: Star },
 ];
 
-export default function InboxLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
+function InboxTabs() {
+  const current = useSearchParams().get('type') ?? 'all';
   return (
-    <div className="flex flex-col h-full">
-      <div className="border-b border-gray-100 bg-white sticky top-0 z-10">
-        <nav className="flex gap-0.5 overflow-x-auto scrollbar-none px-4">
-          {TABS.map((t) => {
-            const active = pathname === t.href;
-            return (
-              <Link key={t.href} href={t.href}
-                className={`flex items-center gap-1.5 px-3 py-3.5 text-xs font-medium border-b-2 whitespace-nowrap transition-colors ${active ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-900'}`}>
-                <t.icon className={`w-3.5 h-3.5 ${active ? 'text-blue-600' : 'text-gray-400'}`} />{t.label}
-              </Link>
-            );
-          })}
-        </nav>
+    <nav aria-label="Inbox sections" className="group/slide relative isolate flex gap-1 overflow-x-auto px-2 scrollbar-none sm:px-4">
+      {TABS.map((t) => {
+        const active = current === t.type;
+        return (
+          <Link key={t.href} href={t.href} aria-current={active ? 'page' : undefined}
+            className={`flex h-12 flex-shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+              active
+                ? 'border-primary text-primary group-data-[slide=ready]/slide:border-transparent'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}>
+            <t.icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />{t.label}
+          </Link>
+        );
+      })}
+      <SlidingIndicator>
+        <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />
+      </SlidingIndicator>
+    </nav>
+  );
+}
+
+/** Fills the area below the top bar. The page scrolls inside its own columns. */
+export default function InboxLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="h-[49px] flex-shrink-0 border-b border-border bg-background">
+        <Suspense fallback={null}><InboxTabs /></Suspense>
       </div>
-      <div className="flex-1 overflow-auto">{children}</div>
+      <div className="min-h-0 flex-1">
+        <Suspense fallback={null}>{children}</Suspense>
+      </div>
     </div>
   );
 }

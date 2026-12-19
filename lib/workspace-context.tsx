@@ -224,7 +224,13 @@ const WorkspaceContext = createContext<WorkspaceContextType>({
   canDo: () => false,
 });
 
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
+interface WorkspaceProviderProps {
+  children: ReactNode;
+  /** For pages that work without a workspace: never creates one, and a failed load does not replace the page. */
+  optional?: boolean;
+}
+
+export function WorkspaceProvider({ children, optional = false }: WorkspaceProviderProps) {
   const { user, profile } = useAuth();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -287,7 +293,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
 
     // Only a user with no workspace and no active membership gets one created.
-    if (allWorkspaces.length === 0 && memberWorkspaceIds.length === 0) {
+    if (!optional && allWorkspaces.length === 0 && memberWorkspaceIds.length === 0) {
       const created = await insertWorkspace(user.id, {
         name: `${profile?.full_name || user.email?.split('@')[0] || 'My'}'s Workspace`,
       });
@@ -309,7 +315,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
     setError(null);
     setLoading(false);
-  }, [user?.id, isMasterAdmin, profile?.full_name]);
+  }, [user?.id, isMasterAdmin, profile?.full_name, optional]);
 
   useEffect(() => {
     const mounted = { current: true };
@@ -389,7 +395,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   return (
     <WorkspaceContext.Provider value={{ workspace, workspaces, role, loading, error, switchWorkspace, refreshWorkspace, createWorkspace, canDo }}>
-      {user && error && !workspace ? (
+      {user && error && !workspace && !optional ? (
         <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
           <div role="alert" className="w-full max-w-sm bg-white rounded-2xl border border-gray-100 shadow-sm p-6 text-center">
             <h1 className="text-lg font-bold text-gray-900 mb-1">Could not load your workspace</h1>

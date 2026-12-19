@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import { BarChart3, FileText, Users, Swords, LayoutGrid } from 'lucide-react';
 
 const TABS = [
@@ -18,25 +19,29 @@ export default function AnalyticsLayout({ children }: { children: React.ReactNod
   return (
     <div className="flex flex-col h-full">
       {/* Sub-nav */}
-      <div className="border-b border-gray-100 bg-white px-6 lg:px-8 sticky top-0 z-10">
-        <nav className="flex gap-1 overflow-x-auto scrollbar-none" aria-label="Analytics sections">
+      <div className="sticky top-0 z-10 border-b border-border bg-background px-4 sm:px-6 lg:px-8">
+        <nav className="group/slide relative isolate mx-auto flex max-w-7xl gap-1 overflow-x-auto scrollbar-none" aria-label="Analytics sections">
           {TABS.map((tab) => {
             const active = pathname === tab.href;
             return (
               <Link
                 key={tab.href}
                 href={tab.href}
-                className={`flex items-center gap-2 px-4 py-3.5 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-[48px] items-center gap-2 whitespace-nowrap border-b-2 px-4 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   active
-                    ? 'border-blue-600 text-blue-700'
-                    : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-200'
+                    ? 'border-primary text-primary group-data-[slide=ready]/slide:border-transparent'
+                    : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'
                 }`}
               >
-                <tab.icon className={`w-4 h-4 ${active ? 'text-blue-600' : 'text-gray-400'}`} />
+                <tab.icon className={`h-4 w-4 ${active ? 'text-primary' : 'text-muted-foreground'}`} />
                 {tab.label}
               </Link>
             );
           })}
+          <SlidingIndicator className="rounded-none">
+            <span className="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+          </SlidingIndicator>
         </nav>
       </div>
       <div className="flex-1 overflow-auto">

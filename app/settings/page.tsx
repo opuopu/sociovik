@@ -9,9 +9,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2, User, Lock, Shield } from 'lucide-react';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { startRouteProgress } from '@/components/ux/route-progress';
+import { User, Lock, Shield } from 'lucide-react';
 
 export default function SettingsPage() {
   const { user, profile, refreshProfile } = useAuth();
@@ -41,7 +43,7 @@ export default function SettingsPage() {
         .eq('id', user.id);
       if (error) throw error;
       await refreshProfile();
-      toast({ title: 'Profile updated' });
+      toast({ title: 'Profile updated', variant: 'success' });
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' });
     } finally {
@@ -58,7 +60,7 @@ export default function SettingsPage() {
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
-      toast({ title: 'Password updated successfully' });
+      toast({ title: 'Password updated successfully', variant: 'success' });
       setNewPassword('');
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' });
@@ -68,116 +70,114 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-3xl animate-fade-in">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-        <p className="text-gray-500 mt-1">Manage your account settings and preferences.</p>
-      </div>
+    <PageContainer size="narrow" className="animate-fade-up">
+      <PageHeader title="Settings" description="Manage your account settings and preferences." />
 
       {/* Profile section */}
-      <Card className="border-gray-100 shadow-none mb-6">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold text-gray-900 flex items-center gap-2">
-            <User className="w-4 h-4" />Profile
+      <Card className="mb-6">
+        <CardHeader className="pb-4">
+          <CardTitle className="flex items-center gap-2.5">
+            <User className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Profile
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="flex items-center gap-4">
-            <Avatar className="w-16 h-16">
+            <Avatar className="h-16 w-16">
               <AvatarImage src={profile?.avatar_url} />
-              <AvatarFallback className="bg-blue-100 text-blue-700 text-xl font-bold">{initials}</AvatarFallback>
+              <AvatarFallback className="bg-accent text-xl font-bold text-accent-foreground">{initials}</AvatarFallback>
             </Avatar>
-            <div>
-              <p className="text-sm font-semibold text-gray-900">{profile?.full_name || 'No name set'}</p>
-              <p className="text-sm text-gray-500">{user?.email}</p>
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-foreground">{profile?.full_name || 'No name set'}</p>
+              <p className="truncate text-sm text-muted-foreground">{user?.email}</p>
             </div>
           </div>
 
-          <Separator />
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <Label className="text-xs font-medium text-gray-600 mb-1.5 block">Full name</Label>
+            <div className="space-y-2">
+              <Label htmlFor="full-name">Full name</Label>
               <Input
+                id="full-name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Your full name"
-                className="h-9"
               />
             </div>
-            <div>
-              <Label className="text-xs font-medium text-gray-600 mb-1.5 block">Email address</Label>
+            <div className="space-y-2">
+              <Label htmlFor="account-email">Email address</Label>
               <Input
+                id="account-email"
                 value={user?.email ?? ''}
                 disabled
-                className="h-9 bg-gray-50 text-gray-500 cursor-not-allowed"
               />
             </div>
           </div>
 
           <Button
+            className="w-full sm:w-auto"
+            pending={savingProfile}
             onClick={handleSaveProfile}
             disabled={savingProfile}
-            className="bg-blue-600 hover:bg-blue-700 text-white h-9"
           >
-            {savingProfile ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save changes'}
+            Save changes
           </Button>
         </CardContent>
       </Card>
 
       {/* Password section */}
-      <Card className="border-gray-100 shadow-none mb-6">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold text-gray-900 flex items-center gap-2">
-            <Lock className="w-4 h-4" />Password
+      <Card className="mb-6">
+        <CardHeader className="pb-4">
+          <CardTitle className="flex items-center gap-2.5">
+            <Lock className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Password
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="max-w-xs">
-            <Label className="text-xs font-medium text-gray-600 mb-1.5 block">New password</Label>
+          <div className="space-y-2 sm:max-w-xs">
+            <Label htmlFor="new-password">New password</Label>
             <Input
+              id="new-password"
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Min. 8 characters"
-              className="h-9"
+              aria-describedby="new-password-hint"
             />
+            <p id="new-password-hint" className="text-xs text-muted-foreground">Min. 8 characters</p>
           </div>
           <Button
+            className="w-full sm:w-auto"
+            pending={savingPassword}
             onClick={handleChangePassword}
             disabled={savingPassword || !newPassword}
             variant="outline"
-            className="h-9"
           >
-            {savingPassword ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Update password'}
+            Update password
           </Button>
         </CardContent>
       </Card>
 
       {/* Account danger zone */}
-      <Card className="border-red-100 shadow-none">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold text-red-600 flex items-center gap-2">
-            <Shield className="w-4 h-4" />Danger zone
+      <Card className="border-destructive/30">
+        <CardHeader className="pb-4">
+          <CardTitle className="flex items-center gap-2.5 text-destructive">
+            <Shield className="h-5 w-5" aria-hidden="true" />Danger zone
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-sm font-medium text-gray-900">Sign out of all devices</p>
-              <p className="text-xs text-gray-500">Remove all active sessions</p>
+              <p className="text-sm font-semibold text-foreground">Sign out of all devices</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">Remove all active sessions</p>
             </div>
             <Button
               variant="outline"
-              size="sm"
-              className="border-red-200 text-red-600 hover:bg-red-50"
+              className="border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive-soft hover:text-destructive"
               onClick={async () => {
                 const { error } = await supabase.auth.signOut({ scope: 'global' });
                 if (error) {
                   toast({ title: 'Could not sign out', description: error.message, variant: 'destructive' });
                   return;
                 }
-                toast({ title: 'Signed out from all devices' });
+                toast({ title: 'Signed out from all devices', variant: 'success' });
+                startRouteProgress();
                 router.push('/login');
               }}
             >
@@ -186,6 +186,6 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

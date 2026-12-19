@@ -1,15 +1,18 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { Navbar } from '@/components/navbar';
 import { Footer } from '@/components/footer';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { HERO_OVERLAP, PageHero, Wrap, photoUrl } from '@/components/marketing/sections';
+import { SuccessTick } from '@/components/ux/success-tick';
+import { cn } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
-import { Mail, Loader2, CheckCircle } from 'lucide-react';
+import { Mail } from 'lucide-react';
 
 export default function ContactPage() {
   const [loading, setLoading] = useState(false);
@@ -37,68 +40,69 @@ export default function ContactPage() {
   };
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-background">
       <Navbar />
 
-      <section className="pt-28 pb-16 px-4 sm:px-6 lg:px-8 text-center">
-        <div className="max-w-2xl mx-auto">
-          <Badge variant="secondary" className="mb-6 bg-blue-50 text-blue-700 border-blue-100">Contact Us</Badge>
-          <h1 className="text-5xl font-bold text-gray-900 mb-4">Get in touch</h1>
-          <p className="text-xl text-gray-500">Have a question or need help? Send us a message.</p>
-        </div>
-      </section>
+      <main id="main-content" className="pb-20 sm:pb-28">
+        <PageHero title="Get in touch" lead="Have a question or need help? Send us a message." overlap />
 
-      <section className="pb-24 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-10">
-          {/* Info */}
-          <div className="space-y-6">
+        <Wrap className={cn(HERO_OVERLAP, 'grid gap-6 lg:grid-cols-12 lg:gap-8')}>
+          {/* Info. Below the form on phones, so the form comes first. */}
+          <div className="relative order-last animate-fade-up overflow-hidden rounded-2xl bg-accent [animation-delay:120ms] lg:order-none lg:col-span-5 lg:shadow-float">
+            <Image
+              src={photoUrl('1573497019940-1c28c88b4f3e', 1200)}
+              alt="A smiling woman with short curly hair"
+              fill
+              sizes="(min-width: 1280px) 490px, (min-width: 1024px) 40vw, 1px"
+              className="photo-settle hidden object-cover object-[45%_50%] lg:block"
+            />
             {[
               { icon: Mail, title: 'Email', value: 'support@sociovik.com', sub: 'For general inquiries' },
             ].map((item) => (
-              <div key={item.title} className="flex items-start gap-4">
-                <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center flex-shrink-0">
-                  <item.icon className="w-5 h-5 text-blue-600" />
+              <div key={item.title} className="flex items-start gap-4 p-5 lg:absolute lg:inset-x-5 lg:bottom-5 lg:rounded-xl lg:bg-card lg:shadow-float">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-card text-accent-foreground lg:bg-accent">
+                  <item.icon className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <div>
-                  <p className="font-semibold text-gray-900">{item.title}</p>
-                  <p className="text-sm text-gray-800">{item.value}</p>
-                  <p className="text-xs text-gray-400">{item.sub}</p>
+                <div className="min-w-0">
+                  <p className="text-sm text-muted-foreground">{item.title}</p>
+                  <p className="break-words text-lg font-semibold">{item.value}</p>
+                  <p className="text-sm text-muted-foreground">{item.sub}</p>
                 </div>
               </div>
             ))}
           </div>
 
           {/* Form */}
-          <div className="lg:col-span-2">
+          <div className="min-w-0 lg:col-span-7">
             {sent ? (
-              <div className="flex flex-col items-center justify-center h-full py-16 text-center">
-                <CheckCircle className="w-16 h-16 text-green-500 mb-4" />
-                <h3 className="text-2xl font-bold text-gray-900 mb-2">Message sent!</h3>
-                <p className="text-gray-500">We received your message and will reply to {form.email}.</p>
+              <div className="flex h-full animate-fade-up flex-col items-start justify-center rounded-2xl bg-success-soft px-6 py-16 shadow-float sm:px-12">
+                <SuccessTick className="mb-6 h-14 w-14" />
+                <h2 className="mb-2 text-3xl font-bold">Message sent!</h2>
+                <p className="max-w-full break-words text-lg">We received your message and will reply to {form.email}.</p>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="bg-white border border-gray-100 rounded-2xl p-8 shadow-sm space-y-5">
+              <form onSubmit={handleSubmit} className="animate-fade-up space-y-6 rounded-2xl bg-card p-5 shadow-float sm:p-10">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                   <div>
-                    <Label htmlFor="name" className="text-sm font-medium text-gray-700">Full name</Label>
+                    <Label htmlFor="name" className="text-sm font-semibold">Full name</Label>
                     <Input
                       id="name"
                       maxLength={100}
                       placeholder="Your name"
-                      className="mt-1"
+                      className="mt-2 h-12"
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
                       required
                     />
                   </div>
                   <div>
-                    <Label htmlFor="email" className="text-sm font-medium text-gray-700">Email address</Label>
+                    <Label htmlFor="email" className="text-sm font-semibold">Email address</Label>
                     <Input
                       id="email"
                       maxLength={254}
                       type="email"
                       placeholder="you@example.com"
-                      className="mt-1"
+                      className="mt-2 h-12"
                       value={form.email}
                       onChange={(e) => setForm({ ...form, email: e.target.value })}
                       required
@@ -106,26 +110,26 @@ export default function ContactPage() {
                   </div>
                 </div>
                 <div>
-                  <Label htmlFor="subject" className="text-sm font-medium text-gray-700">Subject</Label>
+                  <Label htmlFor="subject" className="text-sm font-semibold">Subject</Label>
                   <Input
                     id="subject"
                     maxLength={200}
                     placeholder="How can we help?"
-                    className="mt-1"
+                    className="mt-2 h-12"
                     value={form.subject}
                     onChange={(e) => setForm({ ...form, subject: e.target.value })}
                     required
                   />
                 </div>
                 <div>
-                  <Label htmlFor="message" className="text-sm font-medium text-gray-700">Message</Label>
+                  <Label htmlFor="message" className="text-sm font-semibold">Message</Label>
                   <Textarea
                     id="message"
                     minLength={10}
                     maxLength={5000}
                     placeholder="Describe your question or issue..."
                     rows={5}
-                    className="mt-1"
+                    className="mt-2"
                     value={form.message}
                     onChange={(e) => setForm({ ...form, message: e.target.value })}
                     required
@@ -145,18 +149,16 @@ export default function ContactPage() {
                   />
                 </div>
                 {error && (
-                  <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-100 rounded-lg px-4 py-3">
+                  <p role="alert" className="rounded-lg bg-destructive-soft px-4 py-3 text-sm font-medium text-destructive">
                     Your message was not sent. {error}.
                   </p>
                 )}
-                <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white h-11" disabled={loading}>
-                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Send message'}
-                </Button>
+                <Button type="submit" size="lg" className="w-full" pending={loading}>Send message</Button>
               </form>
             )}
           </div>
-        </div>
-      </section>
+        </Wrap>
+      </main>
 
       <Footer />
     </div>

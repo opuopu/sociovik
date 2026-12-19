@@ -1,23 +1,29 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { loadActiveMembers, notifyMember, MemberOption } from '@/lib/collaboration';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
-  CheckSquare, Plus, Search, RefreshCw, ChevronDown, Clock,
-  ArrowRight, MessageSquare, Send, ThumbsUp, ThumbsDown, AlertCircle, Eye, AlertTriangle, Link as LinkIcon
+  CheckSquare, Plus, Search, RefreshCw, Clock, Send, ThumbsUp, ThumbsDown, AlertCircle, Eye,
 } from 'lucide-react';
 
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState } from '@/components/ux/states';
+import { SkeletonList } from '@/components/ux/skeleton';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { MotionList } from '@/components/ux/motion-list';
+import { StatCard } from '@/components/ux/stat-card';
+import { ApprovalsTabs } from '@/components/approvals/approvals-tabs';
 import { useToast } from '@/hooks/use-toast';
 
 type ApprovalStatus = 'draft' | 'pending_review' | 'needs_changes' | 'approved' | 'rejected' | 'scheduled' | 'published' | 'failed';
@@ -42,16 +48,19 @@ interface ApprovalItem {
 
 interface ClientOption { id: string; company_name: string; }
 
-const STATUS_CONFIG: Record<ApprovalStatus, { bg: string; text: string; border: string; label: string }> = {
-  draft:          { bg: 'bg-gray-50',    text: 'text-gray-600',   border: 'border-gray-200',   label: 'Draft' },
-  pending_review: { bg: 'bg-yellow-50',  text: 'text-yellow-700', border: 'border-yellow-200', label: 'Pending Review' },
-  needs_changes:  { bg: 'bg-orange-50',  text: 'text-orange-700', border: 'border-orange-200', label: 'Needs Changes' },
-  approved:       { bg: 'bg-green-50',   text: 'text-green-700',  border: 'border-green-200',  label: 'Approved' },
-  rejected:       { bg: 'bg-red-50',     text: 'text-red-700',    border: 'border-red-200',    label: 'Rejected' },
-  scheduled:      { bg: 'bg-blue-50',    text: 'text-blue-700',   border: 'border-blue-200',   label: 'Scheduled' },
-  published:      { bg: 'bg-teal-50',    text: 'text-teal-700',   border: 'border-teal-200',   label: 'Published' },
-  failed:         { bg: 'bg-red-50',     text: 'text-red-700',    border: 'border-red-200',    label: 'Failed' },
+const STATUS_CONFIG: Record<ApprovalStatus, { variant: BadgeProps['variant']; label: string }> = {
+  draft:          { variant: 'neutral', label: 'Draft' },
+  pending_review: { variant: 'warning', label: 'Pending Review' },
+  needs_changes:  { variant: 'info', label: 'Needs Changes' },
+  approved:       { variant: 'success', label: 'Approved' },
+  rejected:       { variant: 'destructive', label: 'Rejected' },
+  scheduled:      { variant: 'default', label: 'Scheduled' },
+  published:      { variant: 'success', label: 'Published' },
+  failed:         { variant: 'destructive', label: 'Failed' },
 };
+
+const LABEL = 'mb-1.5 block text-sm font-medium text-foreground';
+const DANGER_OUTLINE = 'border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive-soft hover:text-destructive';
 
 // approval_logs.action accepts only these three values; to_status keeps the detail.
 const LOG_ACTIONS: Partial<Record<ApprovalStatus, 'submit' | 'approve' | 'reject'>> = {
@@ -184,7 +193,7 @@ export default function ApprovalsPage() {
     toast({
       title: `Status changed to ${STATUS_CONFIG[newStatus].label}`,
       description: problems || undefined,
-      variant: problems ? 'destructive' : 'default',
+      variant: problems ? 'destructive' : 'success',
     });
 
     setSaving(false);
@@ -210,55 +219,35 @@ export default function ApprovalsPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in">
-      <div className="flex items-start justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <CheckSquare className="w-6 h-6 text-blue-600" /> Approval Workflow
-          </h1>
-          <p className="text-gray-500 mt-1 text-sm">Review and approve content before it goes live.</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" className="h-9 border-gray-200" asChild>
-            <Link href="/dashboard/collaboration/approvals"><LinkIcon className="w-4 h-4 mr-1.5" /> Client review links</Link>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Approval Workflow"
+        description="Review and approve content before it goes live."
+        icon={CheckSquare}
+        actions={canCreate && (
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" /> New Content
           </Button>
-          {canCreate && (
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setCreateOpen(true)}>
-              <Plus className="w-4 h-4 mr-1.5" /> New Content
-            </Button>
-          )}
-        </div>
-      </div>
+        )}
+      >
+        <ApprovalsTabs />
+      </PageHeader>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-4 mb-6">
-        {[
-          { label: 'Pending Review', count: statusCounts.pending_review, bg: 'bg-yellow-50', text: 'text-yellow-700', icon: Clock },
-          { label: 'Needs Changes', count: statusCounts.needs_changes, bg: 'bg-orange-50', text: 'text-orange-700', icon: AlertCircle },
-          { label: 'Approved', count: statusCounts.approved, bg: 'bg-green-50', text: 'text-green-700', icon: ThumbsUp },
-        ].map((s) => (
-          <Card key={s.label} className="border-gray-100 shadow-none">
-            <CardContent className={`p-4 ${s.bg} rounded-xl`}>
-              <div className="flex items-center gap-2">
-                <s.icon className={`w-4 h-4 ${s.text}`} />
-                <div>
-                  <p className={`text-xl font-bold ${s.text}`}>{s.count}</p>
-                  <p className={`text-xs ${s.text} opacity-80`}>{s.label}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+      <div className="stagger mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard label="Pending Review" value={statusCounts.pending_review} icon={Clock} tone="warning" loading={loading} />
+        <StatCard label="Needs Changes" value={statusCounts.needs_changes} icon={AlertCircle} tone="info" loading={loading} />
+        <StatCard label="Approved" value={statusCounts.approved} icon={ThumbsUp} tone="success" loading={loading} />
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-3 mb-5">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <Input placeholder="Search content..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-9 border-gray-200 text-sm" />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="relative w-full sm:max-w-sm sm:flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input placeholder="Search content..." aria-label="Search content" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" />
         </div>
         <Select value={filterStatus} onValueChange={setFilterStatus}>
-          <SelectTrigger className="h-9 border-gray-200 w-44 text-sm"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="flex-1 sm:w-48 sm:flex-none" aria-label="Filter by status"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
             {(Object.keys(STATUS_CONFIG) as ApprovalStatus[]).map((s) => (
@@ -266,92 +255,89 @@ export default function ApprovalsPage() {
             ))}
           </SelectContent>
         </Select>
-        <Button variant="outline" size="sm" onClick={loadData} className="h-9 border-gray-200">
-          <RefreshCw className="w-3.5 h-3.5" />
+        <Button variant="outline" size="icon" onClick={loadData} aria-label="Refresh" title="Refresh">
+          <RefreshCw className="h-4 w-4" />
         </Button>
       </div>
 
       {/* List */}
-      <Card className="border-gray-100 shadow-none">
+      <Card>
         <CardContent className="p-0">
-          {loading ? (
-            <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-          ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <CheckSquare className="w-10 h-10 text-gray-200 mb-3" />
-              <p className="text-sm text-gray-500">No content in the approval queue.</p>
-            </div>
+          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading approvals"><SkeletonList /></div>}>
+          {filtered.length === 0 ? (
+            <EmptyState
+              icon={CheckSquare}
+              title="No content in the approval queue."
+              description={items.length > 0 ? 'Try a different search or status.' : undefined}
+            />
           ) : (
-            <div className="divide-y divide-gray-50">
+            <MotionList as="ul" className="divide-y divide-border/70">
               {filtered.map((item) => {
                 const sc = STATUS_CONFIG[item.status];
                 return (
-                  <div key={item.id} className="px-5 py-4 hover:bg-gray-50 transition-colors">
-                    <div className="flex items-start gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <p className="text-sm font-semibold text-gray-900 truncate">{item.title}</p>
-                          {item.client?.company_name && (
-                            <span className="text-xs text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded flex-shrink-0">{item.client.company_name}</span>
-                          )}
-                        </div>
-                        {item.content && (
-                          <p className="text-xs text-gray-500 line-clamp-2 mb-2">{item.content}</p>
-                        )}
-                        <div className="flex items-center gap-3">
-                          <Badge className={`text-[10px] border ${sc.bg} ${sc.text} ${sc.border}`}>{sc.label}</Badge>
-                          {item.platform && <span className="text-xs text-gray-400 capitalize">{item.platform}</span>}
-                          {item.assigned_to && <span className="text-xs text-gray-400">Reviewer: {memberName(item.assigned_to)}</span>}
-                          <span className="text-xs text-gray-400 flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                          </span>
-                        </div>
+                  <li key={item.id} className="flex flex-col gap-4 px-4 py-4 transition-colors hover:bg-muted/50 sm:flex-row sm:items-center sm:px-6">
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <p className="min-w-0 break-words text-sm font-semibold text-foreground">{item.title}</p>
+                        <Badge variant={sc.variant}>{sc.label}</Badge>
                       </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <Button variant="outline" size="sm" className="h-8 border-gray-200 text-xs" onClick={() => { setSelectedItem(item); setComment(''); }}>
-                          <Eye className="w-3.5 h-3.5 mr-1" /> Review
-                        </Button>
-                        {canSubmit && item.status === 'draft' && (
-                          <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => handleStatusUpdate(item, 'pending_review')} disabled={saving}>
-                            <Send className="w-3.5 h-3.5 mr-1" /> Submit
-                          </Button>
-                        )}
+                      {item.content && (
+                        <p className="mb-2 line-clamp-2 max-w-[70ch] text-sm text-muted-foreground">{item.content}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        {item.client?.company_name && <span className="font-medium text-foreground">{item.client.company_name}</span>}
+                        {item.platform && <span className="capitalize">{item.platform}</span>}
+                        {item.assigned_to && <span>Reviewer: {memberName(item.assigned_to)}</span>}
+                        <span className="flex items-center gap-1">
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                          {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                        </span>
                       </div>
                     </div>
-                  </div>
+                    <div className="flex flex-shrink-0 items-center gap-2">
+                      <Button variant="outline" className="flex-1 sm:flex-none" onClick={() => { setSelectedItem(item); setComment(''); }}>
+                        <Eye className="mr-2 h-4 w-4" /> Review
+                      </Button>
+                      {canSubmit && item.status === 'draft' && (
+                        <Button className="flex-1 sm:flex-none" onClick={() => handleStatusUpdate(item, 'pending_review')} disabled={saving}>
+                          <Send className="mr-2 h-4 w-4" /> Submit
+                        </Button>
+                      )}
+                    </div>
+                  </li>
                 );
               })}
-            </div>
+            </MotionList>
           )}
+          </LoadingSwap>
         </CardContent>
       </Card>
 
       {/* Create Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader><DialogTitle>New Content for Approval</DialogTitle></DialogHeader>
-          <div className="space-y-4 mt-2">
+          <div className="mt-2 space-y-4">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Title *</label>
-              <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Instagram post for July campaign" className="h-10 border-gray-200" />
+              <label htmlFor="approval-title" className={LABEL}>Title *</label>
+              <Input id="approval-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Instagram post for July campaign" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Content</label>
-              <Textarea value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} rows={4} placeholder="Write or paste your content here..." className="border-gray-200 resize-none text-sm" />
+              <label htmlFor="approval-content" className={LABEL}>Content</label>
+              <Textarea id="approval-content" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} rows={4} placeholder="Write or paste your content here..." className="resize-none" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Platform</label>
+                <label htmlFor="approval-platform" className={LABEL}>Platform</label>
                 <Select value={form.platform} onValueChange={(v) => setForm({ ...form, platform: v })}>
-                  <SelectTrigger className="h-10 border-gray-200"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="approval-platform" className="capitalize"><SelectValue /></SelectTrigger>
                   <SelectContent>{PLATFORMS.map((p) => <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Client</label>
+                <label htmlFor="approval-client" className={LABEL}>Client</label>
                 <Select value={form.client_id} onValueChange={(v) => setForm({ ...form, client_id: v })}>
-                  <SelectTrigger className="h-10 border-gray-200"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectTrigger id="approval-client"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
                     {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.company_name}</SelectItem>)}
@@ -360,20 +346,20 @@ export default function ApprovalsPage() {
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Reviewer</label>
+              <label htmlFor="approval-reviewer" className={LABEL}>Reviewer</label>
               <Select value={form.assigned_to} onValueChange={(v) => setForm({ ...form, assigned_to: v })}>
-                <SelectTrigger className="h-10 border-gray-200"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="approval-reviewer"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Any approver</SelectItem>
                   {reviewers.map((m) => <SelectItem key={m.user_id} value={m.user_id}>{m.name}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-gray-400 mt-1">A chosen reviewer is notified when you submit the draft.</p>
+              <p className="mt-1.5 text-xs text-muted-foreground">A chosen reviewer is notified when you submit the draft.</p>
             </div>
-            <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCreate} disabled={!form.title.trim() || saving}>
-                {saving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Save Draft'}
+            <div className="flex gap-3 pt-1">
+              <Button variant="outline" className="flex-1" onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button className="flex-1" pending={saving} onClick={handleCreate} disabled={!form.title.trim() || saving}>
+                Save Draft
               </Button>
             </div>
           </div>
@@ -383,62 +369,62 @@ export default function ApprovalsPage() {
       {/* Review Dialog */}
       {selectedItem && (
         <Dialog open={!!selectedItem} onOpenChange={() => { setSelectedItem(null); setComment(''); }}>
-          <DialogContent className="sm:max-w-lg">
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                {selectedItem.title}
-                <Badge className={`text-[10px] border ml-1 ${STATUS_CONFIG[selectedItem.status].bg} ${STATUS_CONFIG[selectedItem.status].text} ${STATUS_CONFIG[selectedItem.status].border}`}>
+              <DialogTitle className="flex flex-wrap items-center gap-2 pr-6 text-left">
+                <span className="min-w-0 break-words">{selectedItem.title}</span>
+                <Badge variant={STATUS_CONFIG[selectedItem.status].variant}>
                   {STATUS_CONFIG[selectedItem.status].label}
                 </Badge>
               </DialogTitle>
             </DialogHeader>
-            <div className="space-y-4 mt-2">
+            <div className="mt-2 space-y-4">
               {selectedItem.content && (
-                <div className="p-3 bg-gray-50 rounded-xl">
-                  <p className="text-sm text-gray-700 whitespace-pre-wrap">{selectedItem.content}</p>
+                <div className="rounded-xl bg-muted p-4">
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedItem.content}</p>
                 </div>
               )}
               {selectedItem.platform && (
-                <p className="text-xs text-gray-500 capitalize">Platform: <strong>{selectedItem.platform}</strong></p>
+                <p className="text-sm capitalize text-muted-foreground">Platform: <strong className="text-foreground">{selectedItem.platform}</strong></p>
               )}
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Comment / Feedback</label>
-                <Textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} placeholder="Add a note or feedback..." className="border-gray-200 resize-none text-sm" />
+                <label htmlFor="approval-comment" className={LABEL}>Comment / Feedback</label>
+                <Textarea id="approval-comment" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} placeholder="Add a note or feedback..." className="resize-none" />
               </div>
 
               {/* Action buttons based on role */}
               <div className="flex flex-wrap gap-2 pt-1">
                 {canSubmit && selectedItem.status === 'draft' && (
-                  <Button size="sm" className="h-9 bg-blue-600 hover:bg-blue-700 text-white flex-1" onClick={() => handleStatusUpdate(selectedItem, 'pending_review')} disabled={saving}>
-                    <Send className="w-3.5 h-3.5 mr-1" /> Submit for Review
+                  <Button className="flex-1" pending={saving} onClick={() => handleStatusUpdate(selectedItem, 'pending_review')} disabled={saving}>
+                    <Send className="mr-2 h-4 w-4" /> Submit for Review
                   </Button>
                 )}
                 {canApprove && selectedItem.status === 'pending_review' && (
                   <>
-                    <Button size="sm" className="h-9 bg-green-600 hover:bg-green-700 text-white flex-1" onClick={() => handleStatusUpdate(selectedItem, 'approved')} disabled={saving}>
-                      <ThumbsUp className="w-3.5 h-3.5 mr-1" /> Approve
+                    <Button variant="success" className="flex-1" onClick={() => handleStatusUpdate(selectedItem, 'approved')} disabled={saving}>
+                      <ThumbsUp className="mr-2 h-4 w-4" /> Approve
                     </Button>
-                    <Button size="sm" className="h-9 bg-orange-500 hover:bg-orange-600 text-white flex-1" onClick={() => handleStatusUpdate(selectedItem, 'needs_changes')} disabled={saving}>
-                      <AlertCircle className="w-3.5 h-3.5 mr-1" /> Needs Changes
+                    <Button variant="outline" className="flex-1" onClick={() => handleStatusUpdate(selectedItem, 'needs_changes')} disabled={saving}>
+                      <AlertCircle className="mr-2 h-4 w-4" /> Needs Changes
                     </Button>
-                    <Button size="sm" variant="outline" className="h-9 border-red-200 text-red-600 hover:bg-red-50 flex-1" onClick={() => handleStatusUpdate(selectedItem, 'rejected')} disabled={saving}>
-                      <ThumbsDown className="w-3.5 h-3.5 mr-1" /> Reject
+                    <Button variant="outline" className={`flex-1 ${DANGER_OUTLINE}`} onClick={() => handleStatusUpdate(selectedItem, 'rejected')} disabled={saving}>
+                      <ThumbsDown className="mr-2 h-4 w-4" /> Reject
                     </Button>
                   </>
                 )}
                 {canApprove && selectedItem.status === 'needs_changes' && (
                   <>
-                    <Button size="sm" className="h-9 bg-green-600 hover:bg-green-700 text-white flex-1" onClick={() => handleStatusUpdate(selectedItem, 'approved')} disabled={saving}>
-                      <ThumbsUp className="w-3.5 h-3.5 mr-1" /> Approve Anyway
+                    <Button variant="success" className="flex-1" pending={saving} onClick={() => handleStatusUpdate(selectedItem, 'approved')} disabled={saving}>
+                      <ThumbsUp className="mr-2 h-4 w-4" /> Approve Anyway
                     </Button>
                   </>
                 )}
-                <Button variant="outline" size="sm" className="h-9 border-gray-200" onClick={() => { setSelectedItem(null); setComment(''); }}>Close</Button>
+                <Button variant="ghost" onClick={() => { setSelectedItem(null); setComment(''); }}>Close</Button>
               </div>
             </div>
           </DialogContent>
         </Dialog>
       )}
-    </div>
+    </PageContainer>
   );
 }

@@ -1,39 +1,46 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { PLATFORM_PUBLISH_CONFIG, type PublishingPost } from '@/lib/publish';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { CheckCircle, ExternalLink, Copy, Search, RefreshCw, Filter } from 'lucide-react';
-import Link from 'next/link';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { MotionList } from '@/components/ux/motion-list';
+import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
+import { CheckCircle, ExternalLink, Copy, Search, RefreshCw } from 'lucide-react';
 
 export default function PublishedPage() {
   const { user } = useAuth();
   const [posts, setPosts] = useState<PublishingPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterPlatform, setFilterPlatform] = useState('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const load = async () => {
-      if (!user) return;
-      const { data } = await supabase
-        .from('publishing_posts')
-        .select('*')
-        .eq('user_id', user.id)
-        .eq('status', 'published')
-        .order('published_at', { ascending: false })
-        .limit(100);
-      setPosts(data ?? []);
-      setLoading(false);
-    };
-    load();
+  const load = useCallback(async () => {
+    if (!user) return;
+    setRefreshing(true);
+    const { data, error } = await supabase
+      .from('publishing_posts')
+      .select('*')
+      .eq('user_id', user.id)
+      .eq('status', 'published')
+      .order('published_at', { ascending: false })
+      .limit(100);
+    setLoadError(error ? error.message : null);
+    if (!error) setPosts(data ?? []);
+    setRefreshing(false);
+    setLoading(false);
   }, [user]);
+
+  useEffect(() => { load(); }, [load]);
 
   const handleCopy = async (content: string, id: string) => {
     await navigator.clipboard.writeText(content);
@@ -48,26 +55,25 @@ export default function PublishedPage() {
   });
 
   return (
-    <div className="p-6 lg:p-8 max-w-5xl animate-fade-in space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <CheckCircle className="w-5 h-5 text-green-600" /> Published Posts
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">{posts.length} post{posts.length !== 1 ? 's' : ''} published</p>
-        </div>
-        <Button variant="outline" size="sm" className="h-9 border-gray-200">
-          <RefreshCw className="w-4 h-4 mr-1.5" />Sync
-        </Button>
-      </div>
+    <PageContainer className="animate-fade-up max-w-5xl">
+      <PageHeader
+        title="Published Posts"
+        icon={CheckCircle}
+        description={loading ? 'Loading posts…' : loadError ? undefined : `${posts.length} post${posts.length !== 1 ? 's' : ''} published`}
+        actions={
+          <Button variant="outline" onClick={load} pending={refreshing}>
+            <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" />Refresh
+          </Button>
+        }
+      />
 
-      <div className="flex gap-3">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search published posts…" className="pl-9 h-9 border-gray-200 text-sm" />
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row">
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search published posts…" aria-label="Search published posts" className="h-10 pl-9" />
         </div>
         <Select value={filterPlatform} onValueChange={setFilterPlatform}>
-          <SelectTrigger className="h-9 w-40 border-gray-200 text-sm"><SelectValue placeholder="All platforms" /></SelectTrigger>
+          <SelectTrigger className="h-10 w-full sm:w-48"><SelectValue placeholder="All platforms" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All platforms</SelectItem>
             {Object.entries(PLATFORM_PUBLISH_CONFIG).map(([p, m]) => <SelectItem key={p} value={p}>{m.label}</SelectItem>)}
@@ -76,49 +82,52 @@ export default function PublishedPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+        <PostListLoading />
+      ) : loadError ? (
+        <div role="alert"><ErrorState title="Could not load published posts" message={loadError} onRetry={load} /></div>
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <CheckCircle className="w-12 h-12 text-gray-200 mb-3" />
-          <p className="text-sm text-gray-400">No published posts yet</p>
-        </div>
+        <EmptyState
+          icon={CheckCircle}
+          title="No published posts yet"
+          description="Posts that go live will be listed here."
+          actionLabel="Create a post"
+          actionHref="/dashboard/publish/compose"
+        />
       ) : (
-        <div className="space-y-2">
+        <MotionList className="space-y-2">
           {filtered.map((post) => {
             const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
             return (
-              <div key={post.id} className="flex items-center gap-3 p-4 bg-white border border-gray-100 rounded-xl hover:shadow-sm transition-all group">
-                <div className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-white text-sm flex-shrink-0"
-                  style={{ backgroundColor: pc?.color ?? '#6b7280' }}>
-                  {post.platform[0].toUpperCase()}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{post.title || post.content?.slice(0, 70)}</p>
-                  <p className="text-xs text-gray-400">
+              <PostRow
+                key={post.id}
+                platform={post.platform}
+                title={post.title || post.content?.slice(0, 70)}
+                meta={
+                  <>
                     {pc?.label} ·{' '}
                     {post.published_at ? new Date(post.published_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
-                  </p>
-                </div>
-                <Badge className="text-[10px] bg-green-50 text-green-700 border-green-100 flex items-center gap-1 flex-shrink-0">
-                  <CheckCircle className="w-3 h-3" />Published
-                </Badge>
-                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button onClick={() => handleCopy(post.content ?? '', post.id)}
-                    className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md">
-                    {copiedId === post.id ? <CheckCircle className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
-                  {post.external_permalink && (
-                    <a href={post.external_permalink} target="_blank" rel="noopener noreferrer"
-                      className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md">
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  )}
-                </div>
-              </div>
+                  </>
+                }
+                status="published"
+                actions={
+                  <>
+                    <RowIconButton label={copiedId === post.id ? 'Copied' : 'Copy post text'} onClick={() => handleCopy(post.content ?? '', post.id)}>
+                      {copiedId === post.id ? <CheckCircle className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
+                    </RowIconButton>
+                    {post.external_permalink && (
+                      <Button variant="ghost" size="icon" asChild className="text-muted-foreground">
+                        <a href={post.external_permalink} target="_blank" rel="noopener noreferrer" aria-label="Open published post" title="Open published post">
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      </Button>
+                    )}
+                  </>
+                }
+              />
             );
           })}
-        </div>
+        </MotionList>
       )}
-    </div>
+    </PageContainer>
   );
 }
