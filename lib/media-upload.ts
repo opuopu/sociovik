@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { checkMedia, mediaPath, ownMediaPath, SIGNATURE_BYTES } from '@/lib/media-checks';
+import { CHUNK_BYTES, resumableUpload } from '@/lib/resumable-upload';
 
 const BUCKET = 'post-media';
 
@@ -22,12 +23,20 @@ function storageError(err: unknown): string {
   const msg = message(err);
   if (/bucket not found/i.test(msg)) return 'uploads are not set up on the server yet.';
   if (/row-level security|unauthorized|jwt/i.test(msg)) return 'you are not allowed to upload. Log in again and retry.';
-  if (/exceeded the maximum|too large/i.test(msg)) return 'the file is too large for the server.';
+  if (/exceeded the maximum|maximum size exceeded|too large/i.test(msg)) return 'the file is too large for the server.';
   if (/failed to fetch|network/i.test(msg)) return 'the connection was lost. Try again.';
   return msg;
 }
 
-async function uploadOne(file: File, userId: string, workspaceId: string): Promise<UploadedMedia> {
+async function accessToken(): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) throw new Error('unauthorized');
+  return data.session.access_token;
+}
+
+async function uploadOne(
+  file: File, userId: string, workspaceId: string, onProgress?: (done: number) => void,
+): Promise<UploadedMedia> {
   const head = new Uint8Array(await file.slice(0, SIGNATURE_BYTES).arrayBuffer());
   const check = checkMedia(file, head);
   if (!check.ok) throw new Error(check.error);
@@ -35,11 +44,23 @@ async function uploadOne(file: File, userId: string, workspaceId: string): Promi
   const bucket = supabase.storage.from(BUCKET);
   const path = mediaPath(userId, check.mime, crypto.randomUUID());
   // The stored type is the detected one, never the one the browser claimed.
-  const { error: upErr } = await bucket.upload(path, file.slice(0, file.size, check.mime), {
-    contentType: check.mime,
-    upsert: false,
-  });
-  if (upErr) throw new Error(`${file.name}: ${storageError(upErr)}`);
+  if (file.size > CHUNK_BYTES) {
+    await resumableUpload(file, {
+      endpoint: `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/upload/resumable`,
+      apiKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      bucket: BUCKET,
+      path,
+      contentType: check.mime,
+      getToken: accessToken,
+      onProgress,
+    });
+  } else {
+    const { error: upErr } = await bucket.upload(path, file.slice(0, file.size, check.mime), {
+      contentType: check.mime,
+      upsert: false,
+    });
+    if (upErr) throw new Error(`${file.name}: ${storageError(upErr)}`);
+  }
 
   const { data, error } = await supabase.from('media_library').insert({
     workspace_id: workspaceId,
@@ -58,16 +79,26 @@ async function uploadOne(file: File, userId: string, workspaceId: string): Promi
   return data as UploadedMedia;
 }
 
-/** Upload files one by one and add them to the workspace library. Never throws. */
-export async function uploadMedia(files: File[], userId: string, workspaceId: string): Promise<UploadResult> {
+/**
+ * Upload files one by one and add them to the workspace library. Never throws.
+ * `onProgress` gets the percentage of all files together.
+ */
+export async function uploadMedia(
+  files: File[], userId: string, workspaceId: string, onProgress?: (percent: number) => void,
+): Promise<UploadResult> {
+  const total = files.reduce((sum, f) => sum + f.size, 0) || 1;
+  let finished = 0;
+  const report = (bytes: number) => onProgress?.(Math.min(100, Math.round((bytes / total) * 100)));
   const result: UploadResult = { uploaded: [], errors: [] };
   for (const file of files) {
     try {
-      result.uploaded.push(await uploadOne(file, userId, workspaceId));
+      result.uploaded.push(await uploadOne(file, userId, workspaceId, (done) => report(finished + done * file.size)));
     } catch (err) {
       const msg = message(err);
       result.errors.push(msg.startsWith(`${file.name}: `) ? msg : `${file.name}: ${storageError(err)}`);
     }
+    finished += file.size;
+    report(finished);
   }
   return result;
 }

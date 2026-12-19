@@ -1,7 +1,7 @@
 // Pure checks for uploaded media. No browser or Supabase imports, so they can be
 // tested on their own. The bucket repeats the type and size limits on the server.
 
-export const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
+export const MAX_MEDIA_BYTES = 1024 * 1024 * 1024;
 /** How many leading bytes detectMediaType() needs. */
 export const SIGNATURE_BYTES = 16;
 
@@ -65,7 +65,7 @@ export function checkMedia(file: { name: string; type: string; size: number }, h
   }
   if (file.size <= 0) return fail('the file is empty.');
   if (file.size > MAX_MEDIA_BYTES) {
-    return fail(`the file is ${(file.size / (1024 * 1024)).toFixed(1)} MB. The limit is 50 MB.`);
+    return fail(`the file is ${(file.size / (1024 * 1024)).toFixed(1)} MB. The limit is 1 GB.`);
   }
 
   const mime = detectMediaType(head);
@@ -130,6 +130,18 @@ export interface PlatformProblems {
 }
 
 const MB = 1024 * 1024;
+/** Largest file each network takes, in MB, from its API documentation. */
+const SIZE_LIMITS: Record<string, { image?: number; video?: number }> = {
+  instagram: { image: 8, video: 300 },
+  threads: { image: 8, video: 1024 },
+  facebook: { image: 10 },
+  twitter: { video: 512 },
+  linkedin: { video: 500 },
+  telegram: { image: 10, video: 50 },
+};
+/** Videos for these networks pass through our server, which has a time limit. */
+const SENT_BY_SERVER = ['youtube', 'tiktok', 'twitter', 'linkedin'];
+const SLOW_VIDEO_MB = 200;
 const MAX_ITEMS: Record<string, number> = { instagram: 10, telegram: 10, linkedin: 20, twitter: 20 };
 const SINGLE_FILE = ['threads', 'pinterest', 'tiktok', 'youtube'];
 const NO_MIXING = ['facebook', 'linkedin', 'twitter'];
@@ -178,6 +190,18 @@ export function mediaProblems(
       const max = MAX_ITEMS[platform];
       if (max && count > max) blocking.push(`${name} allows at most ${max} files per post. This post has ${count}.`);
       if (platform === 'telegram' && count > 1 && gifs.length > 0) blocking.push('Telegram albums cannot contain a GIF. Send the GIF on its own.');
+      const limit = SIZE_LIMITS[platform];
+      // Telegram sends a GIF as an animation, which has the video limit.
+      const asVideo = (m: { video: boolean; gif: boolean }) => m.video || (platform === 'telegram' && m.gif);
+      if (limit?.image && items.some((m) => !asVideo(m) && (m.sizeBytes ?? 0) > (limit.image ?? 0) * MB)) {
+        blocking.push(`${name} images must be ${limit.image} MB or smaller.`);
+      }
+      if (limit?.video && items.some((m) => asVideo(m) && (m.sizeBytes ?? 0) > (limit.video ?? 0) * MB)) {
+        blocking.push(`${name} videos must be ${limit.video === 1024 ? '1 GB' : `${limit.video} MB`} or smaller.`);
+      }
+      if (SENT_BY_SERVER.includes(platform) && videos.some((m) => (m.sizeBytes ?? 0) > SLOW_VIDEO_MB * MB)) {
+        warnings.push(`Videos over ${SLOW_VIDEO_MB} MB may take too long to send to ${name}. If the post fails, use a smaller file.`);
+      }
       if (platform === 'twitter') {
         if (videos.length > 1) blocking.push('X allows only one video per post.');
         if (gifs.length > 1) blocking.push('X allows only one GIF per post.');

@@ -50,7 +50,7 @@ Deno.test('refuses wrong type, disguised content and bad sizes', () => {
   assert.match(error(file('image/png'), JPEG), /content is JPG/);
   assert.match(error(file('image/jpeg'), ftyp('isom')), /content is MP4/);
   assert.match(error(file('image/jpeg', 0), JPEG), /empty/);
-  assert.match(error(file('image/jpeg', MAX_MEDIA_BYTES + 1), JPEG), /limit is 50 MB/);
+  assert.match(error(file('image/jpeg', MAX_MEDIA_BYTES + 1), JPEG), /limit is 1 GB/);
   assert.equal(checkMedia(file('image/jpeg', MAX_MEDIA_BYTES), JPEG).ok, true);
 });
 
@@ -89,6 +89,32 @@ Deno.test('no media and clean posts have no problems', () => {
   assert.deepEqual(mediaProblems(['instagram', 'twitter', 'telegram'], []), {});
   assert.deepEqual(mediaProblems(['facebook', 'linkedin'], [u('a.jpg'), u('b.png')]), {});
   assert.deepEqual(mediaProblems(['instagram'], [u('a.mp4')]), {});
+});
+
+Deno.test('size limits per network', () => {
+  const at = (platform: string, name: string, mb: number) => {
+    assert.deepEqual(blocking(platform, [u(name, mb * MB)]), [], `${platform} ${name} at the limit`);
+    assert.equal(blocking(platform, [u(name, mb * MB + 1)]).length, 1, `${platform} ${name} over the limit`);
+  };
+  at('instagram', 'a.jpg', 8);
+  at('instagram', 'a.mp4', 300);
+  at('threads', 'a.jpg', 8);
+  at('threads', 'a.mp4', 1024);
+  at('facebook', 'a.jpg', 10);
+  at('twitter', 'a.mp4', 512);
+  at('linkedin', 'a.mp4', 500);
+  at('telegram', 'a.jpg', 10);
+  at('telegram', 'a.mp4', 50);
+  at('telegram', 'a.gif', 50);
+  assert.deepEqual(blocking('instagram', [u('a.jpg')]), []); // unknown size
+});
+
+Deno.test('large videos sent by our server give a warning', () => {
+  for (const p of ['youtube', 'tiktok', 'twitter', 'linkedin']) {
+    assert.deepEqual(warnings(p, [u('a.mp4', 200 * MB)]), [], p);
+    assert.equal(warnings(p, [u('a.mp4', 201 * MB)]).length, 1, p);
+  }
+  assert.deepEqual(warnings('facebook', [u('a.mp4', 900 * MB)]), []);
 });
 
 Deno.test('mixed image and video blocks Facebook, LinkedIn and X only', () => {

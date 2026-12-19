@@ -68,7 +68,7 @@ Deno.test("Meta version lives in one constant and is not a retired version", () 
 Deno.test("Meta scopes: Page posting and IG content publishing, no unused scopes", () => {
   const fb = META_SCOPES.facebook.split(",");
   const ig = META_SCOPES.instagram.split(",");
-  for (const s of ["pages_show_list", "pages_manage_posts", "pages_read_engagement"]) assert(fb.includes(s), s);
+  for (const s of ["pages_show_list", "pages_manage_posts", "pages_read_engagement", "pages_read_user_content"]) assert(fb.includes(s), s);
   for (const s of ["instagram_basic", "instagram_content_publish", "pages_show_list", "pages_read_engagement"]) {
     assert(ig.includes(s), s);
   }

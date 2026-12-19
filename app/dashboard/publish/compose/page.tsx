@@ -145,6 +145,7 @@ export default function ComposePage() {
   const [activeSection, setActiveSection] = useState<'content' | 'media' | 'options'>('content');
 
   const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [mediaErrors, setMediaErrors] = useState<string[]>([]);
   const [mediaSizes, setMediaSizes] = useState<Record<string, number>>({});
   const [showLibrary, setShowLibrary] = useState(false);
@@ -223,8 +224,9 @@ export default function ComposePage() {
     if (files.length === 0 || uploading) return;
     if (!user || !workspace) { setMediaErrors(['Your workspace is still loading. Try again in a moment.']); return; }
     setMediaErrors([]);
+    setUploadPercent(0);
     setUploading(true);
-    const result = await uploadMedia(files, user.id, workspace.id);
+    const result = await uploadMedia(files, user.id, workspace.id, setUploadPercent);
     setUploading(false);
     setMediaErrors(result.errors);
     setMediaSizes((prev) => {
@@ -571,14 +573,14 @@ export default function ComposePage() {
                       {canDo('upload_media') && (
                         <Button size="sm" className="h-9 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
                           {uploading ? <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 mr-1.5" />}
-                          {uploading ? 'Uploading…' : 'Upload files'}
+                          {uploading ? `Uploading… ${uploadPercent}%` : 'Upload files'}
                         </Button>
                       )}
                       <Button size="sm" variant="outline" className="h-9 border-gray-200 text-xs" onClick={openLibrary}>
                         <ImageIcon className="w-3.5 h-3.5 mr-1.5" />Choose from library
                       </Button>
                     </div>
-                    <p className="text-[11px] text-gray-500 mt-2">JPEG, PNG, WebP, GIF, MP4 or MOV, up to 50 MB each. Uploads are also saved to your library.</p>
+                    <p className="text-[11px] text-gray-500 mt-2">JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Uploads are also saved to your library.</p>
                   </div>
                   {mediaErrors.length > 0 && (
                     <ul role="alert" className="p-3 bg-red-50 rounded-lg text-xs text-red-700 space-y-1 break-words">
