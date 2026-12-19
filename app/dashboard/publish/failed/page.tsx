@@ -5,13 +5,15 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { PLATFORM_PUBLISH_CONFIG, textLimitProblem, textWarning, type PublishingPost } from '@/lib/publish';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { SuccessState, ErrorState } from '@/components/ux/states';
 import { MotionList } from '@/components/ux/motion-list';
 import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
-import { RefreshCw, Trash2, AlertTriangle, RotateCcw } from 'lucide-react';
+import { RefreshCw, Trash2, AlertTriangle, Pencil, RotateCcw } from 'lucide-react';
 
 export default function FailedPage() {
   const { user } = useAuth();
@@ -20,6 +22,9 @@ export default function FailedPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string[]>([]);
+  const [editing, setEditing] = useState<PublishingPost | null>(null);
+  const [editText, setEditText] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Only the newest reload may fill the list. An older one waits for it.
   const latestLoad = useRef<Promise<void> | null>(null);
@@ -57,9 +62,7 @@ export default function FailedPage() {
   const handleRetry = async (post: PublishingPost) => {
     const problem = textLimitProblem(post.platform, post.content ?? '', (post.media_urls?.length ?? 0) > 0);
     if (problem) {
-      // Only posts with a time are on the calendar, where the text can be edited.
-      const next = post.scheduled_at ? 'Shorten it in the Content Calendar, then retry.' : 'Compose a shorter post instead.';
-      toast({ title: 'Text too long', description: `${problem} ${next}`, variant: 'destructive' });
+      toast({ title: 'Text too long', description: `${problem} Edit the post, then retry.`, variant: 'destructive' });
       return;
     }
     setRetrying((prev) => [...prev, post.id]);
@@ -81,6 +84,29 @@ export default function FailedPage() {
     } finally {
       setRetrying((prev) => prev.filter((id) => id !== post.id));
     }
+  };
+
+  const hasMedia = (editing?.media_urls?.length ?? 0) > 0;
+  const editProblem = editing ? textLimitProblem(editing.platform, editText, hasMedia) : null;
+
+  const openEdit = (post: PublishingPost) => { setEditText(post.content ?? ''); setEditing(post); };
+
+  // Saves the text only. The post stays failed until it is retried.
+  const handleSaveEdit = async () => {
+    if (!editing || !editText.trim() || editProblem) return;
+    setSaving(true);
+    const { data, error } = await supabase.from('publishing_posts')
+      .update({ content: editText, title: editText.slice(0, 80) })
+      .eq('id', editing.id).eq('status', 'failed').select('id');
+    setSaving(false);
+    if (error || !data?.length) {
+      toast({ title: 'Could not save the post', description: error?.message ?? 'This post is no longer in the failed list.', variant: 'destructive' });
+      if (!error) { setEditing(null); load(); }
+      return;
+    }
+    setEditing(null);
+    toast({ title: 'Post updated', description: 'Select Retry to publish it.', variant: 'success' });
+    await load();
   };
 
   const handleDelete = async (id: string) => {
@@ -141,6 +167,9 @@ export default function FailedPage() {
                     <Button size="sm" variant="outline" onClick={() => handleRetry(post)} pending={retrying.includes(post.id)} className="h-10">
                       <RotateCcw className="mr-1.5 h-4 w-4" />Retry
                     </Button>
+                    <RowIconButton label="Edit failed post" onClick={() => openEdit(post)} disabled={retrying.includes(post.id)}>
+                      <Pencil className="h-4 w-4" />
+                    </RowIconButton>
                     <RowIconButton label="Delete failed post" danger onClick={() => handleDelete(post.id)}>
                       <Trash2 className="h-4 w-4" />
                     </RowIconButton>
@@ -160,6 +189,24 @@ export default function FailedPage() {
           })}
         </MotionList>
       )}
+
+      <Dialog open={!!editing} onOpenChange={(open) => { if (!open && !saving) setEditing(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit post</DialogTitle>
+            <DialogDescription>Change the text, save it, then select Retry.</DialogDescription>
+          </DialogHeader>
+          <div>
+            <Textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={8} aria-label="Post text"
+              aria-invalid={!!editProblem} aria-describedby={editProblem ? 'edit-problem' : undefined} />
+            {editProblem && <p id="edit-problem" role="alert" className="mt-2 text-sm text-destructive">{editProblem}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditing(null)} disabled={saving}>Cancel</Button>
+            <Button onClick={handleSaveEdit} pending={saving} disabled={saving || !editText.trim() || !!editProblem}>Save changes</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageContainer>
   );
 }

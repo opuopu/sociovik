@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { PlatformIcon } from '@/components/marketing/platforms';
 import { Skeleton } from '@/components/ux/skeleton';
 import { PLATFORM_PUBLISH_CONFIG, STATUS_CONFIG, type PostStatus } from '@/lib/publish';
 
@@ -31,7 +32,7 @@ export function StatusChip({ status, className }: { status: string; className?: 
   );
 }
 
-/** Platform initial on the platform's own brand colour (data, not theme). */
+/** Platform icon on the platform's own brand colour (data, not theme). */
 export function PlatformTile({ platform, className }: { platform?: string | null; className?: string }) {
   const pc = platform ? PLATFORM_PUBLISH_CONFIG[platform as keyof typeof PLATFORM_PUBLISH_CONFIG] : undefined;
   return (
@@ -44,7 +45,7 @@ export function PlatformTile({ platform, className }: { platform?: string | null
       style={pc ? { backgroundColor: pc.color } : undefined}
       aria-hidden="true"
     >
-      {platform ? platform[0].toUpperCase() : '?'}
+      {platform ? <PlatformIcon platform={platform} className="h-1/2 w-1/2" /> : '?'}
     </div>
   );
 }

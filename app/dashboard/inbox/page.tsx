@@ -35,6 +35,7 @@ const PLATFORM_META: Record<string, { label: string; color: string; bg: string }
   youtube:         { label: 'YouTube',        color: '#FF0000', bg: '#fff1f2' },
   google_business: { label: 'Google',         color: '#4285F4', bg: '#eff6ff' },
   whatsapp:        { label: 'WhatsApp',       color: '#25D366', bg: '#f0fdf4' },
+  telegram:        { label: 'Telegram',       color: '#229ED9', bg: '#f0f9ff' },
 };
 
 const SENTIMENT_CONFIG: Record<string, { label: string; color: string; dot: string }> = {
@@ -127,7 +128,10 @@ export default function InboxPage() {
   const [showUnread, setShowUnread] = useState(false);
   const [showStarred, setShowStarred] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [reply, setReply] = useState('');
+  // One unfinished note per conversation, so text never moves to another contact.
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const reply = activeConv ? notes[activeConv.id] ?? '' : '';
+  const setReply = (text: string) => { if (activeConv) setNotes(prev => ({ ...prev, [activeConv.id]: text })); };
   const [sending, setSending] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -137,6 +141,11 @@ export default function InboxPage() {
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sendingRef = useRef(false);
+  // What is on screen now. An answer for anything else arrived too late and is dropped.
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeConv?.id ?? null;
+  const workspaceIdRef = useRef<string | undefined>(undefined);
+  workspaceIdRef.current = workspace?.id;
 
   const loadConversations = async () => {
     if (!workspace) {
@@ -150,6 +159,7 @@ export default function InboxPage() {
       .eq('workspace_id', workspace.id)
       .order('last_message_at', { ascending: false })
       .limit(100);
+    if (workspaceIdRef.current !== workspace.id) return;
     if (error) {
       setLoadError(error.message);
       setConversations([]);
@@ -166,6 +176,7 @@ export default function InboxPage() {
       .select('*')
       .eq('conversation_id', convId)
       .order('created_at');
+    if (activeIdRef.current !== convId) return;
     if (error) {
       setMessages([]);
       toast({ title: 'Could not load messages', description: error.message, variant: 'destructive' });
@@ -174,8 +185,12 @@ export default function InboxPage() {
     setMessages(data ?? []);
   };
 
+  useEffect(() => { setActiveConv(null); setMobileView('list'); }, [workspace?.id]);
   useEffect(() => { loadConversations(); }, [workspace]);
-  useEffect(() => { if (activeConv) loadMessages(activeConv.id); }, [activeConv]);
+  useEffect(() => {
+    setMessages([]);
+    if (activeConv) loadMessages(activeConv.id);
+  }, [activeConv?.id]);
   // On phones a new tab must show its list, not the conversation that was open.
   useEffect(() => { setMobileView('list'); }, [filterType]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
@@ -195,9 +210,10 @@ export default function InboxPage() {
   const handleSend = async () => {
     if (!reply.trim() || !activeConv || !workspace || !user) return;
     setSending(true);
+    const convId: string = activeConv.id;
     const content = reply.trim();
     const { data, error } = await supabase.from('inbox_messages').insert({
-      conversation_id: activeConv.id,
+      conversation_id: convId,
       workspace_id: workspace.id,
       content,
       direction: 'outbound',
@@ -209,11 +225,12 @@ export default function InboxPage() {
       toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
       return;
     }
-    setMessages(prev => [...prev, data]);
-    setReply('');
+    if (activeIdRef.current === convId) setMessages(prev => prev.some(m => m.id === data.id) ? prev : [...prev, data]);
+    // Text typed while the note was being saved stays.
+    setNotes(prev => (prev[convId] ?? '').trim() === content ? { ...prev, [convId]: '' } : prev);
     const { error: updErr } = await supabase.from('inbox_conversations')
       .update({ last_message: content.slice(0, 100), last_message_at: new Date().toISOString() })
-      .eq('id', activeConv.id);
+      .eq('id', convId);
     setSending(false);
     if (updErr) {
       toast({ title: 'Note saved, but the conversation was not updated', description: updErr.message, variant: 'destructive' });
@@ -399,7 +416,7 @@ export default function InboxPage() {
               <div className="min-w-0">
                 <h2 className="truncate text-base font-semibold text-foreground">{activeConv.contact_name}</h2>
                 <div className="flex items-center gap-2">
-                  <p className="truncate text-xs text-muted-foreground">{PLATFORM_META[activeConv.platform]?.label} · {activeConv.message_type}</p>
+                  <p className="truncate text-xs text-muted-foreground">{PLATFORM_META[activeConv.platform]?.label ?? activeConv.platform} · {activeConv.message_type}</p>
                   {activeConv.sentiment && (
                     <span className={cn('flex items-center gap-1 text-xs font-medium', SENTIMENT_CONFIG[activeConv.sentiment]?.color)}>
                       <span className={cn('h-1.5 w-1.5 rounded-full', SENTIMENT_CONFIG[activeConv.sentiment]?.dot)} />

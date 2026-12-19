@@ -205,6 +205,8 @@ export default function CampaignsPage() {
             const ChannelIcon = cc.icon;
             const blocked = sendBlockedReason(camp);
             const reallySent = !!camp.send_started_at;
+            // Marked as sent before email sending existed, so its stored figures are not real.
+            const neverSent = !reallySent && (camp.sent_count > 0 || camp.status === 'active');
             
             return (
               <Card key={camp.id} className="p-5 transition-shadow duration-200 hover:shadow-card-hover">
@@ -228,10 +230,10 @@ export default function CampaignsPage() {
                   {/* Stats */}
                   <div className="hidden sm:grid grid-cols-4 gap-6 text-center">
                     {[
-                      { label: 'Sent',     value: camp.sent_count ?? 0 },
-                      { label: 'Opened',   value: reallySent ? '—' : camp.opened_count ?? 0 },
-                      { label: 'Clicked',  value: reallySent ? '—' : camp.clicked_count ?? 0 },
-                      { label: 'Reviewed', value: reallySent ? '—' : camp.reviewed_count ?? 0 },
+                      { label: 'Sent',     value: reallySent ? camp.sent_count ?? 0 : neverSent ? '—' : 0 },
+                      { label: 'Opened',   value: reallySent || neverSent ? '—' : 0 },
+                      { label: 'Clicked',  value: reallySent || neverSent ? '—' : 0 },
+                      { label: 'Reviewed', value: reallySent || neverSent ? '—' : 0 },
                     ].map(st => (
                       <div key={st.label}>
                         <p className="text-base font-bold text-foreground tabular-nums">{st.value}</p>
@@ -258,8 +260,8 @@ export default function CampaignsPage() {
                     )}
                   </div>
                 </div>
-                {!reallySent && (camp.sent_count > 0 || camp.status === 'active') && (
-                  <p className="mt-3 text-xs text-warning">Not sent: these figures were recorded before email sending existed and do not reflect real deliveries.</p>
+                {neverSent && (
+                  <p className="mt-3 text-xs text-warning">No emails went out: this campaign was started before email sending existed.</p>
                 )}
                 {reallySent && camp.status === 'active' && (
                   <p className="mt-3 text-xs text-muted-foreground">Sending. Emails that are still waiting go out automatically every hour.</p>

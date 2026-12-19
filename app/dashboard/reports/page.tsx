@@ -683,12 +683,12 @@ export default function ReportsPage() {
                     <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg bg-accent">
                       <FileBarChart className="h-5 w-5 text-accent-foreground" />
                     </div>
-                    <div className="min-w-0 flex-1 basis-40">
+                    <div className="min-w-0 flex-1 basis-[calc(100%-4rem)] sm:basis-40">
                       <p className="truncate text-sm font-semibold text-foreground">{report.name}</p>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <Badge className="border-0 bg-secondary capitalize text-muted-foreground">{report.type}</Badge>
                         {!real && (
-                          <Badge className="border-0 bg-warning-soft text-warning">Made with sample data</Badge>
+                          <Badge className="whitespace-nowrap border-0 bg-warning-soft text-warning">Made with sample data</Badge>
                         )}
                         {report.period_start && report.period_end && (
                           <span className="text-sm text-muted-foreground">
@@ -721,7 +721,7 @@ export default function ReportsPage() {
                       {new Date(report.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' })}
                     </span>
 
-                    <div className="flex flex-shrink-0 items-center gap-1">
+                    <div className="ml-auto flex flex-shrink-0 items-center gap-1">
                       <button onClick={() => handleExportCSV(report)} disabled={!real}
                         title={real ? 'Download CSV' : 'Cannot export: made with sample data'}
                         aria-label={real ? 'Download CSV' : 'Cannot export: made with sample data'}
@@ -922,7 +922,7 @@ export default function ReportsPage() {
                 <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg ${s.is_active ? 'bg-accent' : 'bg-secondary'}`}>
                   <Bell className={`h-5 w-5 ${s.is_active ? 'text-accent-foreground' : 'text-muted-foreground'}`} />
                 </div>
-                <div className="min-w-0 flex-1 basis-40">
+                <div className="min-w-0 flex-1 basis-[calc(100%-4rem)] sm:basis-40">
                   <p className="truncate text-sm font-semibold text-foreground">{s.name}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <Badge className="border-0 bg-secondary text-muted-foreground">{FREQUENCY_LABEL[s.frequency] ?? s.frequency}</Badge>
@@ -940,7 +940,7 @@ export default function ReportsPage() {
                 <Badge className={`flex-shrink-0 border-0 ${s.is_active ? 'bg-success-soft text-success' : 'bg-secondary text-muted-foreground'}`}>
                   {s.is_active ? 'Active' : 'Paused'}
                 </Badge>
-                <div className="flex flex-shrink-0 items-center gap-1">
+                <div className="ml-auto flex flex-shrink-0 items-center gap-1">
                   {canManage && (
                     <button onClick={() => handleToggleSchedule(s)}
                       title={s.is_active ? 'Pause' : 'Resume'} aria-label={s.is_active ? 'Pause' : 'Resume'}

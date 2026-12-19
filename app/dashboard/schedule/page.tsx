@@ -8,6 +8,7 @@ import { PLATFORM_PUBLISH_CONFIG, STATUS_CONFIG, toLocalInputValue, localInputTo
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { PlatformIcon } from '@/components/marketing/platforms';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
@@ -80,7 +81,7 @@ function PlatformMark({ platform, className }: { platform: string; className: st
   return (
     <span className={`flex shrink-0 items-center justify-center bg-muted-foreground font-bold text-white ${className}`}
       style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[platform]?.color }} aria-hidden="true">
-      {platform[0].toUpperCase()}
+      <PlatformIcon platform={platform} className="h-3/5 w-3/5" />
     </span>
   );
 }

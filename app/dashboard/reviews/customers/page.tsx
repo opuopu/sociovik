@@ -204,7 +204,7 @@ export default function CustomersPage() {
                     {isUnsubscribed(c) && <span className="text-xs bg-destructive-soft text-destructive px-2 py-0.5 rounded">Unsubscribed</span>}
                     {c.tags.slice(0, 2).map(t => <span key={t} className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded">{t}</span>)}
                   </div>
-                  <p className="sm:hidden mt-1 text-sm text-muted-foreground break-all">{c.email ?? '—'}{c.phone ? ` · ${c.phone}` : ''}</p>
+                  <p className="sm:hidden mt-1 text-sm text-muted-foreground"><span className="block break-all">{c.email ?? '—'}</span>{c.phone && <span className="block">{c.phone}</span>}</p>
                 </div>
                 <p className="hidden sm:block text-sm text-muted-foreground truncate">{c.email ?? '—'}</p>
                 <p className="hidden sm:block text-sm text-muted-foreground">{c.phone ?? '—'}</p>
