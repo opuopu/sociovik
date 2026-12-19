@@ -66,6 +66,7 @@ export default function MediaPage() {
   const [form, setForm] = useState({ name: '', file_url: '', file_type: 'image' as FileType, alt_text: '', tags: '' });
 
   const [uploading, setUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
@@ -116,8 +117,9 @@ export default function MediaPage() {
     if (!canUpload) { setErrors(['Your role cannot upload media to this workspace.']); return; }
     if (!user || !workspace) { setErrors(['Your workspace is still loading. Try again in a moment.']); return; }
     setErrors([]);
+    setUploadPercent(0);
     setUploading(true);
-    const result = await uploadMedia(files, user.id, workspace.id);
+    const result = await uploadMedia(files, user.id, workspace.id, setUploadPercent);
     setUploading(false);
     setErrors(result.errors);
     if (result.uploaded.length > 0) {
@@ -190,7 +192,7 @@ export default function MediaPage() {
             </Button>
             <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
               {uploading ? <RefreshCw className="w-4 h-4 mr-1.5 animate-spin" /> : <Upload className="w-4 h-4 mr-1.5" />}
-              {uploading ? 'Uploading…' : 'Upload'}
+              {uploading ? `Uploading… ${uploadPercent}%` : 'Upload'}
             </Button>
           </div>
         )}
@@ -198,7 +200,7 @@ export default function MediaPage() {
 
       {canUpload && (
         <p className="text-xs text-gray-500 mb-4">
-          Drag files anywhere onto this page, or use Upload. JPEG, PNG, WebP, GIF, MP4 or MOV, up to 50 MB each. Anyone with a file&apos;s link can open it.
+          Drag files anywhere onto this page, or use Upload. JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Anyone with a file&apos;s link can open it.
         </p>
       )}
       {errors.length > 0 && (
