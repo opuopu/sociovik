@@ -1,33 +1,17 @@
-'use client';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Activity, ListChecks, CheckSquare, MessageSquare } from 'lucide-react';
+import { SectionTabs } from '@/components/shell/section-tabs';
 
 const TABS = [
-  { href: '/dashboard/collaboration',            label: 'Activity',   icon: Activity },
-  { href: '/dashboard/collaboration/tasks',      label: 'Tasks',      icon: ListChecks },
-  { href: '/dashboard/collaboration/approvals',  label: 'Client Review Links', icon: CheckSquare },
-  { href: '/dashboard/collaboration/activity',   label: 'Audit Log',  icon: MessageSquare },
+  { href: '/dashboard/collaboration',           label: 'Activity' },
+  { href: '/dashboard/collaboration/tasks',     label: 'Tasks' },
+  { href: '/dashboard/collaboration/approvals', label: 'Client Review Links' },
+  { href: '/dashboard/collaboration/activity',  label: 'Audit Log' },
 ];
 
 export default function CollaborationLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
   return (
-    <div className="flex flex-col h-full">
-      <div className="border-b border-gray-100 bg-white sticky top-0 z-10">
-        <nav className="flex gap-0.5 overflow-x-auto scrollbar-none px-4">
-          {TABS.map((t) => {
-            const active = pathname === t.href;
-            return (
-              <Link key={t.href} href={t.href}
-                className={`flex items-center gap-1.5 px-3 py-3.5 text-xs font-medium border-b-2 whitespace-nowrap transition-colors ${active ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-900'}`}>
-                <t.icon className={`w-3.5 h-3.5 ${active ? 'text-blue-600' : 'text-gray-400'}`} />{t.label}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
-      <div className="flex-1 overflow-auto">{children}</div>
-    </div>
+    <>
+      <SectionTabs label="Collaboration" tabs={TABS} />
+      {children}
+    </>
   );
 }

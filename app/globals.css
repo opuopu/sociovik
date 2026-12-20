@@ -5,34 +5,59 @@
 @layer base {
   :root {
     --background: 0 0% 100%;
-    --foreground: 215 25% 12%;
+    --foreground: 196 97% 11.6%;
     --card: 0 0% 100%;
-    --card-foreground: 215 25% 12%;
+    --card-foreground: 196 97% 11.6%;
     --popover: 0 0% 100%;
-    --popover-foreground: 215 25% 12%;
-    --primary: 217 91% 50%;
+    --popover-foreground: 196 97% 11.6%;
+
+    --primary: 217 73% 45.5%;
+    --primary-hover: 217 74% 38.8%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 214 32% 96%;
-    --secondary-foreground: 215 25% 12%;
-    --muted: 214 32% 96%;
-    --muted-foreground: 215 16% 47%;
-    --accent: 214 32% 93%;
-    --accent-foreground: 215 25% 12%;
-    --destructive: 0 84% 60%;
+    --secondary: 200 13% 95.5%;
+    --secondary-foreground: 196 97% 11.6%;
+    --muted: 200 13% 95.5%;
+    --muted-foreground: 196 24% 33.7%;
+    --accent: 193 43% 91.8%;
+    --accent-foreground: 196 100% 19.4%;
+
+    /* Brand red is for large numbers and highlights, destructive is for errors. */
+    --brand: 358.3 73.9% 53.2%;
+    --brand-hover: 358 68% 45.9%;
+    --brand-foreground: 0 0% 100%;
+    --destructive: 358 69% 46.7%;
+    --destructive-hover: 358 70% 38.8%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 217 91% 50%;
-    --radius: 0.5rem;
-    --chart-1: 217 91% 50%;
-    --chart-2: 160 84% 39%;
-    --chart-3: 30 96% 52%;
-    --chart-4: 348 86% 61%;
-    --chart-5: 200 80% 50%;
-    --success: 142 76% 36%;
+    --destructive-soft: 0 76% 95.1%;
+
+    /* Each status colour passes AA as text on white and on its own -soft tint. */
+    --success: 153 67% 27.3%;
+    --success-hover: 153 69% 21.4%;
     --success-foreground: 0 0% 100%;
-    --warning: 38 92% 50%;
+    --success-soft: 148 44% 92.4%;
+    --warning: 35 100% 28%;
     --warning-foreground: 0 0% 100%;
+    --warning-soft: 38 89% 92.7%;
+    --info: 195 86% 28%;
+    --info-foreground: 0 0% 100%;
+    --info-soft: 196 59% 92.4%;
+
+    --border: 195 12% 86.7%;
+    --input: 195 12% 86.7%;
+    --ring: 217 73% 45.5%;
+    --radius: 0.5rem;
+
+    --sidebar: 196 97% 11.6%;
+    --sidebar-foreground: 195 32% 92.5%;
+    --sidebar-muted: 196 23% 68.8%;
+    --sidebar-accent: 196 78% 19.4%;
+    --sidebar-border: 197 59% 22.2%;
+
+    --chart-1: 217 73% 45.5%;
+    --chart-2: 176 68% 38%;
+    --chart-3: 36 81% 43%;
+    --chart-4: 197 80% 21.6%;
+    --chart-5: 350 46% 48%;
   }
 }
 
@@ -44,23 +69,179 @@
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
+  h1, h2, h3 {
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  ::selection {
+    background-color: hsl(var(--primary) / 0.18);
+  }
+  /* Keyboard focus. The outline follows each element's own corners. */
   *:focus-visible {
-    @apply outline-none ring-2 ring-blue-500 ring-offset-2 rounded-sm;
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
-  a, button, [role="button"], input, select, textarea, [tabindex] {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2;
+}
+
+@layer components {
+  /* Put on dark teal surfaces so the focus ring stays visible. */
+  .on-dark {
+    --ring: 208 76% 75%;
   }
-  .sr-only {
+
+  /* Direct children enter one after another. A child may choose its own animate-* class.
+     Set --stagger-step on the parent to change the pace. */
+  .stagger > * {
+    animation: fade-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .stagger > :nth-child(1) { animation-delay: calc(var(--stagger-step, 50ms) * 0); }
+  .stagger > :nth-child(2) { animation-delay: calc(var(--stagger-step, 50ms) * 1); }
+  .stagger > :nth-child(3) { animation-delay: calc(var(--stagger-step, 50ms) * 2); }
+  .stagger > :nth-child(4) { animation-delay: calc(var(--stagger-step, 50ms) * 3); }
+  .stagger > :nth-child(5) { animation-delay: calc(var(--stagger-step, 50ms) * 4); }
+  .stagger > :nth-child(6) { animation-delay: calc(var(--stagger-step, 50ms) * 5); }
+  .stagger > :nth-child(7) { animation-delay: calc(var(--stagger-step, 50ms) * 6); }
+  .stagger > :nth-child(n + 8) { animation-delay: calc(var(--stagger-step, 50ms) * 7); }
+
+  /* Loading placeholder with a soft light passing over it. */
+  .skeleton::after {
+    content: '';
     position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border-width: 0;
+    inset: 0;
+    transform: translateX(-100%);
+    background-image: linear-gradient(90deg, transparent, hsl(var(--card) / 0.65), transparent);
+    animation: shimmer 1.6s ease-in-out infinite;
   }
+
+  /* Cards that are links or buttons. */
+  .lift {
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease-out, border-color 0.2s ease-out;
+  }
+  @media (hover: hover) {
+    .lift:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 2px 4px hsl(196 97% 12% / 0.05), 0 12px 28px -8px hsl(196 97% 12% / 0.16);
+    }
+  }
+  .lift:active {
+    transform: scale(0.99);
+  }
+
+  /* CountUp: the steps are drawn over the real number, which keeps its place. */
+  .count-up {
+    position: relative;
+  }
+  .count-up[data-count] > span {
+    opacity: 0;
+  }
+  .count-up[data-count]::after {
+    content: attr(data-count);
+    content: attr(data-count) / '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    white-space: nowrap;
+  }
+
+  /* SuccessTick: the finished drawing is the normal state. */
+  .tick-ring,
+  .tick-mark {
+    stroke-dasharray: 1;
+    animation: draw 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .tick-mark {
+    animation-duration: 0.3s;
+    animation-delay: 0.25s;
+  }
+
+  /* A picture that eases back to its normal size as it arrives. */
+  .photo-settle {
+    animation: photo-settle 1.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  /* Sequences inside a Reveal. They play once it is shown; --i sets the order. */
+  [data-reveal='shown'] :is(.seq-rise, .seq-pop, .seq-grow, .seq-fade) {
+    animation: fade-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc(350ms + var(--i, 0) * 80ms);
+  }
+  [data-reveal='shown'] .seq-pop {
+    animation-name: seq-pop;
+  }
+  [data-reveal='shown'] .seq-fade {
+    animation-name: seq-fade;
+  }
+  .seq-grow {
+    transform-origin: bottom;
+  }
+  [data-reveal='shown'] .seq-grow {
+    animation-name: seq-grow;
+    animation-duration: 0.6s;
+  }
+  /* Approval flip: the button is pressed, then the first label gives way to the second. */
+  .seq-before {
+    opacity: 0;
+  }
+  [data-reveal='shown'] .seq-before {
+    animation: seq-before 1.6s linear backwards;
+  }
+  [data-reveal='shown'] .seq-after {
+    animation: seq-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1) 1.6s backwards;
+  }
+  [data-reveal='shown'] .seq-press {
+    animation: seq-press 0.3s ease-in-out 1.25s;
+  }
+}
+
+/* Declared here because the classes above use them even when no animate-* class is present. */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+}
+@keyframes shimmer {
+  to { transform: translateX(100%); }
+}
+@keyframes draw {
+  from { stroke-dashoffset: 1; opacity: 0; }
+  10% { opacity: 1; }
+}
+@keyframes photo-settle {
+  from { transform: scale(1.12); }
+}
+@keyframes seq-pop {
+  from { opacity: 0; transform: scale(0.7); }
+  60% { opacity: 1; transform: scale(1.05); }
+}
+@keyframes seq-fade {
+  from { opacity: 0; }
+}
+@keyframes seq-grow {
+  from { transform: scaleY(0); }
+}
+@keyframes seq-before {
+  from, 90% { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes seq-press {
+  50% { transform: scale(0.94); }
+}
+
+/* Light depth on photos, driven by the scroll position. Other browsers show a still photo. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: --photo) {
+    .photo-depth {
+      view-timeline-name: --photo;
+    }
+    .photo-depth-image {
+      animation-name: photo-depth;
+      animation-duration: auto;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: --photo;
+    }
+  }
+}
+@keyframes photo-depth {
+  from { transform: scale(1.12) translateY(-4%); }
+  to { transform: scale(1.12) translateY(4%); }
 }
 
 @layer utilities {
@@ -84,22 +265,38 @@
     border-radius: 99px;
   }
 
-  /* Fade-in animation */
-  @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
+  /* The one scrolling area of a signed-in page. The gutter keeps the content edge still
+     whether or not the page is long enough to scroll. */
+  .page-scroller {
+    position: relative; /* keeps visually hidden text inside the scroller, so the window never scrolls too */
+    scrollbar-gutter: stable;
+    /* Keeps the target clear of the sticky section tabs. */
+    scroll-padding-top: 4rem;
   }
-  .animate-fade-in {
-    animation: fadeIn 0.2s ease-out forwards;
+  .page-scroller:has([data-full-bleed]) {
+    overflow: hidden;
+    scrollbar-gutter: auto;
   }
 
-  /* Pulse dot for live indicators */
-  @keyframes pulseDot {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.5; transform: scale(0.85); }
+  .scrollbar-none {
+    scrollbar-width: none;
   }
-  .animate-pulse-dot {
-    animation: pulseDot 1.8s ease-in-out infinite;
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Near-zero rather than none, so components that wait for an animation to end still finish. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

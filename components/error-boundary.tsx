@@ -36,15 +36,15 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex flex-col items-center justify-center p-8 m-6 rounded-2xl bg-red-50 border border-red-100 text-center gap-4">
-          <div className="w-10 h-10 rounded-xl bg-red-100 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5 text-red-500" />
+        <div className="flex flex-col items-center justify-center p-8 m-6 rounded-xl bg-destructive-soft text-center gap-4 animate-fade-in" role="alert">
+          <div className="w-10 h-10 rounded-lg bg-background flex items-center justify-center">
+            <AlertTriangle className="w-5 h-5 text-destructive" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-red-700">
+            <p className="text-base font-semibold text-destructive">
               {this.props.fallbackLabel ?? 'Something went wrong'}
             </p>
-            <p className="text-xs text-red-500 mt-1 max-w-xs">
+            <p className="text-sm text-muted-foreground mt-1 max-w-xs">
               {this.state.error?.message ?? 'An unexpected error occurred.'}
             </p>
           </div>
@@ -52,7 +52,7 @@ export class ErrorBoundary extends Component<Props, State> {
             size="sm"
             variant="outline"
             onClick={this.reset}
-            className="h-8 text-xs gap-1.5 border-red-200 text-red-600 hover:bg-red-50"
+            className="h-10 text-sm gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" />Try again
           </Button>

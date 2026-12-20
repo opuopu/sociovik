@@ -4,7 +4,16 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
-import { Card, CardContent } from '@/components/ui/card';
+import { NOT_TRACKED, SENT_STATUSES, campaignSent, reviewFigures } from '@/lib/review-stats';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { SectionHeading } from '@/components/ux/section-heading';
+import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
+import { Skeleton } from '@/components/ux/skeleton';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
@@ -16,7 +25,9 @@ import {
 export default function ReviewsPage() {
   const { user } = useAuth();
   const { workspace } = useWorkspace();
-  const [stats, setStats] = useState({ customers: 0, campaigns: 0, sent: 0, reviewed: 0, pending: 0, rate: '0' });
+  const [stats, setStats] = useState({
+    customers: 0, campaigns: 0, ...reviewFigures([], { total: 0, sent: 0, reviewed: 0, pending: 0 }),
+  });
   const [recentCampaigns, setRecentCampaigns] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -25,27 +36,29 @@ export default function ReviewsPage() {
     const load = async () => {
       if (!workspace) { setLoading(false); return; }
       const ws = workspace.id;
-      const countRequests = (statuses: string[]) =>
-        supabase.from('review_requests').select('id', { count: 'exact', head: true }).eq('workspace_id', ws).in('status', statuses);
-      const [custRes, campCountRes, campRes, sentRes, reviewedRes, pendingRes] = await Promise.all([
+      const allRequests = () =>
+        supabase.from('review_requests').select('id', { count: 'exact', head: true }).eq('workspace_id', ws);
+      const [custRes, campCountRes, campRes, sendsRes, totalRes, sentRes, reviewedRes, pendingRes] = await Promise.all([
         supabase.from('review_customers').select('id', { count: 'exact', head: true }).eq('workspace_id', ws),
         supabase.from('review_campaigns').select('id', { count: 'exact', head: true }).eq('workspace_id', ws),
         supabase.from('review_campaigns').select('*').eq('workspace_id', ws).order('created_at', { ascending: false }).limit(5),
-        // Failed and bounced messages never count as sent.
-        countRequests(['sent', 'delivered', 'opened', 'clicked', 'reviewed']),
-        countRequests(['reviewed']),
-        countRequests(['pending']),
+        supabase.from('review_campaigns').select('channel, sent_count, send_started_at').eq('workspace_id', ws),
+        allRequests(),
+        allRequests().in('status', SENT_STATUSES),
+        allRequests().eq('status', 'reviewed'),
+        allRequests().eq('status', 'pending'),
       ]);
-      const err = custRes.error ?? campCountRes.error ?? campRes.error ?? sentRes.error ?? reviewedRes.error ?? pendingRes.error;
+      const err = custRes.error ?? campCountRes.error ?? campRes.error ?? sendsRes.error ?? totalRes.error ?? sentRes.error ?? reviewedRes.error ?? pendingRes.error;
       setLoadError(err ? err.message : null);
-      const sent = sentRes.count ?? 0;
-      const reviewed = reviewedRes.count ?? 0;
-      const pending = pendingRes.count ?? 0;
       setStats({
         customers: custRes.count ?? 0,
         campaigns: campCountRes.count ?? 0,
-        sent, reviewed, pending,
-        rate: sent > 0 ? ((reviewed / sent) * 100).toFixed(1) : '0',
+        ...reviewFigures(sendsRes.data ?? [], {
+          total: totalRes.count ?? 0,
+          sent: sentRes.count ?? 0,
+          reviewed: reviewedRes.count ?? 0,
+          pending: pendingRes.count ?? 0,
+        }),
       });
       setRecentCampaigns(campRes.data ?? []);
       setLoading(false);
@@ -54,131 +67,141 @@ export default function ReviewsPage() {
   }, [workspace]);
 
   const STATUS_COLORS: Record<string, string> = {
-    active: 'bg-green-50 text-green-700 border-green-200',
-    draft: 'bg-gray-100 text-gray-600 border-gray-200',
-    paused: 'bg-amber-50 text-amber-700 border-amber-200',
-    completed: 'bg-blue-50 text-blue-700 border-blue-200',
-    scheduled: 'bg-purple-50 text-purple-700 border-purple-200',
+    active: 'bg-success-soft text-success',
+    draft: 'bg-muted text-muted-foreground',
+    paused: 'bg-warning-soft text-warning',
+    completed: 'bg-info-soft text-info',
+    scheduled: 'bg-accent text-accent-foreground',
   };
 
   const KPI_CARDS = [
-    { label: 'Customers',    value: stats.customers, icon: Users,        bg: 'bg-blue-50',   color: 'text-blue-600' },
-    { label: 'Sent',         value: stats.sent,      icon: Send,         bg: 'bg-indigo-50', color: 'text-indigo-600' },
-    { label: 'Reviews',      value: stats.reviewed,  icon: Star,         bg: 'bg-amber-50',  color: 'text-amber-600' },
-    { label: 'Pending',      value: stats.pending,   icon: Clock,        bg: 'bg-orange-50', color: 'text-orange-600' },
-    { label: 'Review Rate',  value: `${stats.rate}%`, icon: TrendingUp,  bg: 'bg-green-50',  color: 'text-green-600' },
-    { label: 'Campaigns',    value: stats.campaigns, icon: Megaphone,    bg: 'bg-purple-50', color: 'text-purple-600' },
+    { label: 'Customers',    value: stats.customers, icon: Users,        tone: 'primary' as const },
+    { label: 'Sent',         value: stats.sent,      icon: Send,         tone: 'info' as const },
+    { label: 'Reviews',      value: stats.reviewed ?? 'n/a', hint: stats.reviewed === null ? NOT_TRACKED : undefined, icon: Star,         tone: 'success' as const },
+    { label: 'Pending',      value: stats.pending ?? 'n/a', hint: stats.pending === null ? NOT_TRACKED : undefined, icon: Clock,        tone: 'warning' as const },
+    { label: 'Review Rate',  value: stats.reviewRate === null ? 'n/a' : `${stats.reviewRate}%`, hint: stats.reviewRate === null ? NOT_TRACKED : undefined, icon: TrendingUp,  tone: 'default' as const },
+    { label: 'Campaigns',    value: stats.campaigns, icon: Megaphone,    tone: 'default' as const },
   ];
 
   const QUICK_ACTIONS = [
-    { href: '/dashboard/reviews/customers', label: 'Import Customers', icon: Users, color: 'bg-blue-600' },
-    { href: '/dashboard/reviews/campaigns', label: 'New Campaign',     icon: Megaphone, color: 'bg-purple-600' },
-    { href: '/dashboard/reviews/templates', label: 'Create Template',  icon: Sparkles, color: 'bg-amber-500' },
-    { href: '/dashboard/reviews/analytics', label: 'View Analytics',   icon: TrendingUp, color: 'bg-green-600' },
+    { href: '/dashboard/reviews/customers', label: 'Import Customers', hint: 'Upload a CSV or add people', icon: Users },
+    { href: '/dashboard/reviews/campaigns', label: 'New Campaign',     hint: 'Ask customers for a review', icon: Megaphone },
+    { href: '/dashboard/reviews/templates', label: 'Create Template',  hint: 'Write the message once', icon: Sparkles },
+    { href: '/dashboard/reviews/analytics', label: 'View Analytics',   hint: 'See how requests perform', icon: TrendingUp },
   ];
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl space-y-7 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <Star className="w-5 h-5 text-amber-500" />Review Center
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">Manage customers, templates and review campaigns</p>
-          {loadError && <p className="text-xs text-red-500 mt-1">Could not load some figures: {loadError}</p>}
-        </div>
-        <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" asChild>
-          <Link href="/dashboard/reviews/campaigns"><Plus className="w-4 h-4 mr-1.5" />New Campaign</Link>
-        </Button>
-      </div>
-
-      {/* KPIs */}
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
-        {KPI_CARDS.map((k) => (
-          <div key={k.label} className={`${k.bg} rounded-xl p-4 text-center`}>
-            <k.icon className={`w-5 h-5 ${k.color} mx-auto mb-1.5`} />
-            <p className={`text-xl font-bold ${k.color}`}>{k.value}</p>
-            <p className="text-xs text-gray-500">{k.label}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Quick actions */}
-      <div>
-        <h2 className="text-sm font-semibold text-gray-700 mb-3">Quick Actions</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {QUICK_ACTIONS.map((a) => (
-            <Link key={a.href} href={a.href}
-              className="group bg-white border border-gray-100 rounded-xl p-4 hover:shadow-md hover:border-blue-100 transition-all flex flex-col gap-3">
-              <div className={`w-10 h-10 ${a.color} rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform`}>
-                <a.icon className="w-5 h-5 text-white" />
-              </div>
-              <p className="text-sm font-semibold text-gray-900">{a.label}</p>
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      {/* Recent campaigns */}
-      <Card className="border-gray-100 shadow-none">
-        <div className="flex items-center justify-between p-4 border-b border-gray-50">
-          <h3 className="text-sm font-semibold text-gray-900">Recent Campaigns</h3>
-          <Button variant="link" size="sm" className="text-xs text-blue-600 p-0" asChild>
-            <Link href="/dashboard/reviews/campaigns">View all <ArrowRight className="w-3 h-3 ml-1" /></Link>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Review Center"
+        description={
+          <>
+            Manage customers, templates and review campaigns
+          </>
+        }
+        actions={
+          <Button asChild>
+            <Link href="/dashboard/reviews/campaigns"><Plus className="w-4 h-4 mr-1.5" />New Campaign</Link>
           </Button>
-        </div>
-        <CardContent className="p-0">
-          {loading ? (
-            <div className="flex justify-center py-8"><div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-          ) : recentCampaigns.length === 0 ? (
-            <div className="text-center py-10">
-              <Megaphone className="w-10 h-10 text-gray-200 mx-auto mb-2" />
-              <p className="text-sm text-gray-400 mb-3">No campaigns yet</p>
-              <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" asChild>
-                <Link href="/dashboard/reviews/campaigns">Create First Campaign</Link>
-              </Button>
-            </div>
-          ) : (
-            <div className="divide-y divide-gray-50">
-              {recentCampaigns.map((c) => (
-                <div key={c.id} className="flex items-center gap-4 px-4 py-3 hover:bg-gray-50 transition-colors">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate">{c.name}</p>
-                    <p className="text-xs text-gray-400 capitalize">{c.channel} · {new Date(c.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>
-                  </div>
-                  <div className="hidden sm:flex gap-6 text-center">
-                    {[['Sent', c.sent_count], ['Opened', c.opened_count], ['Reviewed', c.reviewed_count]].map(([l, v]) => (
-                      <div key={l}><p className="text-sm font-bold text-gray-900">{v ?? 0}</p><p className="text-[10px] text-gray-400">{l}</p></div>
-                    ))}
-                  </div>
-                  <Badge className={`text-[10px] border capitalize ${STATUS_COLORS[c.status] ?? STATUS_COLORS.draft}`}>{c.status}</Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        }
+      />
 
-      {/* How it works */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-2xl p-5">
-        <h3 className="text-sm font-semibold text-gray-900 mb-4">How Review Automation Works</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          {[
-            { step: '1', title: 'Import Customers',  desc: 'Upload a CSV or add customers', icon: Users },
-            { step: '2', title: 'Create Template',   desc: 'Write WhatsApp/Email/SMS message', icon: Sparkles },
-            { step: '3', title: 'Launch Campaign',   desc: 'Create a review request for your customers', icon: Send },
-            { step: '4', title: 'Collect Reviews',   desc: 'Track conversions once sending is connected', icon: Star },
-          ].map((s) => (
-            <div key={s.step} className="flex items-start gap-3">
-              <div className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">{s.step}</div>
-              <div>
-                <p className="text-xs font-semibold text-gray-900">{s.title}</p>
-                <p className="text-[10px] text-gray-500 mt-0.5">{s.desc}</p>
-              </div>
-            </div>
+      <div className="space-y-6">
+        {loadError && (
+          <div className="rounded-xl border border-border/70 bg-card shadow-card">
+            <ErrorState title="Could not load some figures" message={loadError} className="py-8" />
+          </div>
+        )}
+        {/* KPIs */}
+        <StatGrid columns={6} role="group" aria-label="Review figures">
+          {KPI_CARDS.map((k) => (
+            <StatCard key={k.label} label={k.label} value={k.value} hint={k.hint} icon={k.icon} tone={k.tone} loading={loading} />
           ))}
-        </div>
+        </StatGrid>
+
+        {/* Quick actions */}
+        <section>
+          <SectionHeading title="Quick Actions" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 stagger">
+            {QUICK_ACTIONS.map((a) => (
+              <Link key={a.href} href={a.href}
+                className="group lift flex min-h-[44px] items-center gap-4 rounded-xl border border-border/70 bg-card p-4 shadow-card transition-shadow duration-200 hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground transition-transform duration-200 group-hover:scale-105">
+                  <a.icon className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-foreground">{a.label}</p>
+                  <p className="text-xs text-muted-foreground">{a.hint}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* Recent campaigns */}
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>Recent Campaigns</CardTitle>
+            <Button variant="ghost" size="sm" className="text-primary" asChild>
+              <Link href="/dashboard/reviews/campaigns">View all <ArrowRight className="w-4 h-4 ml-1" /></Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <LoadingSwap loading={loading} skeleton={
+              <div className="divide-y divide-border/70">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="flex items-center gap-4 px-6 py-4">
+                    <div className="flex-1 space-y-2"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-24" /></div>
+                    <Skeleton className="h-6 w-16 rounded-full" />
+                  </div>
+                ))}
+              </div>
+            }>
+            {() => recentCampaigns.length === 0 ? (
+              <EmptyState icon={Megaphone} title="No campaigns yet" description="Create a campaign to start asking customers for reviews." actionLabel="Create First Campaign" actionHref="/dashboard/reviews/campaigns" />
+            ) : (
+              <div className="divide-y divide-border/70">
+                {recentCampaigns.map((c) => (
+                  <div key={c.id} className="flex items-center gap-4 px-6 py-4 transition-colors hover:bg-muted/60">
+                    <div className="flex-1 min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">{c.name}</p>
+                      <p className="text-xs capitalize text-muted-foreground">{c.channel} · {new Date(c.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>
+                    </div>
+                    <div className="hidden sm:flex gap-8 text-center">
+                      {[['Sent', campaignSent(c)], ['Opened', 'n/a'], ['Reviewed', 'n/a']].map(([l, v]) => (
+                        <div key={l}><p className="text-sm font-bold text-foreground tabular-nums">{v}</p><p className="text-xs text-muted-foreground">{l}</p></div>
+                      ))}
+                    </div>
+                    <Badge className={`border-transparent capitalize ${STATUS_COLORS[c.status] ?? STATUS_COLORS.draft}`}>{c.status}</Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+            </LoadingSwap>
+          </CardContent>
+        </Card>
+
+        {/* How it works */}
+        <section className="rounded-xl bg-secondary p-6">
+          <h2 className="mb-5 text-lg font-semibold text-foreground">How Review Automation Works</h2>
+          <ol className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { step: '1', title: 'Import Customers',  desc: 'Upload a CSV or add customers' },
+              { step: '2', title: 'Create Template',   desc: 'Write WhatsApp/Email/SMS message' },
+              { step: '3', title: 'Launch Campaign',   desc: 'Create a review request for your customers' },
+              { step: '4', title: 'Collect Reviews',   desc: 'Track conversions once sending is connected' },
+            ].map((s) => (
+              <li key={s.step} className="flex items-start gap-3">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">{s.step}</div>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">{s.title}</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">{s.desc}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
       </div>
-    </div>
+    </PageContainer>
   );
 }

@@ -6,8 +6,8 @@ import { useAuth } from '@/lib/auth-context';
 import type { DateRange } from '@/lib/analytics';
 import {
   ACCOUNT_COLUMNS, ACCOUNT_METRICS_COLUMNS, POST_COLUMNS, POST_METRICS_COLUMNS,
-  filterPosts, platformsInUse, resolveWindow, withAccountMetrics,
-  type AccountMetricsRow, type AccountRow, type PostMetricsRow, type PostRow,
+  filterPosts, followersInWindow, platformsInUse, resolveWindow, toDateInput, withAccountMetrics,
+  type AccountMetricsRow, type AccountRow, type DateWindow, type FollowerDayRow, type FollowerRow, type PostMetricsRow, type PostRow,
 } from '@/lib/real-analytics';
 
 const POST_LIMIT = 5000;
@@ -24,6 +24,49 @@ async function loadPostMetrics(userId: string): Promise<{ rows: PostMetricsRow[]
     if (page.length < PAGE) break;
   }
   return { rows, failed: false };
+}
+
+// Newest first, and stops once every account has a count: only the newest one per account is used.
+async function loadFollowerDays(accountIds: string[], from: string, to: string): Promise<{ rows: FollowerDayRow[]; failed: boolean }> {
+  const rows: FollowerDayRow[] = [];
+  const missing = new Set(accountIds);
+  for (let read = PAGE; missing.size > 0 && read === PAGE;) {
+    const { data, error } = await supabase.from('account_metrics_daily').select('account_id,day,followers')
+      .in('account_id', accountIds).gte('day', from).lte('day', to)
+      .order('day', { ascending: false }).order('account_id').range(rows.length, rows.length + PAGE - 1);
+    if (error) return { rows: [], failed: true };
+    const page = (data ?? []) as unknown as FollowerDayRow[];
+    rows.push(...page);
+    page.forEach((r) => missing.delete(r.account_id));
+    read = page.length;
+  }
+  return { rows, failed: false };
+}
+
+// The follower count of each account as last recorded inside the window.
+export function useFollowersInWindow(accounts: FollowerRow[], window: DateWindow) {
+  const ids = accounts.map((a) => a.id).sort().join(',');
+  const from = toDateInput(window.start);
+  const to = toDateInput(window.end);
+  const key = `${ids}|${from}|${to}`;
+  const [result, setResult] = useState<{ key: string; rows: FollowerDayRow[]; failed: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!ids) return;
+    let current = true;
+    loadFollowerDays(ids.split(','), from, to).then((r) => { if (current) setResult({ key, ...r }); });
+    return () => { current = false; };
+  }, [key, ids, from, to]);
+
+  const ready = result?.key === key;
+  return {
+    loading: !!ids && !ready,
+    failed: ready && result.failed,
+    followers: useMemo(
+      () => (ready && result ? followersInWindow(accounts, result.rows, window) : []),
+      [ready, result, accounts, window],
+    ),
+  };
 }
 
 // Loads the signed-in user's posts and accounts, plus the filter state shared by the analytics pages.

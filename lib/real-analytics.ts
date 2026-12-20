@@ -327,6 +327,29 @@ export function followersByAccount(accounts: AccountRow[], platform = 'all'): Fo
     .sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1));
 }
 
+export interface FollowerDayRow { account_id: string; day: string; followers: number }
+
+// The newest count recorded inside the window, per account. Accounts without one are left out.
+// `daily` has one count per UTC day; the last sync is newer than all of them.
+export function followersInWindow(
+  rows: FollowerRow[], daily: FollowerDayRow[], window: DateWindow,
+): (FollowerRow & { followers: number })[] {
+  const from = toDateInput(window.start);
+  const to = toDateInput(window.end);
+  const newest = new Map<string, FollowerDayRow>();
+  for (const d of daily) {
+    if (d.day < from || d.day > to) continue;
+    const seen = newest.get(d.account_id);
+    if (!seen || d.day > seen.day) newest.set(d.account_id, d);
+  }
+  return rows.flatMap((r) => {
+    const synced = r.lastSyncedAt ? Date.parse(r.lastSyncedAt) : NaN;
+    const syncedInside = synced >= window.start.getTime() && synced <= window.end.getTime();
+    const followers = (syncedInside ? r.followers : null) ?? newest.get(r.id)?.followers ?? null;
+    return followers === null ? [] : [{ ...r, followers }];
+  }).sort((a, b) => b.followers - a.followers);
+}
+
 export function totalFollowers(rows: FollowerRow[]): number | null {
   const known = rows.filter((r) => r.followers !== null);
   if (!known.length) return null;

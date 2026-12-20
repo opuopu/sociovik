@@ -1,23 +1,30 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { MotionList } from '@/components/ux/motion-list';
+import { Collapse } from '@/components/ux/collapse';
+import { SkeletonList } from '@/components/ux/skeleton';
+import { EmptyState, ErrorState } from '@/components/ux/states';
 import { useToast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
 import {
-  Inbox, MessageSquare, AtSign, Star, Send, Search, Filter,
-  ChevronDown, RefreshCw, MoreVertical, Check, CheckCheck,
-  Tag, UserCheck, AlignLeft, Clock, Bookmark,
-  AlertCircle, Archive, X, Plus, Circle,
+  Inbox, MessageSquare, Star, Send, Search,
+  Bookmark, AlertCircle, Archive, Plus, Circle, ArrowLeft, ChevronDown,
 } from 'lucide-react';
 
 // ── Platform Config ─────────────────────────────────────────────────────────
+// Platform brand colours are data, not theme colours.
 const PLATFORM_META: Record<string, { label: string; color: string; bg: string }> = {
   instagram:       { label: 'Instagram',      color: '#E1306C', bg: '#fdf2f8' },
   facebook:        { label: 'Facebook',       color: '#1877F2', bg: '#eff6ff' },
@@ -28,18 +35,17 @@ const PLATFORM_META: Record<string, { label: string; color: string; bg: string }
   youtube:         { label: 'YouTube',        color: '#FF0000', bg: '#fff1f2' },
   google_business: { label: 'Google',         color: '#4285F4', bg: '#eff6ff' },
   whatsapp:        { label: 'WhatsApp',       color: '#25D366', bg: '#f0fdf4' },
+  telegram:        { label: 'Telegram',       color: '#229ED9', bg: '#f0f9ff' },
 };
 
 const SENTIMENT_CONFIG: Record<string, { label: string; color: string; dot: string }> = {
-  positive: { label: 'Positive', color: 'text-green-600', dot: 'bg-green-400' },
-  neutral:  { label: 'Neutral',  color: 'text-gray-500',  dot: 'bg-gray-400' },
-  negative: { label: 'Negative', color: 'text-red-600',   dot: 'bg-red-400' },
+  positive: { label: 'Positive', color: 'text-success', dot: 'bg-success' },
+  neutral:  { label: 'Neutral',  color: 'text-muted-foreground',  dot: 'bg-muted-foreground' },
+  negative: { label: 'Negative', color: 'text-destructive',   dot: 'bg-destructive' },
 };
 
-const PRIORITY_COLORS: Record<string, string> = {
-  low:    'text-gray-400', normal: 'text-blue-400',
-  high:   'text-orange-500', urgent: 'text-red-500',
-};
+// Values of inbox_conversations.message_type. The address holds the chosen one: ?type=comment
+const MESSAGE_TYPES = ['message', 'comment', 'mention', 'review', 'dm'];
 
 const QUICK_REPLIES = [
   "Thanks for reaching out! We'll get back to you within 24 hours.",
@@ -47,6 +53,9 @@ const QUICK_REPLIES = [
   "We apologize for the inconvenience. Let us resolve this for you right away.",
   "Thank you for your review! We're continuously working to improve our service.",
 ];
+
+const FILTER_SELECT =
+  'h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm text-foreground transition-colors hover:border-muted-foreground/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 // ── Conversation Row ──────────────────────────────────────────────────────────
 function ConvRow({ conv, active, onClick }: { conv: any; active: boolean; onClick: () => void }) {
@@ -60,39 +69,39 @@ function ConvRow({ conv, active, onClick }: { conv: any; active: boolean; onClic
   };
   return (
     <button onClick={onClick}
-      className={`w-full text-left px-3 py-3 border-b border-gray-50 hover:bg-gray-50 transition-colors ${active ? 'bg-blue-50 border-l-2 border-l-blue-600' : ''}`}>
+      className={cn(
+        'w-full border-b border-border/60 border-l-2 px-4 py-3.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+        active ? 'border-l-primary bg-accent' : 'border-l-transparent'
+      )}>
       <div className="flex items-start gap-3">
         <div className="relative flex-shrink-0">
-          <div className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-white text-sm"
-            style={{ backgroundColor: pm.color }}>
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-foreground">
             {(conv.contact_name ?? '?')[0].toUpperCase()}
           </div>
-          <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white flex items-center justify-center"
-            style={{ backgroundColor: pm.color }}>
-            <span className="text-[6px] font-bold text-white">{conv.platform[0].toUpperCase()}</span>
-          </div>
+          <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-background" style={{ backgroundColor: pm.color }} aria-hidden="true" />
         </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between mb-0.5">
-            <p className={`text-xs font-semibold truncate ${!conv.is_read ? 'text-gray-900' : 'text-gray-600'}`}>{conv.contact_name}</p>
-            <span className="text-[10px] text-gray-400 flex-shrink-0 ml-2">{timeAgo(conv.last_message_at)}</span>
+        <div className="min-w-0 flex-1">
+          <div className="mb-0.5 flex items-center justify-between">
+            <p className={cn('truncate text-sm text-foreground', !conv.is_read ? 'font-bold' : 'font-medium')}>{conv.contact_name}</p>
+            <span className="ml-2 flex-shrink-0 text-xs text-muted-foreground">{timeAgo(conv.last_message_at)}</span>
           </div>
-          <p className={`text-[11px] truncate ${!conv.is_read ? 'text-gray-700' : 'text-gray-400'}`}>{conv.last_message}</p>
-          <div className="flex items-center gap-1.5 mt-1">
-            {conv.priority === 'urgent' && <AlertCircle className="w-3 h-3 text-red-500" />}
-            {conv.priority === 'high' && <Circle className="w-2 h-2 fill-orange-400 text-orange-400" />}
-            {conv.is_starred && <Star className="w-3 h-3 text-amber-400 fill-amber-400" />}
+          <p className={cn('truncate text-sm', !conv.is_read ? 'text-foreground' : 'text-muted-foreground')}>{conv.last_message}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span>{pm.label}</span>
+            {conv.priority === 'urgent' && <AlertCircle className="h-3.5 w-3.5 text-destructive" aria-label="Urgent" />}
+            {conv.priority === 'high' && <Circle className="h-2.5 w-2.5 fill-warning text-warning" aria-label="High priority" />}
+            {conv.is_starred && <Star className="h-3.5 w-3.5 fill-warning text-warning" aria-label="Starred" />}
             {conv.labels?.slice(0, 2).map((l: string) => (
-              <span key={l} className="text-[9px] bg-blue-50 text-blue-600 px-1 rounded">{l}</span>
+              <span key={l} className="rounded bg-info-soft px-1.5 text-xs text-info">{l}</span>
             ))}
             {conv.sentiment && (
-              <span className={`text-[9px] font-medium ${SENTIMENT_CONFIG[conv.sentiment]?.color}`}>
+              <span className={cn('text-xs font-medium capitalize', SENTIMENT_CONFIG[conv.sentiment]?.color)}>
                 {conv.sentiment}
               </span>
             )}
           </div>
         </div>
-        {!conv.is_read && <div className="w-2 h-2 rounded-full bg-blue-600 flex-shrink-0 mt-1" />}
+        {!conv.is_read && <div className="mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full bg-primary" aria-label="Unread" />}
       </div>
     </button>
   );
@@ -111,17 +120,32 @@ export default function InboxPage() {
   const [search, setSearch] = useState('');
   const [filterPlatform, setFilterPlatform] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
-  const [filterType, setFilterType] = useState('all');
+  const router = useRouter();
+  const typeParam = useSearchParams().get('type') ?? '';
+  const filterType = MESSAGE_TYPES.includes(typeParam) ? typeParam : 'all';
+  const setFilterType = (type: string) =>
+    router.replace(type === 'all' ? '/dashboard/inbox' : `/dashboard/inbox?type=${type}`);
   const [showUnread, setShowUnread] = useState(false);
   const [showStarred, setShowStarred] = useState(false);
-  const [reply, setReply] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // One unfinished note per conversation, so text never moves to another contact.
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const reply = activeConv ? notes[activeConv.id] ?? '' : '';
+  const setReply = (text: string) => { if (activeConv) setNotes(prev => ({ ...prev, [activeConv.id]: text })); };
   const [sending, setSending] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [savedRepliesOpen, setSavedRepliesOpen] = useState(false);
   const [newConvOpen, setNewConvOpen] = useState(false);
   const [newConvForm, setNewConvForm] = useState({ platform: 'instagram', contact_name: '', message_type: 'message', last_message: '' });
+  const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const sendingRef = useRef(false);
+  // What is on screen now. An answer for anything else arrived too late and is dropped.
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeConv?.id ?? null;
+  const workspaceIdRef = useRef<string | undefined>(undefined);
+  workspaceIdRef.current = workspace?.id;
 
   const loadConversations = async () => {
     if (!workspace) {
@@ -135,6 +159,7 @@ export default function InboxPage() {
       .eq('workspace_id', workspace.id)
       .order('last_message_at', { ascending: false })
       .limit(100);
+    if (workspaceIdRef.current !== workspace.id) return;
     if (error) {
       setLoadError(error.message);
       setConversations([]);
@@ -151,6 +176,7 @@ export default function InboxPage() {
       .select('*')
       .eq('conversation_id', convId)
       .order('created_at');
+    if (activeIdRef.current !== convId) return;
     if (error) {
       setMessages([]);
       toast({ title: 'Could not load messages', description: error.message, variant: 'destructive' });
@@ -159,8 +185,14 @@ export default function InboxPage() {
     setMessages(data ?? []);
   };
 
+  useEffect(() => { setActiveConv(null); setMobileView('list'); }, [workspace?.id]);
   useEffect(() => { loadConversations(); }, [workspace]);
-  useEffect(() => { if (activeConv) loadMessages(activeConv.id); }, [activeConv]);
+  useEffect(() => {
+    setMessages([]);
+    if (activeConv) loadMessages(activeConv.id);
+  }, [activeConv?.id]);
+  // On phones a new tab must show its list, not the conversation that was open.
+  useEffect(() => { setMobileView('list'); }, [filterType]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
   const handleSelectConv = async (conv: any) => {
@@ -178,9 +210,10 @@ export default function InboxPage() {
   const handleSend = async () => {
     if (!reply.trim() || !activeConv || !workspace || !user) return;
     setSending(true);
+    const convId: string = activeConv.id;
     const content = reply.trim();
     const { data, error } = await supabase.from('inbox_messages').insert({
-      conversation_id: activeConv.id,
+      conversation_id: convId,
       workspace_id: workspace.id,
       content,
       direction: 'outbound',
@@ -192,17 +225,30 @@ export default function InboxPage() {
       toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
       return;
     }
-    setMessages(prev => [...prev, data]);
-    setReply('');
+    if (activeIdRef.current === convId) setMessages(prev => prev.some(m => m.id === data.id) ? prev : [...prev, data]);
+    // Text typed while the note was being saved stays.
+    setNotes(prev => (prev[convId] ?? '').trim() === content ? { ...prev, [convId]: '' } : prev);
     const { error: updErr } = await supabase.from('inbox_conversations')
       .update({ last_message: content.slice(0, 100), last_message_at: new Date().toISOString() })
-      .eq('id', activeConv.id);
+      .eq('id', convId);
     setSending(false);
     if (updErr) {
       toast({ title: 'Note saved, but the conversation was not updated', description: updErr.message, variant: 'destructive' });
       return;
     }
-    toast({ title: 'Internal note saved (not sent)' });
+    toast({ title: 'Internal note saved (not sent)', variant: 'success' });
+  };
+
+  // Ctrl+Enter and the button both come here; a note that is being saved is not saved again.
+  const submitNote = async () => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    try {
+      await handleSend();
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   };
 
   const handleToggleStar = async (conv: any) => {
@@ -225,7 +271,7 @@ export default function InboxPage() {
     }
     setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, status: 'closed' } : c));
     if (activeConv?.id === conv.id) setActiveConv(null);
-    toast({ title: 'Conversation closed' });
+    toast({ title: 'Conversation closed', variant: 'success' });
   };
 
   const handleCreateConv = async () => {
@@ -257,6 +303,7 @@ export default function InboxPage() {
     setConversations(prev => [data, ...prev]);
     setActiveConv(data);
     setNewConvOpen(false);
+    setMobileView('chat');
     setNewConvForm({ platform: 'instagram', contact_name: '', message_type: 'message', last_message: '' });
   };
 
@@ -271,47 +318,52 @@ export default function InboxPage() {
   });
 
   const unreadCount = conversations.filter(c => !c.is_read).length;
+  const activeFilters = [filterPlatform, filterType, filterStatus].filter(v => v !== 'all').length;
+
+  const showChat = !!activeConv && mobileView === 'chat';
 
   return (
-    <div className="flex h-[calc(100vh-112px)] overflow-hidden animate-fade-in">
+    <div className="flex h-full overflow-hidden bg-background animate-fade-in">
       {/* ── Conversation List ── */}
-      <div className="w-72 flex-shrink-0 border-r border-gray-100 flex flex-col bg-white">
+      <div className={cn(
+        'w-full flex-shrink-0 flex-col border-r border-border bg-background md:w-80 lg:w-96',
+        showChat ? 'hidden md:flex' : 'flex'
+      )}>
         {/* Header */}
-        <div className="p-3 border-b border-gray-100 space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-gray-900">Inbox</h2>
-              {unreadCount > 0 && (
-                <span className="text-[10px] bg-blue-600 text-white rounded-full px-1.5 font-semibold">{unreadCount}</span>
-              )}
-            </div>
-            <div className="flex gap-1">
-              <button onClick={() => setShowStarred(!showStarred)}
-                className={`p-1.5 rounded-lg ${showStarred ? 'bg-amber-50 text-amber-600' : 'text-gray-400 hover:bg-gray-100'}`}>
-                <Star className="w-3.5 h-3.5" />
-              </button>
-              <button onClick={() => setShowUnread(!showUnread)}
-                className={`p-1.5 rounded-lg ${showUnread ? 'bg-blue-50 text-blue-600' : 'text-gray-400 hover:bg-gray-100'}`}>
-                <Circle className="w-3.5 h-3.5" />
-              </button>
-              <button className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100" onClick={() => setNewConvOpen(true)}>
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
+        <div className="space-y-3 border-b border-border/70 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-2xl font-bold text-foreground">Inbox</h1>
+            <Button aria-label="New conversation" className="px-4" onClick={() => setNewConvOpen(true)}>
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />New
+            </Button>
           </div>
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-300" />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search conversations…"
-              className="pl-8 h-8 border-gray-200 text-xs" />
+              className="h-10 pl-9 text-sm" />
           </div>
-          <div className="flex gap-1">
-            <select value={filterPlatform} onChange={e => setFilterPlatform(e.target.value)}
-              className="flex-1 h-7 px-2 border border-gray-200 rounded-lg text-[11px] text-gray-600 focus:outline-none">
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={() => setShowUnread(!showUnread)} aria-label="Show unread only" aria-pressed={showUnread}
+              className={cn('h-10 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', showUnread ? 'bg-accent text-accent-foreground' : 'bg-secondary text-muted-foreground hover:text-foreground')}>
+              Unread{unreadCount > 0 && <span className="ml-1.5 font-semibold tabular-nums text-primary">{unreadCount}</span>}
+            </button>
+            <button onClick={() => setShowStarred(!showStarred)} aria-label="Show starred only" aria-pressed={showStarred}
+              className={cn('h-10 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', showStarred ? 'bg-accent text-accent-foreground' : 'bg-secondary text-muted-foreground hover:text-foreground')}>
+              Starred
+            </button>
+            <button type="button" onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen} aria-controls="inbox-filters"
+              className="ml-auto flex h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Filters{activeFilters > 0 && <span className="font-semibold text-primary">({activeFilters})</span>}
+              <ChevronDown className={cn('h-4 w-4 transition-transform duration-200', filtersOpen && 'rotate-180')} aria-hidden="true" />
+            </button>
+          </div>
+          <Collapse id="inbox-filters" open={filtersOpen} className={filtersOpen ? '' : '!mt-0'} clipClassName="-m-1 p-1">
+            <div className="grid grid-cols-1 gap-2 pt-1">
+            <select value={filterPlatform} onChange={e => setFilterPlatform(e.target.value)} aria-label="Platform" className={FILTER_SELECT}>
               <option value="all">All platforms</option>
               {Object.entries(PLATFORM_META).map(([p, m]) => <option key={p} value={p}>{m.label}</option>)}
             </select>
-            <select value={filterType} onChange={e => setFilterType(e.target.value)}
-              className="flex-1 h-7 px-2 border border-gray-200 rounded-lg text-[11px] text-gray-600 focus:outline-none">
+            <select value={filterType} onChange={e => setFilterType(e.target.value)} aria-label="Type" className={FILTER_SELECT}>
               <option value="all">All types</option>
               <option value="message">Messages</option>
               <option value="comment">Comments</option>
@@ -319,102 +371,98 @@ export default function InboxPage() {
               <option value="review">Reviews</option>
               <option value="dm">Direct messages</option>
             </select>
-            <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
-              className="flex-1 h-7 px-2 border border-gray-200 rounded-lg text-[11px] text-gray-600 focus:outline-none">
+            <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} aria-label="Status" className={FILTER_SELECT}>
               <option value="all">All status</option>
               <option value="open">Open</option>
               <option value="pending">Pending</option>
               <option value="snoozed">Snoozed</option>
               <option value="closed">Closed</option>
             </select>
-          </div>
+            </div>
+          </Collapse>
         </div>
 
         {/* List */}
         <div className="flex-1 overflow-y-auto">
-          {loading ? (
-            <div className="flex justify-center py-8"><div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-          ) : loadError ? (
-            <div className="flex flex-col items-center py-12 text-center px-4">
-              <AlertCircle className="w-10 h-10 text-red-200 mb-2" />
-              <p className="text-xs text-red-500">Could not load conversations</p>
-              <p className="text-[11px] text-gray-400 mt-1">{loadError}</p>
-            </div>
+          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading conversations"><SkeletonList count={7} /></div>}>
+          {loadError ? (
+            <ErrorState title="Could not load conversations" message={loadError} onRetry={loadConversations} className="py-10" />
           ) : conversations.length === 0 ? (
-            <div className="flex flex-col items-center py-12 text-center px-4">
-              <Inbox className="w-10 h-10 text-gray-200 mb-2" />
-              <p className="text-xs font-semibold text-gray-500">No messages yet</p>
-              <p className="text-[11px] text-gray-400 mt-1">Messages from the social networks are not connected yet. Conversations you add manually will appear here.</p>
-            </div>
+            <EmptyState icon={Inbox} title="No messages yet"
+              description="Messages from the social networks are not connected yet. Conversations you add manually will appear here." className="py-10" />
           ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center py-12 text-center px-4">
-              <Inbox className="w-10 h-10 text-gray-200 mb-2" />
-              <p className="text-xs text-gray-400">No conversations match the filters</p>
-            </div>
-          ) : filtered.map(conv => (
-            <ConvRow key={conv.id} conv={conv} active={activeConv?.id === conv.id} onClick={() => handleSelectConv(conv)} />
-          ))}
+            <EmptyState icon={Search} title="No conversations match the filters" className="py-10" />
+          ) : (
+            <MotionList>{filtered.map(conv => (
+            <ConvRow key={conv.id} conv={conv} active={activeConv?.id === conv.id} onClick={() => { handleSelectConv(conv); setMobileView('chat'); }} />
+            ))}</MotionList>
+          )}
+          </LoadingSwap>
         </div>
       </div>
 
       {/* ── Conversation Detail ── */}
       {activeConv ? (
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className={cn('min-w-0 flex-1 flex-col', showChat ? 'flex' : 'hidden md:flex')}>
           {/* Conv header */}
-          <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100 bg-white">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-white text-sm"
-                style={{ backgroundColor: PLATFORM_META[activeConv.platform]?.color ?? '#6b7280' }}>
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-background px-3 py-3 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <Button variant="ghost" size="icon" className="md:hidden" aria-label="Back to conversations" onClick={() => setMobileView('list')}>
+                <ArrowLeft className="h-5 w-5" />
+              </Button>
+              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-foreground">
                 {(activeConv.contact_name ?? '?')[0].toUpperCase()}
               </div>
-              <div>
-                <p className="text-sm font-semibold text-gray-900">{activeConv.contact_name}</p>
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-semibold text-foreground">{activeConv.contact_name}</h2>
                 <div className="flex items-center gap-2">
-                  <p className="text-xs text-gray-400">{PLATFORM_META[activeConv.platform]?.label} · {activeConv.message_type}</p>
+                  <p className="truncate text-xs text-muted-foreground">{PLATFORM_META[activeConv.platform]?.label ?? activeConv.platform} · {activeConv.message_type}</p>
                   {activeConv.sentiment && (
-                    <span className={`flex items-center gap-1 text-[10px] font-medium ${SENTIMENT_CONFIG[activeConv.sentiment]?.color}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${SENTIMENT_CONFIG[activeConv.sentiment]?.dot}`} />
+                    <span className={cn('flex items-center gap-1 text-xs font-medium', SENTIMENT_CONFIG[activeConv.sentiment]?.color)}>
+                      <span className={cn('h-1.5 w-1.5 rounded-full', SENTIMENT_CONFIG[activeConv.sentiment]?.dot)} />
                       {activeConv.sentiment}
                     </span>
                   )}
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Badge className={`text-[10px] border capitalize ${activeConv.status === 'open' ? 'bg-green-50 text-green-700 border-green-200' : activeConv.status === 'closed' ? 'bg-gray-100 text-gray-500 border-gray-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+            <div className="flex flex-shrink-0 items-center gap-1 sm:gap-2">
+              <Badge variant={activeConv.status === 'open' ? 'success' : activeConv.status === 'closed' ? 'neutral' : 'warning'} className="capitalize">
                 {activeConv.status}
               </Badge>
-              <button onClick={() => handleToggleStar(activeConv)} className="p-1.5 rounded-lg hover:bg-gray-100">
-                <Star className={`w-4 h-4 ${activeConv.is_starred ? 'fill-amber-400 text-amber-400' : 'text-gray-400'}`} />
+              <button onClick={() => handleToggleStar(activeConv)} aria-label={activeConv.is_starred ? 'Remove star' : 'Star conversation'}
+                className="flex h-10 w-10 items-center justify-center rounded-lg transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Star className={cn('h-5 w-5', activeConv.is_starred ? 'fill-warning text-warning' : 'text-muted-foreground')} />
               </button>
               {activeConv.status !== 'closed' && (
-                <Button variant="outline" size="sm" className="h-8 border-gray-200 text-xs" onClick={() => handleClose(activeConv)}>
-                  <Archive className="w-3.5 h-3.5 mr-1" />Close
+                <Button variant="outline" size="sm" onClick={() => handleClose(activeConv)}>
+                  <Archive className="mr-1.5 h-4 w-4" />Close
                 </Button>
               )}
             </div>
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50">
+          <div className="flex-1 space-y-3 overflow-y-auto bg-muted/60 p-4 sm:p-6">
             {messages.length === 0 && (
-              <div className="text-center py-8">
-                <MessageSquare className="w-10 h-10 text-gray-200 mx-auto mb-2" />
-                <p className="text-xs text-gray-400">No messages yet</p>
+              <div className="py-8 text-center">
+                <MessageSquare className="mx-auto mb-2 h-10 w-10 text-muted-foreground/50" />
+                <p className="text-sm text-muted-foreground">No messages yet</p>
               </div>
             )}
             {messages.map(msg => (
-              <div key={msg.id} className={`flex ${msg.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[70%] rounded-2xl px-4 py-2.5 ${
+              <div key={msg.id} className={cn('flex', msg.direction === 'outbound' ? 'justify-end' : 'justify-start')}>
+                <div className={cn(
+                  'max-w-[85%] rounded-2xl px-4 py-2.5 sm:max-w-[70%]',
                   msg.is_internal_note
-                    ? 'bg-amber-50 border border-amber-200 text-amber-800'
+                    ? 'border border-warning/30 bg-warning-soft text-foreground'
                     : msg.direction === 'outbound'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-white border border-gray-100 text-gray-800'
-                }`}>
-                  {msg.is_internal_note && <p className="text-[10px] font-semibold mb-1 opacity-60">Internal note (not sent)</p>}
-                  <p className="text-sm leading-relaxed">{msg.content}</p>
-                  <p className={`text-[10px] mt-1 ${msg.direction === 'outbound' && !msg.is_internal_note ? 'text-blue-200' : 'text-gray-400'}`}>
+                    ? 'bg-primary text-primary-foreground'
+                    : 'border border-border bg-background text-foreground'
+                )}>
+                  {msg.is_internal_note && <p className="mb-1 text-xs font-semibold text-warning">Internal note (not sent)</p>}
+                  <p className="break-words text-sm leading-relaxed">{msg.content}</p>
+                  <p className={cn('mt-1 text-xs', msg.direction === 'outbound' && !msg.is_internal_note ? 'text-primary-foreground/80' : 'text-muted-foreground')}>
                     {new Date(msg.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                   </p>
                 </div>
@@ -424,42 +472,42 @@ export default function InboxPage() {
           </div>
 
           {/* Reply bar */}
-          <div className="border-t border-gray-100 bg-white p-4 space-y-2">
-            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+          <div className="space-y-3 border-t border-border/70 bg-background p-3 sm:px-6 sm:py-4">
+            <p id="inbox-note-hint" className="text-xs text-muted-foreground">
               Message sending is not connected yet. What you write here is saved as an internal note (not sent).
             </p>
-            <textarea value={reply} onChange={e => setReply(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSend(); }}
-              placeholder="Write an internal note… (Ctrl+Enter to save)"
-              className="w-full px-3 py-2 border border-amber-200 bg-amber-50 rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-amber-300 min-h-[72px]" />
+            <Textarea value={reply} onChange={e => setReply(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submitNote(); }}
+              placeholder="Write an internal note… (Ctrl+Enter to save)" aria-label="Internal note" aria-describedby="inbox-note-hint"
+              className="min-h-[72px] resize-none" />
             <div className="flex items-center justify-between">
-              <div className="flex gap-2">
-                <Button variant="ghost" size="sm" className="h-8 text-xs text-gray-500" onClick={() => setSavedRepliesOpen(true)}>
-                  <Bookmark className="w-3.5 h-3.5 mr-1" />Quick Replies
-                </Button>
-              </div>
-              <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleSend} disabled={sending || !reply.trim()}>
-                {sending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <><Send className="w-4 h-4 mr-1.5" />Save note</>}
+              <Button variant="ghost" size="sm" onClick={() => setSavedRepliesOpen(true)}>
+                <Bookmark className="mr-1.5 h-4 w-4" />Quick Replies
+              </Button>
+              <Button pending={sending} onClick={submitNote} disabled={sending || !reply.trim()}>
+                <Send className="mr-1.5 h-4 w-4" />Save note
               </Button>
             </div>
           </div>
         </div>
       ) : (
-        <div className="flex-1 flex flex-col items-center justify-center bg-gray-50">
-          <Inbox className="w-16 h-16 text-gray-200 mb-4" />
-          <p className="text-sm font-semibold text-gray-500">Select a conversation</p>
-          <p className="text-xs text-gray-400 mt-1">Choose from the list on the left to view messages</p>
+        <div className="hidden flex-1 flex-col items-center justify-center bg-muted/60 md:flex">
+          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-accent">
+            <Inbox className="h-8 w-8 text-accent-foreground" aria-hidden="true" />
+          </div>
+          <p className="text-base font-semibold text-foreground">Select a conversation</p>
+          <p className="mt-1 text-sm text-muted-foreground">Choose from the list on the left to view messages</p>
         </div>
       )}
 
       {/* Quick Replies Dialog */}
       <Dialog open={savedRepliesOpen} onOpenChange={setSavedRepliesOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><Bookmark className="w-4 h-4 text-blue-600" />Quick Replies</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Bookmark className="h-4 w-4 text-primary" />Quick Replies</DialogTitle></DialogHeader>
           <div className="space-y-2">
             {QUICK_REPLIES.map((r, i) => (
               <button key={i} onClick={() => { setReply(r); setSavedRepliesOpen(false); }}
-                className="w-full text-left p-3 border border-gray-100 rounded-xl hover:border-blue-200 hover:bg-blue-50 transition-all text-sm text-gray-700">
+                className="w-full rounded-xl border border-border p-3 text-left text-sm text-foreground transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {r}
               </button>
             ))}
@@ -469,24 +517,24 @@ export default function InboxPage() {
 
       {/* New Conversation Dialog */}
       <Dialog open={newConvOpen} onOpenChange={setNewConvOpen}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-sm">
           <DialogHeader><DialogTitle>New Conversation</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Platform</label>
+              <label htmlFor="inbox-platform" className="mb-1.5 block text-sm font-semibold text-foreground">Platform</label>
               <Select value={newConvForm.platform} onValueChange={v => setNewConvForm({ ...newConvForm, platform: v })}>
-                <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="inbox-platform" className="h-10 text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>{Object.entries(PLATFORM_META).map(([p, m]) => <SelectItem key={p} value={p}>{m.label}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Contact Name *</label>
-              <Input value={newConvForm.contact_name} onChange={e => setNewConvForm({ ...newConvForm, contact_name: e.target.value })} placeholder="Customer name" className="h-10 border-gray-200" />
+              <label htmlFor="inbox-contact-name" className="mb-1.5 block text-sm font-semibold text-foreground">Contact Name *</label>
+              <Input id="inbox-contact-name" value={newConvForm.contact_name} onChange={e => setNewConvForm({ ...newConvForm, contact_name: e.target.value })} placeholder="Customer name" className="h-10" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Type</label>
+              <label htmlFor="inbox-type" className="mb-1.5 block text-sm font-semibold text-foreground">Type</label>
               <Select value={newConvForm.message_type} onValueChange={v => setNewConvForm({ ...newConvForm, message_type: v })}>
-                <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="inbox-type" className="h-10 text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="message">Direct Message</SelectItem>
                   <SelectItem value="comment">Comment</SelectItem>
@@ -496,14 +544,14 @@ export default function InboxPage() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">First message *</label>
-              <textarea value={newConvForm.last_message} onChange={e => setNewConvForm({ ...newConvForm, last_message: e.target.value })}
+              <label htmlFor="inbox-first-message" className="mb-1.5 block text-sm font-semibold text-foreground">First message *</label>
+              <Textarea id="inbox-first-message" value={newConvForm.last_message} onChange={e => setNewConvForm({ ...newConvForm, last_message: e.target.value })}
                 placeholder="What did the customer write?"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[72px]" />
+                className="min-h-[72px] resize-none" />
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setNewConvOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCreateConv} disabled={creating || !newConvForm.contact_name.trim() || !newConvForm.last_message.trim()}>{creating ? 'Creating…' : 'Create'}</Button>
+              <Button variant="outline" className="h-10 flex-1" onClick={() => setNewConvOpen(false)}>Cancel</Button>
+              <Button className="h-10 flex-1" pending={creating} onClick={handleCreateConv} disabled={creating || !newConvForm.contact_name.trim() || !newConvForm.last_message.trim()}>Create</Button>
             </div>
           </div>
         </DialogContent>

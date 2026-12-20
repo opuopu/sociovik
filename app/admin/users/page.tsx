@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -11,11 +10,19 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { EmptyState } from '@/components/ux/states';
+import { SkeletonList } from '@/components/ux/skeleton';
+import { PlanBadge } from '@/components/ux/plan-badge';
 import { useToast } from '@/hooks/use-toast';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
-  Users2, Search, RefreshCw, ShieldCheck, UserX, Clock,
-  Zap, MoreHorizontal, CheckCircle2
+  Users2, Search, RefreshCw, ShieldCheck, UserX,
+  Zap, MoreHorizontal
 } from 'lucide-react';
 
 interface UserProfile {
@@ -28,13 +35,6 @@ interface UserProfile {
   tokens_used_this_month: number;
   created_at: string;
 }
-
-const PLAN_BADGE: Record<string, string> = {
-  free: 'bg-gray-100 text-gray-600',
-  essential: 'bg-blue-50 text-blue-700',
-  premium: 'bg-blue-600 text-white',
-  ultimate: 'bg-gray-900 text-white',
-};
 
 export default function AdminUsersPage() {
   const { toast } = useToast();
@@ -73,6 +73,7 @@ export default function AdminUsersPage() {
     }
     toast({
       title: makeAdmin ? 'Admin access given' : 'Admin access removed',
+      variant: 'success',
       description: target.email ?? target.full_name ?? undefined,
     });
     loadUsers();
@@ -94,43 +95,31 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in">
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Users2 className="w-6 h-6 text-amber-600" /> Platform Users
-          </h1>
-          <p className="text-gray-500 mt-1 text-sm">{users.length} registered users.</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={loadUsers} className="h-9 border-gray-200">
-          <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
-        </Button>
-      </div>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Platform Users"
+        description={`${users.length} registered users.`}
+        actions={
+          <Button variant="outline" onClick={loadUsers}>
+            <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Refresh
+          </Button>
+        }
+      />
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-        {[
-          { label: 'Total Users', count: stats.total, bg: 'bg-blue-50', text: 'text-blue-700' },
-          { label: 'Admins', count: stats.admins, bg: 'bg-amber-50', text: 'text-amber-700' },
-          { label: 'Paid Plans', count: stats.paid, bg: 'bg-green-50', text: 'text-green-700' },
-          { label: 'Free Plan', count: stats.free, bg: 'bg-gray-50', text: 'text-gray-600' },
-        ].map((s) => (
-          <Card key={s.label} className="border-gray-100 shadow-none">
-            <CardContent className={`p-4 ${s.bg} rounded-xl`}>
-              <p className={`text-2xl font-bold ${s.text}`}>{s.count}</p>
-              <p className={`text-xs ${s.text} opacity-80`}>{s.label}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <StatGrid columns={4} className="mb-6">
+        <StatCard label="Total Users" value={stats.total} tone="primary" icon={Users2} loading={loading} />
+        <StatCard label="Admins" value={stats.admins} tone="warning" icon={ShieldCheck} loading={loading} />
+        <StatCard label="Paid Plans" value={stats.paid} tone="success" icon={Zap} loading={loading} />
+        <StatCard label="Free Plan" value={stats.free} icon={UserX} loading={loading} />
+      </StatGrid>
 
-      <div className="flex items-center gap-3 mb-5">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <Input placeholder="Search users..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-9 border-gray-200 text-sm" />
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 basis-56 sm:max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input placeholder="Search users..." aria-label="Search users" value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 pl-9 text-sm" />
         </div>
         <Select value={planFilter} onValueChange={setPlanFilter}>
-          <SelectTrigger className="h-9 border-gray-200 w-36 text-sm"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Filter by plan" className="h-10 w-40 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Plans</SelectItem>
             <SelectItem value="free">Free</SelectItem>
@@ -141,62 +130,62 @@ export default function AdminUsersPage() {
         </Select>
       </div>
 
-      <Card className="border-gray-100 shadow-none">
+      <Card>
         <CardContent className="p-0">
-          {loading ? (
-            <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-          ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <Users2 className="w-10 h-10 text-gray-200 mb-3" />
-              <p className="text-sm text-gray-500">No users found.</p>
-            </div>
+          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList /></div>}>
+          {filtered.length === 0 ? (
+            <EmptyState icon={Users2} title="No users found." />
           ) : (
-            <div className="divide-y divide-gray-50">
+            <div className="divide-y divide-border/70">
               {filtered.map((u) => {
                 const initials = u.full_name ? u.full_name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2) : (u.email?.[0] ?? 'U').toUpperCase();
                 const isOpen = actionId === u.id;
                 return (
-                  <div key={u.id} className="flex items-center gap-4 px-5 py-3.5 hover:bg-gray-50 transition-colors">
-                    <Avatar className="w-9 h-9 flex-shrink-0">
-                      <AvatarFallback className="bg-blue-100 text-blue-700 text-xs font-semibold">{initials}</AvatarFallback>
+                  <div key={u.id} className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted sm:gap-4 sm:px-5">
+                    <Avatar className="h-10 w-10 flex-shrink-0">
+                      <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">{initials}</AvatarFallback>
                     </Avatar>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 truncate flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">
                         {u.full_name ?? 'Unknown User'}
-                        {u.is_admin && <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />}
+                        {u.is_admin && <ShieldCheck className="h-4 w-4 shrink-0 text-warning" aria-label="Admin" />}
                       </p>
-                      <p className="text-xs text-gray-400 truncate">{u.email}</p>
+                      <p className="truncate text-xs text-muted-foreground">{u.email}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground sm:hidden">
+                        {(u.token_bank ?? 0).toLocaleString('en-IN')} tokens
+                      </p>
                     </div>
 
                     {/* Token bank */}
-                    <div className="hidden sm:block text-right">
-                      <p className="text-xs font-semibold text-gray-900">{(u.token_bank ?? 0).toLocaleString('en-IN')}</p>
-                      <p className="text-[10px] text-gray-400">Token Bank</p>
+                    <div className="hidden text-right sm:block">
+                      <p className="text-sm font-semibold text-foreground">{(u.token_bank ?? 0).toLocaleString('en-IN')}</p>
+                      <p className="text-xs text-muted-foreground">Token Bank</p>
                     </div>
 
-                    <Badge className={`text-[10px] capitalize ${PLAN_BADGE[u.plan] ?? PLAN_BADGE.free}`}>{u.plan}</Badge>
+                    <div className="sm:w-24"><PlanBadge plan={u.plan} /></div>
 
-                    <span className="text-xs text-gray-400 hidden md:block">
+                    <span className="hidden w-24 text-right text-xs text-muted-foreground md:block">
                       {new Date(u.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </span>
 
                     <div className="relative">
                       <button
                         onClick={() => setActionId(isOpen ? null : u.id)}
-                        className="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+                        aria-label="User actions"
+                        className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                       >
-                        <MoreHorizontal className="w-4 h-4" />
+                        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                       </button>
                       {isOpen && (
-                        <div className="absolute right-0 top-full mt-1 bg-white border border-gray-100 rounded-xl shadow-lg z-20 py-1 w-44">
+                        <div className="absolute right-0 top-full z-20 mt-1 w-48 rounded-xl border border-border bg-card py-1 shadow-float animate-scale-in">
                           <button
                             onClick={() => { setActionId(null); setConfirmUser(u); }}
                             disabled={saving}
-                            className="w-full text-left px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                            className="flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
                           >
                             {u.is_admin
-                              ? <><UserX className="w-3.5 h-3.5" /> Remove Admin</>
-                              : <><ShieldCheck className="w-3.5 h-3.5 text-amber-500" /> Make Admin</>
+                              ? <><UserX className="h-4 w-4" aria-hidden="true" /> Remove Admin</>
+                              : <><ShieldCheck className="h-4 w-4 text-warning" aria-hidden="true" /> Make Admin</>
                             }
                           </button>
                         </div>
@@ -207,6 +196,7 @@ export default function AdminUsersPage() {
               })}
             </div>
           )}
+          </LoadingSwap>
         </CardContent>
       </Card>
 
@@ -226,13 +216,13 @@ export default function AdminUsersPage() {
             <AlertDialogAction
               onClick={(e) => { e.preventDefault(); if (confirmUser) handleToggleAdmin(confirmUser); }}
               disabled={saving}
-              className={confirmUser?.is_admin ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'}
+              className={confirmUser?.is_admin ? 'bg-destructive text-destructive-foreground hover:bg-destructive-hover' : 'bg-primary text-primary-foreground hover:bg-primary-hover'}
             >
               {saving ? 'Saving...' : confirmUser?.is_admin ? 'Remove Admin' : 'Make Admin'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </PageContainer>
   );
 }

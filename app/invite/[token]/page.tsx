@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
-import { Zap, Loader2 } from 'lucide-react';
+import { AuthShell } from '@/components/auth/auth-shell';
+import { Spinner } from '@/components/ux/spinner';
 
 export default function InvitePage({ params }: { params: { token: string } }) {
   const router = useRouter();
@@ -37,54 +38,39 @@ export default function InvitePage({ params }: { params: { token: string } }) {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <Link href="/" className="inline-flex items-center gap-2 font-bold text-xl text-blue-600">
-            <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center">
-              <Zap className="w-5 h-5 text-white" />
-            </div>
-            SocioVik
-          </Link>
-          <h1 className="text-2xl font-bold text-gray-900 mt-6 mb-1">Workspace invitation</h1>
-          <p className="text-gray-500 text-sm">You have been invited to join a workspace</p>
+    <AuthShell title="Workspace invitation" description="You have been invited to join a workspace">
+      {loading ? (
+        <div className="flex justify-center py-6">
+          <Spinner className="h-6 w-6" label="Loading" />
         </div>
-
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-          {loading ? (
-            <div className="flex justify-center py-4">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-            </div>
-          ) : user ? (
-            <div className="space-y-4">
-              <p className="text-sm text-gray-600 text-center">
-                Signed in as <strong className="break-all">{user.email}</strong>
-              </p>
-              {error && (
-                <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">{error}</p>
-              )}
-              <Button className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleAccept} disabled={accepting}>
-                {accepting ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Accept invitation'}
-              </Button>
-              <Button variant="outline" className="w-full h-10" onClick={handleSwitchAccount} disabled={accepting}>
-                Use a different account
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <p className="text-sm text-gray-600 text-center">
-                Sign in or create an account with the email address that was invited. You will come back here to accept.
-              </p>
-              <Button className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white" asChild>
-                <Link href={`/login${nextQuery}`}>Sign in</Link>
-              </Button>
-              <Button variant="outline" className="w-full h-10" asChild>
-                <Link href={`/signup${nextQuery}`}>Create account</Link>
-              </Button>
-            </div>
+      ) : user ? (
+        <div className="space-y-4">
+          <p className="text-center text-sm text-muted-foreground">
+            Signed in as <strong className="break-all text-foreground">{user.email}</strong>
+          </p>
+          {error && (
+            <p role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">{error}</p>
           )}
+          <Button className="h-11 w-full" onClick={handleAccept} disabled={accepting}>
+            {accepting ? <Spinner className="h-4 w-4 text-current" label="Accepting invitation" /> : 'Accept invitation'}
+          </Button>
+          <Button variant="outline" className="h-11 w-full" onClick={handleSwitchAccount} disabled={accepting}>
+            Use a different account
+          </Button>
         </div>
-      </div>
-    </div>
+      ) : (
+        <div className="space-y-4">
+          <p className="text-center text-sm leading-relaxed text-muted-foreground">
+            Sign in or create an account with the email address that was invited. You will come back here to accept.
+          </p>
+          <Button className="h-11 w-full" asChild>
+            <Link href={`/login${nextQuery}`}>Sign in</Link>
+          </Button>
+          <Button variant="outline" className="h-11 w-full" asChild>
+            <Link href={`/signup${nextQuery}`}>Create account</Link>
+          </Button>
+        </div>
+      )}
+    </AuthShell>
   );
 }

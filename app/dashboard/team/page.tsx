@@ -7,19 +7,38 @@ import { supabase } from '@/lib/supabase';
 import { useToast } from '@/hooks/use-toast';
 import { RouteGuard } from '@/components/route-guard';
 import { useEmailConnected } from '@/lib/email';
-import { ROLE_LABELS, ROLE_COLORS } from '@/lib/permissions';
+import { ROLE_LABELS, ROLE_COLORS, invitableRoles } from '@/lib/permissions';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
-  Users, Plus, Search, MoreHorizontal, Mail, Shield,
-  UserX, RefreshCw, Activity, Clock, CheckCircle2, Copy
+  Users, Plus, Search, MoreHorizontal, Mail, UserX, RefreshCw, CheckCircle2, Copy,
 } from 'lucide-react';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState } from '@/components/ux/states';
+import { SkeletonList } from '@/components/ux/skeleton';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { MotionList } from '@/components/ux/motion-list';
+import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
 import type { WorkspaceRole } from '@/lib/workspace-context';
+
+const LABEL = 'mb-1.5 block text-sm font-medium text-foreground';
+
+const STATUS_VARIANTS = {
+  active: 'success',
+  suspended: 'destructive',
+  pending: 'warning',
+} as const;
 
 interface Member {
   id: string;
@@ -51,6 +70,8 @@ function TeamPageInner() {
   const [inviteEmailError, setInviteEmailError] = useState<string | null>(null);
   const emailConnected = useEmailConnected();
   const [actionMemberId, setActionMemberId] = useState<string | null>(null);
+  const [confirmMember, setConfirmMember] = useState<Member | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const canManage = canDo('manage_members');
   const invitations = useInvitations(workspace?.id, canManage);
@@ -111,7 +132,7 @@ function TeamPageInner() {
     if (!inviteLink) return;
     try {
       await navigator.clipboard.writeText(inviteLink);
-      toast({ title: 'Link copied' });
+      toast({ title: 'Link copied', variant: 'success' });
     } catch {
       showError('Could not copy', 'Select the link and copy it by hand.');
     }
@@ -120,7 +141,7 @@ function TeamPageInner() {
   const handleCancelInvite = async (id: string) => {
     const error = await invitations.cancel(id);
     if (error) showError('Could not cancel the invitation', error);
-    else toast({ title: 'Invitation cancelled' });
+    else toast({ title: 'Invitation cancelled', variant: 'success' });
   };
 
   const handleSuspend = async (memberId: string, current: string) => {
@@ -137,6 +158,17 @@ function TeamPageInner() {
     loadMembers();
   };
 
+  const confirmRemove = async () => {
+    if (!confirmMember || removing) return;
+    setRemoving(true);
+    try {
+      await handleRemove(confirmMember.id);
+    } finally {
+      setRemoving(false);
+      setConfirmMember(null);
+    }
+  };
+
   const handleRoleChange = async (memberId: string, newRole: WorkspaceRole) => {
     const error = await updateMember(memberId, { role: newRole });
     if (error) showError('Could not change the role', error);
@@ -148,82 +180,56 @@ function TeamPageInner() {
     return name.toLowerCase().includes(search.toLowerCase());
   });
 
-  const statusColors = {
-    active: 'bg-green-50 text-green-700 border-green-200',
-    suspended: 'bg-red-50 text-red-700 border-red-200',
-    pending: 'bg-yellow-50 text-yellow-700 border-yellow-200',
-  };
-
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in">
-      {/* Header */}
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Users className="w-6 h-6 text-blue-600" /> Team
-          </h1>
-          <p className="text-gray-500 mt-1 text-sm">Manage your workspace members, roles and permissions.</p>
-        </div>
-        {canManage && (
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setInviteOpen(true)}>
-            <Plus className="w-4 h-4 mr-1.5" /> Invite Member
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Team"
+        description="Manage your workspace members, roles and permissions."
+        actions={canManage && (
+          <Button onClick={() => setInviteOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" /> Invite Member
           </Button>
         )}
-      </div>
+      />
 
       {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+      <StatGrid columns={4} className="mb-6">
         {(['admin','manager','content_creator','client'] as WorkspaceRole[]).map((r) => {
           const count = members.filter((m) => m.role === r && m.status === 'active').length;
-          const colors = ROLE_COLORS[r];
-          return (
-            <Card key={r} className="border-gray-100 shadow-none">
-              <CardContent className="p-4">
-                <p className="text-xl font-bold text-gray-900">{count}</p>
-                <Badge className={`text-[10px] mt-1 border ${colors.bg} ${colors.text} ${colors.border}`}>
-                  {ROLE_LABELS[r]}
-                </Badge>
-              </CardContent>
-            </Card>
-          );
+          return <StatCard key={r} label={ROLE_LABELS[r]} value={count} loading={loading} />;
         })}
-      </div>
+      </StatGrid>
 
       {/* Search */}
-      <div className="flex items-center gap-3 mb-4">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+      <div className="mb-6 flex items-center gap-3">
+        <div className="relative flex-1 sm:max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
             placeholder="Search members..."
+            aria-label="Search members"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 h-9 border-gray-200 text-sm"
+            className="pl-9"
           />
         </div>
-        <Button variant="outline" size="sm" onClick={() => { loadMembers(); invitations.reload(); }} className="h-9 border-gray-200">
-          <RefreshCw className="w-3.5 h-3.5" />
+        <Button variant="outline" size="icon" aria-label="Refresh" title="Refresh" onClick={() => { loadMembers(); invitations.reload(); }}>
+          <RefreshCw className="h-4 w-4" />
         </Button>
       </div>
 
       {/* Members table */}
-      <Card className="border-gray-100 shadow-none">
+      <Card>
         <CardContent className="p-0">
-          {loading ? (
-            <div className="flex justify-center py-16">
-              <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <Users className="w-10 h-10 text-gray-200 mb-3" />
-              <p className="text-sm text-gray-500">No team members found.</p>
-              {canManage && (
-                <Button size="sm" className="mt-3 bg-blue-600 hover:bg-blue-700 text-white h-8" onClick={() => setInviteOpen(true)}>
-                  <Plus className="w-3.5 h-3.5 mr-1" /> Invite first member
-                </Button>
-              )}
-            </div>
+          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading members"><SkeletonList /></div>}>
+          {filtered.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="No team members found."
+              actionLabel={canManage ? 'Invite first member' : undefined}
+              onAction={() => setInviteOpen(true)}
+            />
           ) : (
-            <div className="divide-y divide-gray-50">
+            <MotionList as="ul" className="divide-y divide-border/70">
               {filtered.map((member) => {
                 const initials = member.profile?.full_name
                   ? member.profile.full_name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
@@ -234,193 +240,222 @@ function TeamPageInner() {
                 const isOpen = actionMemberId === member.id;
 
                 return (
-                  <div key={member.id} className="flex items-center gap-4 px-5 py-3.5 hover:bg-gray-50 transition-colors">
-                    <Avatar className="w-9 h-9 flex-shrink-0">
-                      <AvatarFallback className="bg-blue-100 text-blue-700 text-xs font-semibold">{initials}</AvatarFallback>
-                    </Avatar>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 truncate">
-                        {member.profile?.full_name ?? member.invite_email ?? (member.status === 'pending' ? 'Pending User' : 'Team member')}
-                        {isCurrentUser && <span className="ml-1.5 text-[10px] text-gray-400">(you)</span>}
-                      </p>
-                      <p className="text-xs text-gray-400 truncate">{member.profile?.email ?? member.invite_email ?? '—'}</p>
+                  <li key={member.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 transition-colors hover:bg-muted/50 sm:px-6">
+                    <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
+                      <Avatar className="h-10 w-10 flex-shrink-0">
+                        <AvatarFallback className="bg-accent text-sm font-semibold text-accent-foreground">{initials}</AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {member.profile?.full_name ?? member.invite_email ?? (member.status === 'pending' ? 'Pending User' : 'Team member')}
+                          {isCurrentUser && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">{member.profile?.email ?? member.invite_email ?? '—'}</p>
+                      </div>
                     </div>
 
-                    {/* Role */}
-                    {canManage && !isCurrentUser && !isOwnerRow ? (
-                      <Select value={member.role} onValueChange={(v) => handleRoleChange(member.id, v as WorkspaceRole)}>
-                        <SelectTrigger className={`h-7 text-[11px] font-semibold border rounded-lg px-2 w-36 ${rColors.bg} ${rColors.text} ${rColors.border}`}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(['admin','manager','content_creator','client'] as WorkspaceRole[]).map((r) => (
-                            <SelectItem key={r} value={r} className="text-xs">{ROLE_LABELS[r]}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Badge className={`text-[10px] border ${rColors.bg} ${rColors.text} ${rColors.border}`}>
-                        {isOwnerRow ? 'Owner' : ROLE_LABELS[member.role]}
-                      </Badge>
-                    )}
-
-                    <Badge className={`text-[10px] border ${statusColors[member.status]}`}>
-                      {member.status}
-                    </Badge>
-
-                    <span className="text-xs text-gray-400 hidden sm:block">
-                      {new Date(member.joined_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </span>
-
-                    {canManage && !isCurrentUser && !isOwnerRow && (
-                      <div className="relative">
-                        <button
-                          onClick={() => setActionMemberId(isOpen ? null : member.id)}
-                          className="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
-                        >
-                          <MoreHorizontal className="w-4 h-4" />
-                        </button>
-                        {isOpen && (
-                          <div className="absolute right-0 top-full mt-1 bg-white border border-gray-100 rounded-xl shadow-lg z-20 py-1 w-36">
-                            <button
-                              onClick={() => handleSuspend(member.id, member.status)}
-                              className="w-full text-left px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-                            >
-                              {member.status === 'active' ? <UserX className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                              {member.status === 'active' ? 'Suspend' : 'Reinstate'}
-                            </button>
-                            <button
-                              onClick={() => handleRemove(member.id)}
-                              className="w-full text-left px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 flex items-center gap-2"
-                            >
-                              <UserX className="w-3.5 h-3.5" /> Remove
-                            </button>
-                          </div>
-                        )}
+                    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
+                      <div className="sm:w-40">
+                      {canManage && !isCurrentUser && !isOwnerRow ? (
+                        <Select value={member.role} onValueChange={(v) => handleRoleChange(member.id, v as WorkspaceRole)}>
+                          <SelectTrigger aria-label="Role" className={`w-40 text-xs font-semibold ${rColors.bg} ${rColors.text} ${rColors.border}`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(['admin','manager','content_creator','client'] as WorkspaceRole[]).map((r) => (
+                              <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Badge variant="outline" className={`${rColors.bg} ${rColors.text} ${rColors.border}`}>
+                          {isOwnerRow ? 'Owner' : ROLE_LABELS[member.role]}
+                        </Badge>
+                      )}
                       </div>
-                    )}
-                  </div>
+
+                      <div className="sm:w-24">
+                        <Badge variant={STATUS_VARIANTS[member.status]} className="capitalize">{member.status}</Badge>
+                      </div>
+
+                      <span className="hidden w-24 text-right text-xs text-muted-foreground sm:block">
+                        {new Date(member.joined_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </span>
+
+                      {canManage && (isCurrentUser || isOwnerRow) && <span className="hidden w-10 sm:block" aria-hidden="true" />}
+                      {canManage && !isCurrentUser && !isOwnerRow && (
+                        <div className="relative">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Member actions"
+                            aria-expanded={isOpen}
+                            onClick={() => setActionMemberId(isOpen ? null : member.id)}
+                          >
+                            <MoreHorizontal className="h-5 w-5" />
+                          </Button>
+                          {isOpen && (
+                            <div className="absolute right-0 top-full z-20 mt-1 w-44 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-float animate-scale-in">
+                              <button
+                                onClick={() => handleSuspend(member.id, member.status)}
+                                className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors hover:bg-accent"
+                              >
+                                {member.status === 'active' ? <UserX className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+                                {member.status === 'active' ? 'Suspend' : 'Reinstate'}
+                              </button>
+                              <button
+                                onClick={() => { setActionMemberId(null); setConfirmMember(member); }}
+                                className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-destructive transition-colors hover:bg-destructive-soft"
+                              >
+                                <UserX className="h-4 w-4" /> Remove
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </li>
                 );
               })}
-            </div>
+            </MotionList>
           )}
+          </LoadingSwap>
         </CardContent>
       </Card>
 
       {/* Pending invitations */}
       {canManage && (invitations.error || invitations.invitations.length > 0) && (
-        <Card className="border-gray-100 shadow-none mt-6">
-          <CardHeader className="px-5 py-4 border-b border-gray-50">
-            <CardTitle className="text-sm font-semibold text-gray-900">Pending Invitations</CardTitle>
+        <Card className="mt-6">
+          <CardHeader className="border-b border-border/70 px-4 py-4 sm:px-6">
+            <CardTitle>Pending Invitations</CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {invitations.error ? (
-              <p className="px-5 py-3.5 text-xs text-red-600">Could not load invitations: {invitations.error}</p>
+              <p role="alert" className="px-4 py-4 text-sm text-destructive sm:px-6">Could not load invitations: {invitations.error}</p>
             ) : (
-              <div className="divide-y divide-gray-50">
+              <MotionList as="ul" className="divide-y divide-border/70">
                 {invitations.invitations.map((inv) => {
                   const expired = new Date(inv.expires_at) < new Date();
                   const colors = ROLE_COLORS[inv.role];
                   return (
-                    <div key={inv.id} className="flex items-center gap-4 px-5 py-3.5">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-gray-900 truncate">{inv.invite_email}</p>
-                        <p className={`text-xs ${expired ? 'text-red-600' : 'text-gray-400'}`}>
+                    <li key={inv.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:px-6">
+                      <div className="min-w-0 flex-1 basis-52">
+                        <p className="truncate text-sm font-semibold text-foreground">{inv.invite_email}</p>
+                        <p className={`text-xs ${expired ? 'text-destructive' : 'text-muted-foreground'}`}>
                           {expired ? 'Expired' : 'Expires'} {new Date(inv.expires_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                         </p>
                       </div>
-                      <Badge className={`text-[10px] border ${colors.bg} ${colors.text} ${colors.border}`}>
+                      <Badge variant="outline" className={`${colors.bg} ${colors.text} ${colors.border}`}>
                         {ROLE_LABELS[inv.role]}
                       </Badge>
-                      <Button variant="outline" size="sm" className="h-7 border-gray-200 text-xs" onClick={() => handleCancelInvite(inv.id)}>
+                      <Button variant="outline" onClick={() => handleCancelInvite(inv.id)}>
                         Cancel
                       </Button>
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
+              </MotionList>
             )}
           </CardContent>
         </Card>
       )}
 
+      <AlertDialog open={confirmMember !== null} onOpenChange={(open) => { if (!open && !removing) setConfirmMember(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this member?</AlertDialogTitle>
+            <AlertDialogDescription className="break-words">
+              {confirmMember?.profile?.full_name ?? confirmMember?.profile?.email ?? confirmMember?.invite_email ?? 'This person'} will lose access to this workspace.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); confirmRemove(); }}
+              disabled={removing}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive-hover"
+            >
+              {removing ? 'Removing...' : 'Remove member'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Invite Dialog */}
       <Dialog open={inviteOpen} onOpenChange={closeInvite}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Invite Team Member</DialogTitle>
           </DialogHeader>
           {inviteLink ? (
-            <div className="space-y-4 mt-2">
-              <p className="text-sm text-gray-600">
+            <div className="mt-2 space-y-4">
+              <p className="break-words text-sm leading-relaxed text-muted-foreground">
                 {inviteEmailError ? (
-                  <>Send this link to <strong>{inviteEmail.trim()}</strong> yourself. {inviteEmailError}</>
+                  <>Send this link to <strong className="text-foreground">{inviteEmail.trim()}</strong> yourself. {inviteEmailError}</>
                 ) : (
-                  <>We emailed this link to <strong>{inviteEmail.trim()}</strong>. You can also copy it here.</>
+                  <>We emailed this link to <strong className="text-foreground">{inviteEmail.trim()}</strong>. You can also copy it here.</>
                 )}
               </p>
               <div className="flex gap-2">
                 <Input readOnly value={inviteLink} onFocus={(e) => e.target.select()} aria-label="Invitation link"
-                  className="h-10 border-gray-200 text-xs font-mono" />
-                <Button className="h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCopyLink}>
-                  <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy
+                  className="font-mono text-xs" />
+                <Button onClick={handleCopyLink}>
+                  <Copy className="mr-2 h-4 w-4" /> Copy
                 </Button>
               </div>
-              <div className="p-3 bg-blue-50 rounded-lg">
-                <p className="text-xs text-blue-700">
-                  This link is shown only once and works only for that email address. If you lose it, invite the person again to get a new link.
-                </p>
-              </div>
-              <Button variant="outline" className="w-full h-10 border-gray-200" onClick={() => closeInvite(false)}>Done</Button>
+              <p className="rounded-xl bg-accent p-4 text-sm leading-relaxed text-accent-foreground">
+                This link is shown only once and works only for that email address. If you lose it, invite the person again to get a new link.
+              </p>
+              <Button variant="outline" className="w-full" onClick={() => closeInvite(false)}>Done</Button>
             </div>
           ) : (
-          <div className="space-y-4 mt-2">
-            <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Email Address</label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <Input
-                  type="email"
-                  placeholder="teammate@company.com"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  className="pl-9 h-10 border-gray-200"
-                />
+            <div className="mt-2 space-y-4">
+              <div>
+                <label htmlFor="invite-email" className={LABEL}>Email Address</label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    id="invite-email"
+                    type="email"
+                    placeholder="teammate@company.com"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
               </div>
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Role</label>
-              <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as WorkspaceRole)}>
-                <SelectTrigger className="h-10 border-gray-200">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(['manager','content_creator','client'] as WorkspaceRole[]).map((r) => (
-                    <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="p-3 bg-blue-50 rounded-lg">
-              <p className="text-xs text-blue-700">
+              <div>
+                <label htmlFor="invite-role" className={LABEL}>Role</label>
+                <Select value={inviteRole} onValueChange={(v) => setInviteRole(v as WorkspaceRole)}>
+                  <SelectTrigger id="invite-role">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {invitableRoles(role).map((r) => (
+                      <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <p className="rounded-xl bg-accent p-4 text-sm leading-relaxed text-accent-foreground">
                 <strong>{ROLE_LABELS[inviteRole]}</strong> permissions will apply once the person accepts. {emailConnected ? 'We email the invitation, and you also get a link to share.' : 'You get a link to share; no email is sent yet.'}
               </p>
+              <div className="flex gap-3 pt-1">
+                <Button variant="outline" className="flex-1" onClick={() => closeInvite(false)}>Cancel</Button>
+                <Button
+                  className="flex-1"
+                  pending={inviting}
+                  onClick={handleInvite}
+                  disabled={!inviteEmail.trim() || inviting}
+                >
+                  Create Invite Link
+                </Button>
+              </div>
             </div>
-            <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => closeInvite(false)}>Cancel</Button>
-              <Button
-                className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white"
-                onClick={handleInvite}
-                disabled={!inviteEmail.trim() || inviting}
-              >
-                {inviting ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Create Invite Link'}
-              </Button>
-            </div>
-          </div>
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }
 

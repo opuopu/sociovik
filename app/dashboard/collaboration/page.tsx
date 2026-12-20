@@ -9,20 +9,28 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { StatCard, type StatCardTone } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { EmptyState } from '@/components/ux/states';
+import { SkeletonList } from '@/components/ux/skeleton';
+import { Card } from '@/components/ui/card';
 import {
   Activity, ListChecks, CheckSquare, MessageSquare, Clock,
   User, FileText, ArrowRight, Plus, TrendingUp, Link as LinkIcon,
 } from 'lucide-react';
 
 const ACTION_CONFIG: Record<string, { color: string; bg: string; icon: any }> = {
-  commented:        { color: 'text-blue-700',  bg: 'bg-blue-100',   icon: MessageSquare },
-  approved:         { color: 'text-green-700', bg: 'bg-green-100',  icon: CheckSquare },
-  rejected:         { color: 'text-red-700',   bg: 'bg-red-100',    icon: CheckSquare },
-  changes_requested:{ color: 'text-amber-700', bg: 'bg-amber-100',  icon: CheckSquare },
-  assigned:         { color: 'text-purple-700',bg: 'bg-purple-100', icon: User },
-  created:          { color: 'text-gray-700',  bg: 'bg-gray-100',   icon: Plus },
-  updated:          { color: 'text-gray-700',  bg: 'bg-gray-100',   icon: FileText },
-  completed:        { color: 'text-green-700', bg: 'bg-green-100',  icon: CheckSquare },
+  commented:        { color: 'text-info',        bg: 'bg-info-soft',        icon: MessageSquare },
+  approved:         { color: 'text-success',     bg: 'bg-success-soft',     icon: CheckSquare },
+  rejected:         { color: 'text-destructive', bg: 'bg-destructive-soft', icon: CheckSquare },
+  changes_requested:{ color: 'text-warning',     bg: 'bg-warning-soft',     icon: CheckSquare },
+  assigned:         { color: 'text-accent-foreground', bg: 'bg-accent',     icon: User },
+  created:          { color: 'text-muted-foreground',  bg: 'bg-secondary',  icon: Plus },
+  updated:          { color: 'text-muted-foreground',  bg: 'bg-secondary',  icon: FileText },
+  completed:        { color: 'text-success',     bg: 'bg-success-soft',     icon: CheckSquare },
 };
 
 const OPEN_STATUSES = ['todo', 'in_progress', 'review'];
@@ -102,133 +110,125 @@ export default function CollaborationPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl space-y-7 animate-fade-in">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <Activity className="w-5 h-5 text-blue-600" />Collaboration
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">{workspace?.name} · Team activity feed</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="h-9 border-gray-200" asChild>
-            <Link href="/dashboard/collaboration/tasks"><ListChecks className="w-4 h-4 mr-1.5" />Tasks</Link>
-          </Button>
-          <Button variant="outline" size="sm" className="h-9 border-gray-200" asChild>
-            <Link href="/dashboard/collaboration/approvals"><LinkIcon className="w-4 h-4 mr-1.5" />Client review links</Link>
-          </Button>
-          <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" asChild>
-            <Link href="/dashboard/approvals"><CheckSquare className="w-4 h-4 mr-1.5" />Approvals</Link>
-          </Button>
-        </div>
-      </div>
+    <PageContainer className="space-y-6 animate-fade-up">
+      <PageHeader
+        className="!mb-0"
+        title="Collaboration"
+        description={`${workspace?.name ?? ''} · Team activity feed`}
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link href="/dashboard/collaboration/tasks"><ListChecks className="w-4 h-4 mr-1.5" />Tasks</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/dashboard/collaboration/approvals"><LinkIcon className="w-4 h-4 mr-1.5" />Client review links</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/dashboard/approvals"><CheckSquare className="w-4 h-4 mr-1.5" />Approvals</Link>
+            </Button>
+          </>
+        }
+      />
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        {[
-          { label: 'Open Tasks',       value: counts.open,       icon: ListChecks,  color: 'text-blue-600',   bg: 'bg-blue-50',   href: '/dashboard/collaboration/tasks' },
-          { label: 'In Progress',      value: counts.inProgress, icon: TrendingUp,  color: 'text-amber-600',  bg: 'bg-amber-50',  href: '/dashboard/collaboration/tasks' },
-          { label: 'Pending Approvals',value: counts.approvals,      icon: CheckSquare, color: 'text-purple-600', bg: 'bg-purple-50', href: '/dashboard/approvals' },
-          { label: 'Client Reviews',   value: counts.clientReviews,  icon: LinkIcon,    color: 'text-indigo-600', bg: 'bg-indigo-50', href: '/dashboard/collaboration/approvals' },
-          { label: 'Activity Today',   value: counts.today, icon: Activity, color: 'text-green-600', bg: 'bg-green-50', href: '/dashboard/collaboration/activity' },
-        ].map(c => (
-          <Link key={c.label} href={c.href} className={`${c.bg} rounded-xl p-4 hover:shadow-sm transition-all`}>
-            <c.icon className={`w-5 h-5 ${c.color} mb-1.5`} />
-            <p className={`text-2xl font-bold ${c.color}`}>{c.value ?? '–'}</p>
-            <p className="text-xs text-gray-500 mt-0.5">{c.label}</p>
-          </Link>
+      <StatGrid columns={5}>
+        {([
+          { label: 'Open Tasks',       value: counts.open,       icon: ListChecks,  tone: 'primary', href: '/dashboard/collaboration/tasks' },
+          { label: 'In Progress',      value: counts.inProgress, icon: TrendingUp,  tone: 'warning', href: '/dashboard/collaboration/tasks' },
+          { label: 'Pending Approvals',value: counts.approvals,      icon: CheckSquare, tone: 'info', href: '/dashboard/approvals' },
+          { label: 'Client Reviews',   value: counts.clientReviews,  icon: LinkIcon,    tone: 'default', href: '/dashboard/collaboration/approvals' },
+          { label: 'Activity Today',   value: counts.today, icon: Activity, tone: 'success', href: '/dashboard/collaboration/activity' },
+        ] as { label: string; value: number | null; icon: any; tone: StatCardTone; href: string }[]).map(c => (
+          <StatCard key={c.label} label={c.label} value={c.value ?? '–'} icon={c.icon} tone={c.tone} href={c.href} loading={loading} className="h-full" />
         ))}
-      </div>
+      </StatGrid>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Pending client reviews */}
-        <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
-          <div className="flex items-center justify-between p-4 border-b border-gray-50">
-            <h3 className="text-sm font-semibold text-gray-900">Pending Client Reviews</h3>
-            <Link href="/dashboard/collaboration/approvals" className="text-xs text-blue-600 flex items-center gap-1 hover:underline">View all <ArrowRight className="w-3 h-3" /></Link>
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/70">
+            <h2 className="text-lg font-semibold text-foreground">Pending Client Reviews</h2>
+            <Link href="/dashboard/collaboration/approvals" className="shrink-0 text-sm text-primary font-medium flex items-center gap-1 min-h-10 hover:underline">View all <ArrowRight className="w-4 h-4" /></Link>
           </div>
-          {loading ? (
-            <div className="flex justify-center py-8"><div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-          ) : approvals.length === 0 ? (
-            <div className="text-center py-8"><CheckSquare className="w-10 h-10 text-gray-200 mx-auto mb-2" /><p className="text-xs text-gray-400">No pending client reviews</p></div>
+          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList count={3} /></div>}>
+          {approvals.length === 0 ? (
+            <EmptyState icon={CheckSquare} title="No pending client reviews" className="py-10" />
           ) : (
-            <div className="divide-y divide-gray-50">
+            <div className="divide-y divide-border/70">
               {approvals.map(a => (
-                <div key={a.id} className="flex items-center gap-3 px-4 py-3">
-                  <div className="w-8 h-8 bg-purple-50 rounded-lg flex items-center justify-center"><CheckSquare className="w-4 h-4 text-purple-600" /></div>
+                <div key={a.id} className="flex items-center gap-3 px-5 py-3.5">
+                  <div className="w-9 h-9 bg-info-soft rounded-lg flex items-center justify-center"><CheckSquare className="w-4 h-4 text-info" /></div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate">{a.entity_title ?? a.entity_id}</p>
-                    <p className="text-xs text-gray-400">{a.entity_type} · {timeAgo(a.created_at)}</p>
+                    <p className="text-sm font-medium text-foreground truncate">{a.entity_title ?? a.entity_id}</p>
+                    <p className="text-xs text-muted-foreground">{a.entity_type} · {timeAgo(a.created_at)}</p>
                   </div>
-                  <Badge className="text-[10px] bg-amber-50 text-amber-700 border-0">Pending</Badge>
+                  <Badge variant="warning">Pending</Badge>
                 </div>
               ))}
             </div>
           )}
-        </div>
+          </LoadingSwap>
+        </Card>
 
         {/* Open Tasks */}
-        <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
-          <div className="flex items-center justify-between p-4 border-b border-gray-50">
-            <h3 className="text-sm font-semibold text-gray-900">Open Tasks</h3>
-            <Link href="/dashboard/collaboration/tasks" className="text-xs text-blue-600 flex items-center gap-1 hover:underline">View all <ArrowRight className="w-3 h-3" /></Link>
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/70">
+            <h2 className="text-lg font-semibold text-foreground">Open Tasks</h2>
+            <Link href="/dashboard/collaboration/tasks" className="shrink-0 text-sm text-primary font-medium flex items-center gap-1 min-h-10 hover:underline">View all <ArrowRight className="w-4 h-4" /></Link>
           </div>
-          {loading ? (
-            <div className="flex justify-center py-8"><div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-          ) : tasks.length === 0 ? (
-            <div className="text-center py-8"><ListChecks className="w-10 h-10 text-gray-200 mx-auto mb-2" /><p className="text-xs text-gray-400">No open tasks</p></div>
+          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList count={3} /></div>}>
+          {tasks.length === 0 ? (
+            <EmptyState icon={ListChecks} title="No open tasks" className="py-10" />
           ) : (
-            <div className="divide-y divide-gray-50">
+            <div className="divide-y divide-border/70">
               {tasks.map(t => (
-                <div key={t.id} className="flex items-center gap-3 px-4 py-3">
-                  <div className={`w-2 h-2 rounded-full flex-shrink-0 ${t.priority === 'urgent' ? 'bg-red-400' : t.priority === 'high' ? 'bg-orange-400' : 'bg-blue-400'}`} />
+                <div key={t.id} className="flex items-center gap-3 px-5 py-3.5">
+                  <div className={`w-2 h-2 rounded-full flex-shrink-0 ${t.priority === 'urgent' ? 'bg-destructive' : t.priority === 'high' ? 'bg-warning' : 'bg-primary'}`} />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate">{t.title}</p>
-                    <p className="text-xs text-gray-400">{t.due_date ? `Due ${new Date(t.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : 'No due date'}</p>
+                    <p className="text-sm font-medium text-foreground truncate">{t.title}</p>
+                    <p className="text-xs text-muted-foreground">{t.due_date ? `Due ${new Date(t.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : 'No due date'}</p>
                   </div>
-                  <Badge className={`text-[10px] border capitalize ${t.status === 'in_progress' ? 'bg-amber-50 text-amber-700 border-amber-100' : 'bg-gray-100 text-gray-500 border-gray-200'}`}>{t.status.replace('_', ' ')}</Badge>
+                  <Badge variant={t.status === 'in_progress' ? 'warning' : 'neutral'} className="capitalize">{t.status.replace('_', ' ')}</Badge>
                 </div>
               ))}
             </div>
           )}
-        </div>
+          </LoadingSwap>
+        </Card>
       </div>
 
       {/* Activity Feed */}
-      <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between p-4 border-b border-gray-50">
-          <h3 className="text-sm font-semibold text-gray-900">Workspace Activity</h3>
-          <Link href="/dashboard/collaboration/activity" className="text-xs text-blue-600 flex items-center gap-1 hover:underline">Full log <ArrowRight className="w-3 h-3" /></Link>
+      <Card className="overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/70">
+          <h2 className="text-lg font-semibold text-foreground">Workspace Activity</h2>
+          <Link href="/dashboard/collaboration/activity" className="shrink-0 text-sm text-primary font-medium flex items-center gap-1 min-h-10 hover:underline">Full log <ArrowRight className="w-4 h-4" /></Link>
         </div>
-        {loading ? (
-          <div className="flex justify-center py-8"><div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-        ) : activity.length === 0 ? (
-          <div className="text-center py-10">
-            <Activity className="w-10 h-10 text-gray-200 mx-auto mb-2" />
-            <p className="text-xs text-gray-400">No activity yet</p>
-          </div>
+        <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList count={5} /></div>}>
+        {activity.length === 0 ? (
+          <EmptyState icon={Activity} title="No activity yet" className="py-10" />
         ) : (
-          <div className="divide-y divide-gray-50">
+          <div className="divide-y divide-border/70">
             {activity.map(a => {
               const cfg = ACTION_CONFIG[a.action] ?? ACTION_CONFIG.updated;
               const AIcon = cfg.icon;
               return (
-                <div key={a.id} className="flex items-center gap-3 px-4 py-3">
-                  <div className={`w-7 h-7 ${cfg.bg} rounded-lg flex items-center justify-center flex-shrink-0`}>
-                    <AIcon className={`w-3.5 h-3.5 ${cfg.color}`} />
+                <div key={a.id} className="flex items-center gap-3 px-5 py-3.5">
+                  <div className={`w-9 h-9 ${cfg.bg} rounded-lg flex items-center justify-center flex-shrink-0`}>
+                    <AIcon className={`w-4 h-4 ${cfg.color}`} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs text-gray-800">
+                    <p className="break-words text-sm text-foreground">
                       <span className="font-semibold">{actorName(a.user_id)}</span> {a.action.replace('_', ' ')} <span className="font-medium">{a.entity_title ?? a.entity_id ?? a.entity_type}</span>
                     </p>
-                    <p className="text-[10px] text-gray-400">{timeAgo(a.created_at)}</p>
+                    <p className="text-xs text-muted-foreground">{timeAgo(a.created_at)}</p>
                   </div>
                 </div>
               );
             })}
           </div>
         )}
-      </div>
-    </div>
+        </LoadingSwap>
+      </Card>
+    </PageContainer>
   );
 }

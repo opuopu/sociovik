@@ -8,13 +8,19 @@ import {
   formatMetric, PLATFORMS, PLATFORM_META,
   type Platform,
 } from '@/lib/analytics';
-import { NotAvailableCard } from '@/components/analytics/analytics-shared';
+import { NotAvailableCard, AnalyticsSkeleton } from '@/components/analytics/analytics-shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { MotionList } from '@/components/ux/motion-list';
+import { useToast } from '@/hooks/use-toast';
+import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Swords, Plus, Trash2, AlertCircle } from 'lucide-react';
 
 interface Competitor {
@@ -30,6 +36,7 @@ interface Competitor {
 export default function CompetitorsPage() {
   const { user } = useAuth();
   const { workspace, canDo } = useWorkspace();
+  const { toast } = useToast();
   const [competitors, setCompetitors] = useState<Competitor[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
@@ -77,6 +84,7 @@ export default function CompetitorsPage() {
     setAdding(false);
     if (err) { setError(err.message); return; }
     setAddOpen(false);
+    toast({ title: 'Competitor added', variant: 'success' });
     setForm({ platform: 'instagram', handle: '', display_name: '', notes: '', followers: '' });
     loadCompetitors();
   };
@@ -88,138 +96,123 @@ export default function CompetitorsPage() {
     loadCompetitors();
   };
 
-  const COMP_COLORS = ['#ef4444', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899'];
+  const COMP_COLORS = ['hsl(var(--chart-1))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))', 'hsl(var(--chart-4))', 'hsl(var(--chart-5))'];
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl space-y-6 animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Competitor Analytics</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Competitor accounts you track. Their metrics are not available yet.</p>
-        </div>
-        <div className="flex gap-2">
-          {canManage && (
-            <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setAddOpen(true)}>
-              <Plus className="w-4 h-4 mr-1.5" /> Add Competitor
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
-      ) : loadError ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <AlertCircle className="w-8 h-8 text-red-400 mb-3" />
-          <h3 className="text-sm font-semibold text-gray-900 mb-1">Something went wrong</h3>
-          <p className="text-xs text-gray-400 mb-4 max-w-sm">{loadError}</p>
-          <Button variant="outline" size="sm" className="h-8 border-gray-200 text-xs" onClick={loadCompetitors}>Try again</Button>
-        </div>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Competitor Analytics"
+        description="Competitor accounts you track. Their metrics are not available yet."
+        actions={canManage && (
+          <Button onClick={() => setAddOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" /> Add Competitor
+          </Button>
+        )}
+      />
+      <LoadingSwap loading={loading && competitors.length === 0} skeleton={<AnalyticsSkeleton stats={3} />}>
+      {() => loadError ? (
+        <ErrorState message={loadError} onRetry={loadCompetitors} />
       ) : competitors.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mb-4">
-            <Swords className="w-8 h-8 text-blue-300" />
-          </div>
-          <h3 className="text-sm font-semibold text-gray-900 mb-2">No competitors tracked yet</h3>
-          <p className="text-xs text-gray-400 mb-4 max-w-xs">Add competitor accounts to benchmark your performance against them.</p>
-          {canManage && (
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setAddOpen(true)}>
-              <Plus className="w-4 h-4 mr-1.5" /> Add First Competitor
-            </Button>
-          )}
-        </div>
+        <EmptyState
+          icon={Swords}
+          title="No competitors tracked yet"
+          description="Add competitor accounts to benchmark your performance against them."
+          actionLabel={canManage ? 'Add First Competitor' : undefined}
+          onAction={canManage ? () => setAddOpen(true) : undefined}
+        />
       ) : (
-        <>
+        <div className="space-y-6">
           {/* Competitor cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <MotionList className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {competitors.map((comp, i) => {
               const pmeta = PLATFORM_META[comp.platform] ?? { label: comp.platform };
               return (
-                <Card key={comp.id} className="border-gray-100 shadow-none hover:shadow-sm transition-all">
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between mb-3">
+                <Card key={comp.id} className="transition-shadow hover:shadow-card-hover">
+                  <CardContent className="p-5">
+                    <div className="mb-4 flex items-start justify-between gap-2">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-white text-sm"
+                        <div className="w-11 h-11 rounded-xl flex items-center justify-center font-bold text-white text-base"
                           style={{ backgroundColor: COMP_COLORS[i % COMP_COLORS.length] }}>
                           {(comp.display_name ?? comp.handle)[0].toUpperCase()}
                         </div>
-                        <div>
-                          <p className="text-sm font-semibold text-gray-900">{comp.display_name ?? comp.handle}</p>
-                          <p className="text-xs text-gray-400">@{comp.handle} · {pmeta.label}</p>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">{comp.display_name ?? comp.handle}</p>
+                          <p className="truncate text-sm text-muted-foreground">@{comp.handle} · {pmeta.label}</p>
                         </div>
                       </div>
                       {canManage && (
                         <button onClick={() => handleDelete(comp.id)}
-                          className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors">
-                          <Trash2 className="w-3.5 h-3.5" />
+                          aria-label="Remove competitor"
+                          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       )}
                     </div>
-                    <div className="bg-gray-50 rounded-lg p-2 text-center">
-                      <p className="text-sm font-bold text-gray-900">{comp.followers != null && comp.followers > 0 ? formatMetric(comp.followers) : 'n/a'}</p>
-                      <p className="text-[10px] text-gray-400">Followers (entered by you)</p>
+                    <div className="rounded-lg bg-secondary p-3 text-center">
+                      <p className="text-lg font-bold tabular-nums text-foreground">{comp.followers != null ? formatMetric(comp.followers) : 'n/a'}</p>
+                      <p className="text-xs text-muted-foreground">Followers (entered by you)</p>
                     </div>
-                    {comp.notes && <p className="text-xs text-gray-400 mt-2 italic">&quot;{comp.notes}&quot;</p>}
+                    {comp.notes && <p className="text-sm text-muted-foreground mt-3 italic">&quot;{comp.notes}&quot;</p>}
                   </CardContent>
                 </Card>
               );
             })}
-          </div>
+          </MotionList>
 
           <NotAvailableCard title="Engagement, reach, posting frequency and share of voice: not available yet" />
-        </>
+        </div>
       )}
+      </LoadingSwap>
 
       {/* Add Competitor Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><Swords className="w-4 h-4 text-blue-600" />Add Competitor</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Swords className="w-4 h-4 text-primary" />Add Competitor</DialogTitle></DialogHeader>
           {error && (
-            <div className="flex items-center gap-2 p-2.5 bg-red-50 border border-red-100 rounded-lg text-xs text-red-600">
+            <div className="flex items-center gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
               <AlertCircle className="w-4 h-4" />{error}
             </div>
           )}
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Platform</label>
+              <label className="text-sm font-medium text-foreground mb-1.5 block">Platform</label>
               <Select value={form.platform} onValueChange={(v) => setForm({ ...form, platform: v as Platform })}>
-                <SelectTrigger className="h-10 border-gray-200"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {PLATFORMS.map((p) => <SelectItem key={p} value={p}>{PLATFORM_META[p].label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Handle / Username *</label>
+              <label className="text-sm font-medium text-foreground mb-1.5 block">Handle / Username *</label>
               <Input value={form.handle} onChange={(e) => setForm({ ...form, handle: e.target.value })}
-                placeholder="@competitor_handle" className="h-10 border-gray-200" />
+                placeholder="@competitor_handle" className="h-10" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Display Name</label>
+              <label className="text-sm font-medium text-foreground mb-1.5 block">Display Name</label>
               <Input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })}
-                placeholder="Competitor Brand Name" className="h-10 border-gray-200" />
+                placeholder="Competitor Brand Name" className="h-10" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Followers (optional, entered by you)</label>
+              <label className="text-sm font-medium text-foreground mb-1.5 block">Followers (optional, entered by you)</label>
               <Input value={form.followers} onChange={(e) => setForm({ ...form, followers: e.target.value })}
-                inputMode="numeric" placeholder="Leave empty if you do not know" className="h-10 border-gray-200" />
-              <p className="text-[10px] text-gray-400 mt-1">This number is not checked or updated automatically.</p>
+                inputMode="numeric" placeholder="Leave empty if you do not know" className="h-10" />
+              <p className="text-xs text-muted-foreground mt-1">This number is not checked or updated automatically.</p>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Notes (optional)</label>
+              <label className="text-sm font-medium text-foreground mb-1.5 block">Notes (optional)</label>
               <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                placeholder="Key notes about this competitor" className="h-10 border-gray-200" />
+                placeholder="Key notes about this competitor" className="h-10" />
             </div>
             <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setAddOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleAdd} disabled={adding || !form.handle.trim()}>
-                {adding ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Add Competitor'}
+              <Button variant="outline" className="flex-1 h-11" onClick={() => setAddOpen(false)}>Cancel</Button>
+              <Button className="flex-1 h-11" onClick={handleAdd} pending={adding} disabled={!form.handle.trim()}>
+                Add Competitor
               </Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

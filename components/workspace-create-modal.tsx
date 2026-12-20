@@ -84,10 +84,10 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="z-[60] sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-gray-900">
-            <Building2 className="w-5 h-5 text-blue-600" />
+          <DialogTitle className="flex items-center gap-2 text-foreground">
+            <Building2 className="w-5 h-5 text-primary" />
             Create Workspace
           </DialogTitle>
         </DialogHeader>
@@ -97,20 +97,20 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
           {[1, 2].map((s) => (
             <div key={s} className="flex items-center gap-2">
               <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold transition-colors ${
-                step === s ? 'bg-blue-600 text-white' : step > s ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-400'
+                step === s ? 'bg-primary text-primary-foreground' : step > s ? 'bg-success text-success-foreground' : 'bg-muted text-muted-foreground'
               }`}>
                 {step > s ? '✓' : s}
               </div>
-              <span className={`text-xs font-medium ${step === s ? 'text-gray-900' : 'text-gray-400'}`}>
+              <span className={`text-xs font-medium ${step === s ? 'text-foreground' : 'text-muted-foreground'}`}>
                 {s === 1 ? 'Basic Info' : 'Branding'}
               </span>
-              {s < 2 && <div className="w-8 h-px bg-gray-200 mx-1" />}
+              {s < 2 && <div className="w-8 h-px bg-border mx-1" />}
             </div>
           ))}
         </div>
 
         {error && (
-          <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-100 rounded-lg text-xs text-red-700">
+          <div className="flex items-center gap-2 p-3 bg-destructive-soft rounded-lg text-sm text-destructive animate-fade-in" role="alert">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             {error}
           </div>
@@ -119,32 +119,32 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
         {step === 1 && (
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Workspace Name *</label>
+              <label className="text-sm font-medium text-foreground mb-1.5 block">Workspace Name *</label>
               <Input
                 value={form.name}
                 onChange={(e) => update({ name: e.target.value })}
                 placeholder="Acme Marketing Agency"
-                className="h-10 border-gray-200"
+                className="h-11"
                 autoFocus
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Description</label>
+              <label className="text-sm font-medium text-foreground mb-1.5 block">Description</label>
               <Textarea
                 value={form.description}
                 onChange={(e) => update({ description: e.target.value })}
                 placeholder="A short description of your workspace..."
-                className="border-gray-200 resize-none text-sm"
+                className="resize-none text-sm"
                 rows={2}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">
+                <label className="text-sm font-medium text-foreground mb-1.5 block">
                   <Building2 className="w-3.5 h-3.5 inline mr-1" />Industry
                 </label>
                 <Select value={form.industry} onValueChange={(v) => update({ industry: v })}>
-                  <SelectTrigger className="h-10 border-gray-200 text-sm">
+                  <SelectTrigger className="h-11 text-sm">
                     <SelectValue placeholder="Select..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -153,11 +153,11 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
                 </Select>
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">
+                <label className="text-sm font-medium text-foreground mb-1.5 block">
                   <MapPin className="w-3.5 h-3.5 inline mr-1" />Country
                 </label>
                 <Select value={form.country} onValueChange={(v) => update({ country: v })}>
-                  <SelectTrigger className="h-10 border-gray-200 text-sm">
+                  <SelectTrigger className="h-11 text-sm">
                     <SelectValue placeholder="Select..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -167,11 +167,11 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">
+              <label className="text-sm font-medium text-foreground mb-1.5 block">
                 <Clock className="w-3.5 h-3.5 inline mr-1" />Timezone
               </label>
               <Select value={form.timezone} onValueChange={(v) => update({ timezone: v })}>
-                <SelectTrigger className="h-10 border-gray-200 text-sm">
+                <SelectTrigger className="h-11 text-sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -180,9 +180,9 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
               </Select>
             </div>
             <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={handleClose}>Cancel</Button>
+              <Button variant="outline" className="flex-1 h-11" onClick={handleClose}>Cancel</Button>
               <Button
-                className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white"
+                className="flex-1 h-11"
                 onClick={() => setStep(2)}
                 disabled={!form.name.trim()}
               >
@@ -195,7 +195,7 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
         {step === 2 && (
           <div className="space-y-4">
             {/* Preview */}
-            <div className="flex items-center gap-4 p-4 bg-gray-50 rounded-xl border border-gray-100">
+            <div className="flex items-center gap-4 p-4 bg-muted rounded-xl">
               <div
                 className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold text-lg flex-shrink-0"
                 style={{ backgroundColor: form.brand_color || '#3B82F6' }}
@@ -205,26 +205,26 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
                 ) : initials}
               </div>
               <div>
-                <p className="text-sm font-semibold text-gray-900">{form.name || 'Your Workspace'}</p>
-                <p className="text-xs text-gray-400">{form.industry || 'No industry selected'}</p>
+                <p className="text-sm font-semibold text-foreground">{form.name || 'Your Workspace'}</p>
+                <p className="text-sm text-muted-foreground">{form.industry || 'No industry selected'}</p>
               </div>
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">
+              <label className="text-sm font-medium text-foreground mb-1.5 block">
                 <Globe className="w-3.5 h-3.5 inline mr-1" />Logo URL (optional)
               </label>
               <Input
                 value={form.logo_url}
                 onChange={(e) => update({ logo_url: e.target.value })}
                 placeholder="https://yourcompany.com/logo.png"
-                className="h-10 border-gray-200 text-sm"
+                className="h-11 text-sm"
               />
-              <p className="text-xs text-gray-400 mt-1">Paste a URL to your company logo image.</p>
+              <p className="text-sm text-muted-foreground mt-1">Paste a URL to your company logo image.</p>
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-2 block">
+              <label className="text-sm font-medium text-foreground mb-2 block">
                 <Palette className="w-3.5 h-3.5 inline mr-1" />Brand Color
               </label>
               <div className="flex items-center gap-2 flex-wrap">
@@ -232,7 +232,7 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
                   <button
                     key={c}
                     onClick={() => update({ brand_color: c })}
-                    className={`w-7 h-7 rounded-lg transition-transform hover:scale-110 ${form.brand_color === c ? 'ring-2 ring-offset-2 ring-gray-400 scale-110' : ''}`}
+                    className={`w-9 h-9 rounded-lg transition-transform duration-150 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${form.brand_color === c ? 'ring-2 ring-offset-2 ring-foreground scale-110' : ''}`}
                     style={{ backgroundColor: c }}
                     title={c}
                   />
@@ -242,27 +242,25 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
                     type="color"
                     value={form.brand_color || '#3B82F6'}
                     onChange={(e) => update({ brand_color: e.target.value })}
-                    className="w-7 h-7 rounded-lg border border-gray-200 cursor-pointer"
+                    className="w-9 h-9 rounded-lg border border-input cursor-pointer"
                     title="Custom color"
                   />
-                  <span className="text-xs text-gray-400">Custom</span>
+                  <span className="text-sm text-muted-foreground">Custom</span>
                 </div>
               </div>
             </div>
 
             <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setStep(1)} disabled={creating}>
+              <Button variant="outline" className="flex-1 h-11" onClick={() => setStep(1)} disabled={creating}>
                 Back
               </Button>
               <Button
-                className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white"
+                className="flex-1 h-11"
                 onClick={handleCreate}
                 disabled={creating || !form.name.trim()}
+                pending={creating}
               >
-                {creating
-                  ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  : 'Create Workspace'
-                }
+                Create Workspace
               </Button>
             </div>
           </div>

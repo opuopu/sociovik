@@ -4,14 +4,17 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
-import { PLATFORM_PUBLISH_CONFIG, STATUS_CONFIG, type PostCollection, type PublishingPost, type PostStatus } from '@/lib/publish';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { PLATFORM_PUBLISH_CONFIG, type PostCollection, type PublishingPost } from '@/lib/publish';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
-import { FolderOpen, Plus, Trash2, Edit3, Copy, Search, RefreshCw, Image as ImageIcon, X } from 'lucide-react';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { MotionList } from '@/components/ux/motion-list';
+import { PostRow, PostListLoading, PlatformTile, RowIconButton } from '@/components/publish/post-row';
+import { FolderOpen, Plus, Trash2, Copy, X } from 'lucide-react';
 
 export default function CollectionsPage() {
   const { user } = useAuth();
@@ -21,6 +24,7 @@ export default function CollectionsPage() {
   const [collections, setCollections] = useState<PostCollection[]>([]);
   const [allPosts, setAllPosts] = useState<PublishingPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeCollection, setActiveCollection] = useState<PostCollection | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [addPostOpen, setAddPostOpen] = useState(false);
@@ -35,8 +39,10 @@ export default function CollectionsPage() {
       supabase.from('publishing_posts').select('id, title, content, platform, status, published_at').eq('user_id', user.id).order('created_at', { ascending: false }).limit(100),
     ]);
     if (colRes.error || postRes.error) {
+      setLoadError((colRes.error ?? postRes.error)!.message);
       toast({ title: 'Could not load collections', description: (colRes.error ?? postRes.error)!.message, variant: 'destructive' });
     } else {
+      setLoadError(null);
       setCollections((colRes.data ?? []) as PostCollection[]);
       setAllPosts((postRes.data ?? []) as PublishingPost[]);
     }
@@ -93,7 +99,7 @@ export default function CollectionsPage() {
       return;
     }
     loadData();
-    toast({ title: 'Collection duplicated' });
+    toast({ title: 'Collection duplicated', variant: 'success' });
   };
 
   const handleAddPost = async (postId: string) => {
@@ -133,108 +139,103 @@ export default function CollectionsPage() {
   );
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl animate-fade-in">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Collections</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Organise posts into named collections</p>
-        </div>
-        <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setCreateOpen(true)}>
-          <Plus className="w-4 h-4 mr-1.5" />New Collection
-        </Button>
-      </div>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Collections"
+        description="Organise posts into named collections"
+        actions={
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" />New Collection
+          </Button>
+        }
+      />
 
       {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+        <PostListLoading />
+      ) : loadError ? (
+        <ErrorState title="Could not load collections" message={loadError} onRetry={loadData} />
       ) : collections.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <div className="w-16 h-16 bg-orange-50 rounded-2xl flex items-center justify-center mb-4">
-            <FolderOpen className="w-8 h-8 text-orange-300" />
-          </div>
-          <h3 className="text-sm font-semibold text-gray-900 mb-2">No collections yet</h3>
-          <p className="text-xs text-gray-400 mb-4 max-w-xs">Group your posts into collections for campaigns, themes, or clients.</p>
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setCreateOpen(true)}>
-            <Plus className="w-4 h-4 mr-1.5" />Create First Collection
-          </Button>
-        </div>
+        <EmptyState
+          icon={FolderOpen}
+          title="No collections yet"
+          description="Group your posts into collections for campaigns, themes, or clients."
+          actionLabel="Create First Collection"
+          onAction={() => setCreateOpen(true)}
+        />
       ) : (
-        <div className="flex gap-5">
+        <div className="flex flex-col gap-6 lg:flex-row">
           {/* Collection list */}
-          <div className="w-56 flex-shrink-0 space-y-2">
+          <MotionList className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 lg:w-60 lg:shrink-0 lg:grid-cols-1">
             {collections.map((col) => (
-              <button key={col.id} onClick={() => setActiveCollection(col)}
-                className={`w-full text-left rounded-xl border transition-all overflow-hidden ${activeCollection?.id === col.id ? 'border-blue-200 bg-blue-50' : 'border-gray-100 bg-white hover:border-gray-200'}`}>
+              <button key={col.id} onClick={() => setActiveCollection(col)} aria-pressed={activeCollection?.id === col.id}
+                className={`w-full overflow-hidden rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeCollection?.id === col.id ? 'border-primary/40 bg-accent' : 'border-border/70 bg-card hover:bg-secondary'}`}>
                 {col.cover_image ? (
                   <div className="h-20 overflow-hidden">
-                    <img src={col.cover_image} alt="" className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as any).style.display = 'none'; }} />
+                    <img src={col.cover_image} alt="" className="h-full w-full object-cover" onError={(e) => { (e.currentTarget as any).style.display = 'none'; }} />
                   </div>
                 ) : (
-                  <div className="h-12 bg-gradient-to-br from-orange-100 to-amber-50 flex items-center justify-center">
-                    <FolderOpen className="w-5 h-5 text-orange-300" />
+                  <div className="flex h-12 items-center justify-center bg-secondary">
+                    <FolderOpen className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                   </div>
                 )}
                 <div className="p-3">
-                  <p className="text-sm font-semibold text-gray-900 truncate">{col.name}</p>
-                  <p className="text-xs text-gray-400">{col.post_ids.length} post{col.post_ids.length !== 1 ? 's' : ''}</p>
+                  <p className="truncate text-sm font-semibold text-foreground">{col.name}</p>
+                  <p className="text-xs text-muted-foreground">{col.post_ids.length} post{col.post_ids.length !== 1 ? 's' : ''}</p>
                 </div>
               </button>
             ))}
-          </div>
+          </MotionList>
 
           {/* Collection detail */}
           {activeCollection && (
-            <div className="flex-1 min-w-0 space-y-4">
-              <div className="flex items-center justify-between bg-white border border-gray-100 rounded-xl p-4">
-                <div>
-                  <h2 className="text-base font-bold text-gray-900">{activeCollection.name}</h2>
-                  {activeCollection.description && <p className="text-xs text-gray-400">{activeCollection.description}</p>}
-                  <p className="text-xs text-gray-400 mt-0.5">{activeCollection.post_ids.length} posts</p>
+            <div className="min-w-0 flex-1 space-y-4">
+              <div className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card p-4 shadow-card sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold text-foreground">{activeCollection.name}</h2>
+                  {activeCollection.description && <p className="text-sm text-muted-foreground">{activeCollection.description}</p>}
+                  <p className="mt-0.5 text-xs text-muted-foreground">{activeCollection.post_ids.length} posts</p>
                 </div>
-                <div className="flex gap-2">
-                  <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => setAddPostOpen(true)}>
-                    <Plus className="w-3.5 h-3.5 mr-1" />Add Post
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <Button size="sm" className="h-10" onClick={() => setAddPostOpen(true)}>
+                    <Plus className="mr-1.5 h-4 w-4" />Add Post
                   </Button>
-                  <Button variant="outline" size="sm" className="h-8 border-gray-200 text-xs" onClick={() => handleDuplicate(activeCollection)}>
-                    <Copy className="w-3.5 h-3.5" />
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-8 border-red-200 text-red-500 hover:bg-red-50 text-xs" onClick={() => handleDeleteCollection(activeCollection.id)}>
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
+                  <RowIconButton label="Duplicate collection" onClick={() => handleDuplicate(activeCollection)}>
+                    <Copy className="h-4 w-4" />
+                  </RowIconButton>
+                  <RowIconButton label="Delete collection" danger onClick={() => handleDeleteCollection(activeCollection.id)}>
+                    <Trash2 className="h-4 w-4" />
+                  </RowIconButton>
                 </div>
               </div>
 
               {collectionPosts.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 border-2 border-dashed border-gray-200 rounded-xl text-center">
-                  <FolderOpen className="w-10 h-10 text-gray-200 mb-3" />
-                  <p className="text-sm text-gray-400 mb-2">No posts in this collection</p>
-                  <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs" onClick={() => setAddPostOpen(true)}>
-                    <Plus className="w-3.5 h-3.5 mr-1" />Add Posts
-                  </Button>
-                </div>
+                <EmptyState
+                  icon={FolderOpen}
+                  title="No posts in this collection"
+                  actionLabel="Add Posts"
+                  onAction={() => setAddPostOpen(true)}
+                  className="rounded-xl bg-secondary/60"
+                />
               ) : (
-                <div className="space-y-2">
+                <MotionList className="space-y-2">
                   {collectionPosts.map((post) => {
                     const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
-                    const sc = STATUS_CONFIG[post.status as PostStatus] ?? STATUS_CONFIG.draft;
                     return (
-                      <div key={post.id} className="flex items-center gap-3 p-4 bg-white border border-gray-100 rounded-xl hover:shadow-sm transition-all group">
-                        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 font-bold text-white text-xs"
-                          style={{ backgroundColor: pc?.color ?? '#6b7280' }}>
-                          {post.platform[0].toUpperCase()}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-900 truncate">{post.title || post.content?.slice(0, 60)}</p>
-                          <p className="text-xs text-gray-400">{pc?.label}</p>
-                        </div>
-                        <Badge className={`text-[10px] border ${sc.bg} ${sc.text} ${sc.border} flex-shrink-0`}>{sc.label}</Badge>
-                        <button onClick={() => handleRemovePost(post.id)}
-                          className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors opacity-0 group-hover:opacity-100">
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <PostRow
+                        key={post.id}
+                        platform={post.platform}
+                        title={post.title || post.content}
+                        meta={pc?.label}
+                        status={post.status}
+                        actions={
+                          <RowIconButton label="Remove from collection" danger onClick={() => handleRemovePost(post.id)}>
+                            <X className="h-4 w-4" />
+                          </RowIconButton>
+                        }
+                      />
                     );
                   })}
-                </div>
+                </MotionList>
               )}
             </div>
           )}
@@ -247,21 +248,21 @@ export default function CollectionsPage() {
           <DialogHeader><DialogTitle>New Collection</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Name *</label>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Campaign Q3 2026" className="h-10 border-gray-200" />
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Name *</label>
+              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Campaign Q3 2026" className="h-10" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Description</label>
-              <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Optional description" className="h-10 border-gray-200" />
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Description</label>
+              <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Optional description" className="h-10" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Cover Image URL</label>
-              <Input value={form.cover_image} onChange={(e) => setForm({ ...form, cover_image: e.target.value })} placeholder="https://…" className="h-10 border-gray-200" />
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Cover Image URL</label>
+              <Input value={form.cover_image} onChange={(e) => setForm({ ...form, cover_image: e.target.value })} placeholder="https://…" className="h-10" />
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCreate} disabled={saving || !form.name.trim()}>
-                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Create'}
+              <Button variant="outline" className="h-10 flex-1" onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button className="h-10 flex-1" onClick={handleCreate} pending={saving} disabled={!form.name.trim()}>
+                Create
               </Button>
             </div>
           </div>
@@ -273,20 +274,16 @@ export default function CollectionsPage() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>Add Post to Collection</DialogTitle></DialogHeader>
           <Input value={postSearch} onChange={(e) => setPostSearch(e.target.value)}
-            placeholder="Search posts…" className="h-9 border-gray-200 mb-3" />
+            placeholder="Search posts…" aria-label="Search posts" className="mb-3 h-10" />
           <div className="space-y-2 max-h-72 overflow-y-auto">
             {filteredPosts.slice(0, 20).map((post) => {
-              const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
               const inCollection = activeCollection?.post_ids.includes(post.id);
               return (
-                <div key={post.id} className="flex items-center gap-3 p-3 border border-gray-100 rounded-xl hover:bg-gray-50">
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-white text-xs flex-shrink-0"
-                    style={{ backgroundColor: pc?.color ?? '#6b7280' }}>
-                    {post.platform[0].toUpperCase()}
-                  </div>
-                  <p className="text-xs text-gray-800 flex-1 truncate">{post.title || post.content?.slice(0, 60)}</p>
+                <div key={post.id} className="flex items-center gap-3 rounded-xl border border-border/70 p-3 hover:bg-secondary">
+                  <PlatformTile platform={post.platform} className="h-9 w-9" />
+                  <p className="min-w-0 flex-1 truncate text-sm text-foreground">{post.title || post.content}</p>
                   <Button size="sm" variant={inCollection ? 'outline' : 'default'}
-                    className={`h-7 text-xs flex-shrink-0 ${inCollection ? 'border-gray-200 text-gray-400' : 'bg-blue-600 hover:bg-blue-700 text-white'}`}
+                    className="h-10 shrink-0"
                     disabled={inCollection} onClick={() => handleAddPost(post.id)}>
                     {inCollection ? 'Added' : 'Add'}
                   </Button>
@@ -294,9 +291,9 @@ export default function CollectionsPage() {
               );
             })}
           </div>
-          <Button variant="outline" className="w-full h-10 border-gray-200 mt-2" onClick={() => setAddPostOpen(false)}>Done</Button>
+          <Button variant="outline" className="mt-2 h-10 w-full" onClick={() => setAddPostOpen(false)}>Done</Button>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

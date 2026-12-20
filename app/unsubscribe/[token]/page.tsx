@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
-import { Zap, Loader2 } from 'lucide-react';
+import { Logo } from '@/components/ux/logo';
+import { Spinner } from '@/components/ux/spinner';
 
 export default function UnsubscribePage({ params }: { params: { token: string } }) {
   const [saving, setSaving] = useState(false);
@@ -22,37 +22,32 @@ export default function UnsubscribePage({ params }: { params: { token: string } 
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <Link href="/" className="inline-flex items-center gap-2 font-bold text-xl text-blue-600">
-            <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center">
-              <Zap className="w-5 h-5 text-white" />
-            </div>
-            SocioVik
-          </Link>
-          <h1 className="text-2xl font-bold text-gray-900 mt-6">Unsubscribe</h1>
+    <main id="main-content" className="flex min-h-screen items-center justify-center bg-secondary px-4 py-10">
+      <div className="w-full max-w-sm animate-fade-up">
+        <div className="mb-8 text-center">
+          <Logo href="/" size="md" />
+          <h1 className="mt-6 text-2xl font-bold text-foreground">Unsubscribe</h1>
         </div>
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
+        <div className="space-y-4 rounded-xl bg-card p-6 shadow-card">
           {doneFor ? (
-            <p role="status" className="text-sm text-gray-600 text-center break-words">
-              Done. You will not get review requests or reports from <strong>{doneFor}</strong> any more.
+            <p role="status" className="break-words text-center text-base text-muted-foreground">
+              Done. You will not get review requests or reports from <strong className="text-foreground">{doneFor}</strong> any more.
             </p>
           ) : (
             <>
-              <p className="text-sm text-gray-600 text-center">
+              <p className="text-center text-base text-muted-foreground">
                 Stop review requests and reports from the business that sent you this email?
               </p>
               {error && (
-                <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">{error}</p>
+                <p role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">{error}</p>
               )}
-              <Button className="w-full h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleUnsubscribe} disabled={saving}>
-                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Unsubscribe'}
+              <Button className="h-12 w-full" onClick={handleUnsubscribe} disabled={saving}>
+                {saving ? <Spinner className="text-primary-foreground" /> : 'Unsubscribe'}
               </Button>
             </>
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

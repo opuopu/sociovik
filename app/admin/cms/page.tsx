@@ -11,8 +11,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { EmptyState } from '@/components/ux/states';
+import { SkeletonCard, SkeletonList } from '@/components/ux/skeleton';
 import {
-  Loader2, Save, Eye, EyeOff, FileText, Edit3, Check, Globe,
+  Save, Eye, EyeOff, FileText, Edit3, Check, Globe,
 } from 'lucide-react';
 
 interface CmsPage {
@@ -109,7 +114,7 @@ export default function AdminCMSPage() {
     } else {
       setSavedId(selectedPage.id);
       setTimeout(() => setSavedId(null), 3000);
-      toast({ title: `"${editTitle}" saved` });
+      toast({ title: `"${editTitle}" saved`, variant: 'success' });
       await loadPages();
       // Update local selection
       setSelectedPage((prev) => prev ? { ...prev, title: editTitle, content: parsed, meta_title: editMetaTitle || null, meta_description: editMetaDesc || null } : prev);
@@ -124,7 +129,7 @@ export default function AdminCMSPage() {
     if (error) {
       toast({ title: 'Error', description: error.message, variant: 'destructive' });
     } else {
-      toast({ title: page.is_published ? `"${page.title}" unpublished` : `"${page.title}" published` });
+      toast({ title: page.is_published ? `"${page.title}" unpublished` : `"${page.title}" published`, variant: 'success' });
       setPages((prev) => prev.map((p) => p.id === page.id ? { ...p, is_published: !p.is_published } : p));
       if (selectedPage?.id === page.id) {
         setSelectedPage((prev) => prev ? { ...prev, is_published: !prev.is_published } : prev);
@@ -132,139 +137,138 @@ export default function AdminCMSPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white border-b border-gray-100 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">Content Management</h1>
-            <p className="text-sm text-gray-500">Edit text for the Home, Pricing, Blog and Careers pages</p>
-          </div>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Content Management"
+        description="Edit text for the Home, Pricing, Blog and Careers pages"
+        actions={
           <Badge variant="outline" className="gap-1.5">
-            <Globe className="w-3 h-3" />{pages.filter((p) => p.is_published).length} of {pages.length} published
+            <Globe className="h-3 w-3" aria-hidden="true" />{pages.filter((p) => p.is_published).length} of {pages.length} published
           </Badge>
-        </div>
-      </div>
+        }
+      />
 
-      <div className="max-w-7xl mx-auto px-6 py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+      {/* A reload after saving keeps the editor on screen, locked until the fresh data is in. */}
+      <LoadingSwap
+        loading={loading && pages.length === 0}
+        skeleton={
+          <div role="status" aria-label="Loading" className="grid grid-cols-1 gap-6 lg:grid-cols-4">
+            <SkeletonList count={4} />
+            <div className="lg:col-span-3"><SkeletonCard /></div>
+          </div>
+        }
+      >
+        <fieldset disabled={loading} className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-4">
           {/* Page list */}
-          <div className="lg:col-span-1 space-y-1.5">
+          <div className="grid grid-cols-2 content-start gap-2 lg:col-span-1 lg:grid-cols-1">
             {pages.map((page) => (
               <button
                 key={page.id}
                 onClick={() => selectPage(page)}
-                className={`w-full text-left px-3 py-2.5 rounded-lg border transition-all flex items-center justify-between gap-2 ${
+                className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left transition-colors ${
                   selectedPage?.id === page.id
-                    ? 'border-blue-200 bg-blue-50'
-                    : 'border-gray-100 bg-white hover:border-gray-200'
+                    ? 'border-primary/30 bg-accent'
+                    : 'border-border bg-card hover:bg-muted'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <FileText className={`w-3.5 h-3.5 flex-shrink-0 ${selectedPage?.id === page.id ? 'text-blue-600' : 'text-gray-400'}`} />
-                  <span className={`text-sm font-medium truncate ${selectedPage?.id === page.id ? 'text-blue-700' : 'text-gray-700'}`}>
+                  <FileText aria-hidden="true" className={`h-4 w-4 flex-shrink-0 ${selectedPage?.id === page.id ? 'text-primary' : 'text-muted-foreground'}`} />
+                  <span className={`text-sm font-medium truncate ${selectedPage?.id === page.id ? 'text-accent-foreground' : 'text-foreground'}`}>
                     {PAGE_LABELS[page.slug] ?? page.title}
                   </span>
                 </div>
-                <span className={`flex-shrink-0 w-1.5 h-1.5 rounded-full ${page.is_published ? 'bg-green-400' : 'bg-gray-300'}`} />
+                <span className={`flex-shrink-0 w-1.5 h-1.5 rounded-full ${page.is_published ? 'bg-success' : 'bg-muted-foreground/40'}`} role="img" aria-label={page.is_published ? 'Published' : 'Draft'} />
               </button>
             ))}
           </div>
 
           {/* Editor */}
-          <div className="lg:col-span-3">
+          <div className="min-w-0 lg:col-span-3">
             {selectedPage ? (
-              <Card className="border-gray-100 shadow-none">
-                <CardHeader className="pb-4 border-b border-gray-50">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-base font-semibold text-gray-900 flex items-center gap-2">
-                      <Edit3 className="w-4 h-4 text-blue-600" />
+              <Card>
+                <CardHeader className="border-b border-border pb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <CardTitle className="flex items-center gap-2">
+                      <Edit3 className="h-4 w-4 text-primary" aria-hidden="true" />
                       Editing: {PAGE_LABELS[selectedPage.slug] ?? selectedPage.title}
                     </CardTitle>
                     <div className="flex items-center gap-3">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-gray-500">{selectedPage.is_published ? 'Published' : 'Draft'}</span>
+                        <span className="text-sm text-muted-foreground">{selectedPage.is_published ? 'Published' : 'Draft'}</span>
                         <Switch
                           checked={selectedPage.is_published}
                           onCheckedChange={() => togglePublish(selectedPage)}
-                          className="data-[state=checked]:bg-green-500"
+                          aria-label="Published"
+                          className="data-[state=checked]:bg-success"
                         />
                       </div>
                       <Button
                         size="sm"
-                        className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs"
+                        className="gap-1.5"
+                        pending={saving || loading}
                         onClick={handleSave}
                         disabled={saving || !!jsonError}
                       >
-                        {saving ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : savedId === selectedPage.id ? (
-                          <><Check className="w-3 h-3" />Saved</>
+                        {savedId === selectedPage.id ? (
+                          <><Check className="h-4 w-4 animate-pop" aria-hidden="true" />Saved</>
                         ) : (
-                          <><Save className="w-3 h-3" />Save changes</>
+                          <><Save className="h-4 w-4" aria-hidden="true" />Save changes</>
                         )}
                       </Button>
                     </div>
                   </div>
                 </CardHeader>
-                <CardContent className="p-5 space-y-5">
+                <CardContent className="space-y-5 p-5 sm:p-6">
                   {/* Page title */}
                   <div>
-                    <Label className="text-xs font-medium text-gray-600 mb-1.5 block">Page Title</Label>
+                    <Label className="mb-1.5 block text-sm font-medium text-foreground">Page Title</Label>
                     <Input
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
                       placeholder="Page title..."
-                      className="h-9 text-sm"
+                      className="h-10 text-sm"
                     />
                   </div>
 
                   {/* Meta */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <Label className="text-xs font-medium text-gray-600 mb-1.5 block">SEO Meta Title</Label>
+                      <Label className="mb-1.5 block text-sm font-medium text-foreground">SEO Meta Title</Label>
                       <Input
                         value={editMetaTitle}
                         onChange={(e) => setEditMetaTitle(e.target.value)}
                         placeholder="SEO title..."
-                        className="h-9 text-xs"
+                        className="h-10 text-sm"
                       />
                     </div>
                     <div>
-                      <Label className="text-xs font-medium text-gray-600 mb-1.5 block">SEO Meta Description</Label>
+                      <Label className="mb-1.5 block text-sm font-medium text-foreground">SEO Meta Description</Label>
                       <Input
                         value={editMetaDesc}
                         onChange={(e) => setEditMetaDesc(e.target.value)}
                         placeholder="SEO description..."
-                        className="h-9 text-xs"
+                        className="h-10 text-sm"
                       />
                     </div>
                   </div>
 
                   {/* Content JSON editor */}
                   <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <Label className="text-xs font-medium text-gray-600">Page Content (JSON)</Label>
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3">
+                      <Label className="text-sm font-medium text-foreground">Page Content (JSON)</Label>
                       {jsonError && (
-                        <span className="text-xs text-red-500">{jsonError}</span>
+                        <span className="text-xs text-destructive" role="alert">{jsonError}</span>
                       )}
                     </div>
                     <Textarea
                       value={editContentRaw}
                       onChange={(e) => handleContentChange(e.target.value)}
                       rows={16}
-                      className={`font-mono text-xs resize-none ${jsonError ? 'border-red-300 focus-visible:ring-red-300' : ''}`}
+                      className={`font-mono text-xs resize-none ${jsonError ? 'border-destructive focus-visible:ring-destructive' : ''}`}
                       spellCheck={false}
                     />
-                    <p className="text-xs text-gray-400 mt-1.5">
+                    <p className="mt-1.5 text-xs text-muted-foreground">
                       {WIRED_KEYS[selectedPage.slug]
                         ? `Published text from these keys is shown on the public page: ${WIRED_KEYS[selectedPage.slug]}. Values are shown as plain text; HTML is not rendered. Other keys are not used.`
                         : 'The public page for this slug does not read this content yet, so saving changes here has no effect on the site.'}
@@ -272,23 +276,19 @@ export default function AdminCMSPage() {
                   </div>
 
                   {/* Last updated */}
-                  <p className="text-xs text-gray-400">
+                  <p className="text-xs text-muted-foreground">
                     Last updated: {new Date(selectedPage.updated_at).toLocaleString('en-IN')}
                   </p>
                 </CardContent>
               </Card>
             ) : (
-              <Card className="border-gray-100 shadow-none">
-                <CardContent className="py-20 text-center">
-                  <FileText className="w-10 h-10 text-gray-200 mx-auto mb-3" />
-                  <p className="text-sm text-gray-400 font-medium">Select a page to edit</p>
-                  <p className="text-xs text-gray-300 mt-1">Choose from the list on the left</p>
-                </CardContent>
+              <Card>
+                <EmptyState icon={FileText} title="Select a page to edit" description="Choose a page from the list" />
               </Card>
             )}
           </div>
-        </div>
-      </div>
-    </div>
+        </fieldset>
+      </LoadingSwap>
+    </PageContainer>
   );
 }

@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { Navbar } from '@/components/navbar';
 import { Footer } from '@/components/footer';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Reveal } from '@/components/ux/reveal';
+import { ClosingCta, PageHero, Wrap, photoUrl } from '@/components/marketing/sections';
 import { Zap, Target, Heart, Globe, ArrowRight } from 'lucide-react';
 
 const values = [
@@ -32,52 +34,64 @@ const values = [
 
 export default function AboutPage() {
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-background">
       <Navbar />
 
-      <section className="pt-28 pb-16 px-4 sm:px-6 lg:px-8 text-center">
-        <div className="max-w-3xl mx-auto">
-          <Badge variant="secondary" className="mb-6 bg-blue-50 text-blue-700 border-blue-100">
-            About SocioVik
-          </Badge>
-          <h1 className="text-5xl font-bold text-gray-900 mb-6">
-            Empowering creators with the power of AI
-          </h1>
-          <p className="text-xl text-gray-500 leading-relaxed">
-            SocioVik was founded with a simple belief: every creator and business, regardless of size, deserves access to enterprise-grade social media tools. We combine cutting-edge AI with an intuitive platform to make that possible.
-          </p>
-        </div>
-      </section>
+      <main id="main-content">
+        {/* The photo sits half on the teal and half on the page. */}
+        <PageHero
+          title="Empowering creators with the power of AI"
+          aside={
+            <p className="text-lg leading-relaxed text-sidebar-foreground">
+              SocioVik was founded with a simple belief: every creator and business, regardless of size, deserves access to enterprise-grade social media tools. We combine cutting-edge AI with an intuitive platform to make that possible.
+            </p>
+          }
+          overlap="deep"
+        />
+        <section>
+          <Wrap className="relative z-10 -mt-28 sm:-mt-40 lg:-mt-56">
+            <div className="animate-fade-up relative aspect-[4/3] overflow-hidden rounded-2xl bg-muted shadow-float sm:aspect-[2/1]">
+              <Image
+                src={photoUrl('1557804506-669a67965ba0', 2000)}
+                alt="A group planning at a whiteboard covered in sticky notes"
+                fill
+                priority
+                sizes="(min-width: 1280px) 1216px, 100vw"
+                className="photo-settle object-cover object-[50%_70%]"
+              />
+            </div>
+          </Wrap>
+        </section>
 
-      <section className="py-24 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-16">
-            <Badge variant="secondary" className="mb-4 bg-blue-50 text-blue-700 border-blue-100">Our Values</Badge>
-            <h2 className="text-4xl font-bold text-gray-900">What drives us</h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            {values.map((v) => (
-              <div key={v.title} className="p-6 rounded-xl border border-gray-100 hover:border-blue-100 hover:shadow-sm transition-all">
-                <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center mb-4">
-                  <v.icon className="w-5 h-5 text-blue-600" />
-                </div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">{v.title}</h3>
-                <p className="text-gray-500 text-sm leading-relaxed">{v.description}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+        <section className="py-20 sm:py-28">
+          <Wrap className="grid gap-12 lg:grid-cols-12 lg:gap-16">
+            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-28 lg:col-span-4 lg:self-start">What drives us</h2>
+            <div className="divide-y lg:col-span-8">
+              {values.map((v) => (
+                <Reveal key={v.title} className="flex gap-5 py-8 first:pt-0 last:pb-0 sm:gap-8">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                    <v.icon className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 className="text-xl font-bold">{v.title}</h3>
+                    <p className="mt-2 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">{v.description}</p>
+                  </div>
+                </Reveal>
+              ))}
+            </div>
+          </Wrap>
+        </section>
 
-      <section className="py-24 bg-blue-600 px-4 sm:px-6 lg:px-8 text-center">
-        <div className="max-w-2xl mx-auto">
-          <h2 className="text-4xl font-bold text-white mb-4">Ready to grow your social presence?</h2>
-          <p className="text-blue-100 mb-8">Create a free account and try SocioVik today.</p>
-          <Button size="lg" className="bg-white text-blue-600 hover:bg-blue-50" asChild>
-            <Link href="/signup">Get started for free <ArrowRight className="ml-2 w-4 h-4" /></Link>
-          </Button>
-        </div>
-      </section>
+        <ClosingCta
+          title="Ready to grow your social presence?"
+          text="Create a free account and try SocioVik today."
+          actions={
+            <Button size="lg" asChild>
+              <Link href="/signup">Get started for free <ArrowRight className="ml-2 h-4 w-4" /></Link>
+            </Button>
+          }
+        />
+      </main>
 
       <Footer />
     </div>

@@ -5,14 +5,19 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { PLATFORM_PUBLISH_CONFIG } from '@/lib/publish';
-import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { FileText, Trash2, Edit3, Check, X, Copy, Loader2, Send, Clock, RefreshCw, Search, CheckCircle } from 'lucide-react';
+import { FileText, Trash2, Edit3, Check, X, Copy, Send, Clock, RefreshCw, Search, CheckCircle, ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { MotionList } from '@/components/ux/motion-list';
+import { Spinner } from '@/components/ux/spinner';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { ContentCard, ContentAction, actionClass } from '@/components/content/content-card';
 
 interface Draft {
   id: string;
@@ -107,7 +112,7 @@ export default function DraftsPage() {
     if (error) { toast({ title: 'Error saving', description: error.message, variant: 'destructive' }); return; }
     setDrafts((prev) => prev.map((d) => d.id === id ? { ...d, content: editContent, title: editTitle, status: 'ready' } : d));
     setEditingId(null);
-    toast({ title: 'Draft saved' });
+    toast({ title: 'Draft saved', variant: 'success' });
   };
 
   const handleDelete = async (id: string) => {
@@ -182,7 +187,7 @@ export default function DraftsPage() {
     });
     setBusyId(null);
     if (error) { showError('Could not request approval', error.message); return; }
-    toast({ title: 'Approval requested', description: 'Follow it on the Approvals page.' });
+    toast({ title: 'Approval requested', variant: 'success', description: 'Follow it on the Approvals page.' });
   };
 
   const handleBulkDelete = async () => {
@@ -205,33 +210,31 @@ export default function DraftsPage() {
   });
 
   return (
-    <div className="p-6 lg:p-8 max-w-5xl animate-fade-in space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-blue-600" /> Drafts
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">{drafts.length} draft{drafts.length !== 1 ? 's' : ''} · Auto-saves while editing</p>
-        </div>
-        <div className="flex gap-2">
-          {selected.size > 0 && (
-            <Button variant="outline" size="sm" className="h-9 border-red-200 text-red-600 text-xs" onClick={handleBulkDelete}>
-              <Trash2 className="w-3.5 h-3.5 mr-1" />Delete {selected.size}
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Drafts"
+        description={<>{drafts.length} draft{drafts.length !== 1 ? 's' : ''} · Auto-saves while editing</>}
+        actions={
+          <>
+            {selected.size > 0 && (
+              <Button variant="outline" onClick={handleBulkDelete} className="border-destructive/40 text-destructive hover:bg-destructive-soft hover:text-destructive">
+                <Trash2 className="mr-1.5 h-4 w-4" />Delete {selected.size}
+              </Button>
+            )}
+            <Button asChild>
+              <Link href="/dashboard/publish/compose"><Edit3 className="mr-1.5 h-4 w-4" />New Draft</Link>
             </Button>
-          )}
-          <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" asChild>
-            <Link href="/dashboard/publish/compose"><Edit3 className="w-4 h-4 mr-1.5" />New Draft</Link>
-          </Button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
-      <div className="flex gap-3">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search drafts…" className="pl-9 h-9 border-gray-200 text-sm" />
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row">
+        <div className="relative flex-1 sm:max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search drafts…" aria-label="Search drafts" className="h-10 pl-9 text-sm" />
         </div>
         <Select value={filterPlatform} onValueChange={setFilterPlatform}>
-          <SelectTrigger className="h-9 w-40 border-gray-200 text-sm"><SelectValue placeholder="All platforms" /></SelectTrigger>
+          <SelectTrigger className="h-10 w-full text-sm sm:w-48"><SelectValue placeholder="All platforms" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All platforms</SelectItem>
             {Object.entries(PLATFORM_PUBLISH_CONFIG).map(([p, m]) => <SelectItem key={p} value={p}>{m.label}</SelectItem>)}
@@ -240,101 +243,102 @@ export default function DraftsPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+        <div className="flex justify-center py-16"><Spinner label="Loading drafts" className="h-6 w-6" /></div>
       ) : loadError ? (
-        <div role="alert" className="text-center py-12 bg-red-50 rounded-2xl border border-red-100 px-6">
-          <p className="text-sm font-medium text-red-700">Could not load your drafts</p>
-          <p className="text-xs text-red-600 mt-1">{loadError}</p>
-        </div>
+        <ErrorState title="Could not load your drafts" message={loadError} />
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <FileText className="w-12 h-12 text-gray-200 mb-3" />
-          <p className="text-sm font-semibold text-gray-700 mb-1">No drafts yet</p>
-          <p className="text-xs text-gray-400 mb-4">Start composing to auto-save your work as drafts.</p>
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" asChild>
-            <Link href="/dashboard/publish/compose"><Edit3 className="w-4 h-4 mr-1.5" />Start Composing</Link>
-          </Button>
-        </div>
+        <EmptyState
+          icon={FileText}
+          title={drafts.length === 0 ? 'No drafts yet' : 'No drafts match your search'}
+          description={drafts.length === 0 ? 'Start composing to auto-save your work as drafts.' : 'Try a different search or platform.'}
+          actionLabel={drafts.length === 0 ? 'Start Composing' : undefined}
+          actionHref={drafts.length === 0 ? '/dashboard/publish/compose' : undefined}
+        />
       ) : (
-        <div className="space-y-3">
+        <MotionList className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {filtered.map((draft) => {
             const pc = PLATFORM_PUBLISH_CONFIG[draft.platform];
             const isEditing = editingId === draft.id;
 
-            return (
-              <div key={draft.id} className={`bg-white border rounded-xl transition-all ${isEditing ? 'border-blue-200 shadow-sm' : 'border-gray-100 hover:shadow-sm'}`}>
-                {isEditing ? (
-                  /* Edit mode */
-                  <div className="p-4 space-y-3">
+            if (isEditing) {
+              return (
+                <ContentCard key={draft.id} highlighted className="lg:col-span-2">
+                  <div className="space-y-3">
                     <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)}
-                      placeholder="Draft title…" className="h-9 border-gray-200 text-sm font-medium" />
-                    <textarea value={editContent} onChange={(e) => setEditContent(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[120px]" />
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-gray-400 flex items-center gap-1">
-                        {saveState === 'saving' ? <><RefreshCw className="w-3 h-3 animate-spin opacity-60" />Saving…</>
-                          : saveState === 'saved' ? <><Check className="w-3 h-3" />Saved</>
-                          : saveState === 'error' ? <span className="text-red-600">Auto-save failed. Use Save to try again.</span>
+                      placeholder="Draft title…" aria-label="Draft title" className="h-10 text-sm font-medium" />
+                    <textarea value={editContent} onChange={(e) => setEditContent(e.target.value)} aria-label="Draft content"
+                      className="min-h-[140px] w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        {saveState === 'saving' ? <><RefreshCw className="h-3 w-3 animate-spin" />Saving…</>
+                          : saveState === 'saved' ? <><Check className="h-3 w-3 text-success" />Saved</>
+                          : saveState === 'error' ? <span className="text-destructive">Auto-save failed. Use Save to try again.</span>
                           : 'Changes save automatically'}
                       </span>
                       <div className="flex gap-2">
-                        <Button size="sm" variant="outline" className="h-8 border-gray-200 text-xs" onClick={() => discardEdit(draft)} disabled={saveState === 'saving'}>
-                          <X className="w-3.5 h-3.5 mr-1" />Discard
+                        <Button variant="outline" onClick={() => discardEdit(draft)} disabled={saveState === 'saving'}>
+                          <X className="mr-1.5 h-4 w-4" />Discard
                         </Button>
-                        <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => saveEdit(draft.id)} disabled={saving}>
-                          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <><Check className="w-3.5 h-3.5 mr-1" />Save</>}
+                        <Button onClick={() => saveEdit(draft.id)} pending={saving}>
+                          <Check className="mr-1.5 h-4 w-4" />Save
                         </Button>
                       </div>
                     </div>
                   </div>
-                ) : (
-                  /* View mode */
-                  <div className="flex items-start gap-3 p-4 group">
-                    <input type="checkbox" checked={selected.has(draft.id)} onChange={() => toggleSelect(draft.id)}
-                      className="w-4 h-4 mt-0.5 rounded border-gray-300 text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0" />
-                    <div className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-white text-xs flex-shrink-0"
-                      style={{ backgroundColor: pc?.color ?? '#6b7280' }}>
-                      {(draft.platform ?? 'g')[0].toUpperCase()}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <p className="text-sm font-semibold text-gray-900 truncate">{draft.title || 'Untitled draft'}</p>
-                      </div>
-                      <p className="text-xs text-gray-500 line-clamp-2">{draft.content}</p>
-                      <div className="flex items-center gap-3 mt-2">
-                        {pc && <span className="text-[10px] text-gray-400">{pc.label}</span>}
-                        <span className="text-[10px] text-gray-400 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {new Date(draft.updated_at ?? draft.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                        <Badge className="text-[10px] bg-gray-100 text-gray-500 border-0 capitalize">{draft.content_type}</Badge>
-                      </div>
-                    </div>
-                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
-                      <button onClick={() => startEdit(draft)} title="Edit"
-                        className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md"><Edit3 className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => handleCopy(draft.content, draft.id)} title="Copy"
-                        className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md">
-                        {copiedId === draft.id ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
-                      </button>
-                      <Link href={`/dashboard/publish/compose?draft=${encodeURIComponent(draft.id)}`} title="Use in post"
-                        className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-md"><Edit3 className="w-3.5 h-3.5" /></Link>
-                      <button onClick={() => handleMoveToPublish(draft)} disabled={busyId === draft.id} title="Send to Publish"
-                        className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-md"><Send className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => handleRequestApproval(draft)} disabled={busyId === draft.id} title="Request Approval"
-                        className="p-1.5 text-gray-400 hover:text-purple-600 hover:bg-purple-50 rounded-md"><CheckCircle className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => handleDuplicate(draft)} title="Duplicate"
-                        className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md"><Copy className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => handleDelete(draft.id)} title="Delete"
-                        className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-md"><Trash2 className="w-3.5 h-3.5" /></button>
-                    </div>
-                  </div>
-                )}
-              </div>
+                </ContentCard>
+              );
+            }
+
+            return (
+              <ContentCard
+                key={draft.id}
+                leading={
+                  <input type="checkbox" checked={selected.has(draft.id)} onChange={() => toggleSelect(draft.id)}
+                    aria-label={`Select ${draft.title || 'Untitled draft'}`}
+                    className="h-5 w-5 flex-shrink-0 rounded border-input accent-primary" />
+                }
+                badges={
+                  <>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-foreground">
+                      <span className="flex h-4 w-4 items-center justify-center rounded text-xs font-bold leading-none text-white"
+                        style={{ backgroundColor: pc?.color ?? '#6b7280' }} aria-hidden="true">
+                        {(draft.platform ?? 'g')[0].toUpperCase()}
+                      </span>
+                      {pc?.label ?? draft.platform}
+                    </span>
+                    <Badge variant="neutral" className="capitalize">{draft.content_type}</Badge>
+                  </>
+                }
+                title={draft.title || 'Untitled draft'}
+                meta={
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                    {new Date(draft.updated_at ?? draft.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                }
+                actions={
+                  <>
+                    <ContentAction label="Edit" icon={<Edit3 className="h-4 w-4" />} onClick={() => startEdit(draft)} />
+                    <ContentAction label={copiedId === draft.id ? 'Copied' : 'Copy'}
+                      icon={copiedId === draft.id ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
+                      onClick={() => handleCopy(draft.content, draft.id)} />
+                    <Link href={`/dashboard/publish/compose?draft=${encodeURIComponent(draft.id)}`} title="Use in post" aria-label="Use in post"
+                      className={actionClass()}><ArrowUpRight className="h-4 w-4" /></Link>
+                    <ContentAction label="Send to Publish" tone="success" icon={<Send className="h-4 w-4" />}
+                      onClick={() => handleMoveToPublish(draft)} disabled={busyId === draft.id} />
+                    <ContentAction label="Request Approval" icon={<CheckCircle className="h-4 w-4" />}
+                      onClick={() => handleRequestApproval(draft)} disabled={busyId === draft.id} />
+                    <ContentAction label="Duplicate" icon={<Copy className="h-4 w-4" />} onClick={() => handleDuplicate(draft)} />
+                    <ContentAction label="Delete" tone="destructive" icon={<Trash2 className="h-4 w-4" />} onClick={() => handleDelete(draft.id)} className="ml-auto" />
+                  </>
+                }
+              >
+                <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">{draft.content}</p>
+              </ContentCard>
             );
           })}
-        </div>
+        </MotionList>
       )}
-    </div>
+    </PageContainer>
   );
 }

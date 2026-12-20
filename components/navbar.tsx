@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { Button } from '@/components/ui/button';
@@ -10,106 +10,149 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Menu, X, Zap, LayoutDashboard, Settings, CreditCard, LogOut } from 'lucide-react';
+import { Logo } from '@/components/ux/logo';
+import { cn } from '@/lib/utils';
+import { Menu, X, LayoutDashboard, Settings, CreditCard, LogOut } from 'lucide-react';
+import { focusOnLight } from './shell/nav-link';
 import { WorkspaceSwitcher } from './workspace-switcher';
+
+const publicLinks = [
+  { href: '/', label: 'Home' },
+  { href: '/#features', label: 'Features' },
+  { href: '/pricing', label: 'Pricing' },
+  { href: '/#how-it-works', label: 'How it works' },
+];
+
+const mobileItem = cn(
+  'block w-full rounded-lg px-3 py-3 text-left text-base font-medium text-foreground transition-colors hover:bg-muted',
+  focusOnLight
+);
 
 export function Navbar() {
   const { user, profile, signOut } = useAuth();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   const isDashboard = pathname?.startsWith('/dashboard') || pathname?.startsWith('/admin');
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 10);
-    window.addEventListener('scroll', onScroll);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   // Close mobile menu on route change
   useEffect(() => { setMobileOpen(false); }, [pathname]);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      // An open workspace menu or dialog handles Escape first.
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      setMobileOpen(false);
+      toggleRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+
+  // Links to a section of the current page do not change the route, so they close the menu themselves.
+  const closeMobile = () => setMobileOpen(false);
+
   const initials = profile?.full_name
     ? profile.full_name.split(' ').filter(Boolean).map((n) => n[0]).join('').toUpperCase().slice(0, 2)
     : user?.email?.[0]?.toUpperCase() ?? 'U';
 
   return (
-    <header className={`fixed top-0 left-0 right-0 z-50 transition-all duration-200 ${
-      scrolled ? 'bg-white/95 backdrop-blur-sm shadow-sm border-b border-gray-100' : 'bg-white'
-    }`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-2 font-bold text-xl text-blue-600">
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-              <Zap className="w-5 h-5 text-white" />
-            </div>
-            SocioVik
-          </Link>
+    <header className={cn(
+      'fixed left-0 right-0 top-0 z-50 border-b bg-background transition-[border-color,box-shadow] duration-200',
+      scrolled || mobileOpen ? 'border-border shadow-card' : 'border-transparent'
+    )}>
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="flex h-16 items-center justify-between gap-6">
+          <Logo href="/" />
 
           {/* Center: public nav (hidden on dashboard) or workspace switcher */}
           {isDashboard && user ? (
-            <div className="hidden md:flex items-center">
+            <div className="hidden items-center md:flex">
               <WorkspaceSwitcher />
             </div>
           ) : (
-            <nav className="hidden md:flex items-center gap-6" aria-label="Main navigation">
-              <Link href="/"            className="text-sm text-gray-600 hover:text-gray-900 transition-colors">Home</Link>
-              <Link href="/#features"   className="text-sm text-gray-600 hover:text-gray-900 transition-colors">Features</Link>
-              <Link href="/pricing"     className="text-sm text-gray-600 hover:text-gray-900 transition-colors">Pricing</Link>
-              <Link href="/#how-it-works" className="text-sm text-gray-600 hover:text-gray-900 transition-colors">How it works</Link>
+            <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
+              {publicLinks.map((link) => {
+                const active = pathname === link.href;
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'relative rounded-lg px-3 py-2 text-sm transition-colors after:absolute after:inset-x-3 after:bottom-1 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-primary after:transition-transform after:duration-250 after:ease-out-soft hover:after:scale-x-100',
+                      focusOnLight,
+                      active
+                        ? 'font-semibold text-primary after:scale-x-100'
+                        : 'font-medium text-foreground hover:text-primary'
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                );
+              })}
             </nav>
           )}
 
           {/* Right: account or auth buttons */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden items-center gap-2 md:flex">
             {user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
-                    className="flex items-center gap-2 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                    type="button"
+                    className={cn('flex items-center rounded-full transition-opacity hover:opacity-90', focusOnLight)}
                     aria-label="Account menu"
                   >
-                    <Avatar className="w-8 h-8">
-                      <AvatarImage src={profile?.avatar_url} />
-                      <AvatarFallback className="bg-blue-100 text-blue-700 text-xs font-semibold">{initials}</AvatarFallback>
+                    <Avatar className="h-10 w-10">
+                      <AvatarImage src={profile?.avatar_url} alt="" />
+                      <AvatarFallback className="bg-accent text-sm font-semibold text-accent-foreground">{initials}</AvatarFallback>
                     </Avatar>
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  <div className="px-3 py-2">
-                    <p className="text-sm font-medium text-gray-900 truncate">{profile?.full_name || 'User'}</p>
-                    <p className="text-xs text-gray-500 truncate">{user.email}</p>
+                <DropdownMenuContent align="end" sideOffset={8} className="w-60 rounded-xl p-1.5 shadow-float">
+                  <div className="px-2 py-2">
+                    <p className="truncate text-sm font-semibold text-foreground">{profile?.full_name || 'User'}</p>
+                    <p className="truncate text-xs text-muted-foreground">{user.email}</p>
                   </div>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem asChild>
                     <Link href="/dashboard" className="cursor-pointer">
-                      <LayoutDashboard className="w-4 h-4 mr-2" />Dashboard
+                      <LayoutDashboard className="mr-2 h-4 w-4" />Dashboard
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/billing" className="cursor-pointer">
-                      <CreditCard className="w-4 h-4 mr-2" />Billing
+                      <CreditCard className="mr-2 h-4 w-4" />Billing
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link href="/settings" className="cursor-pointer">
-                      <Settings className="w-4 h-4 mr-2" />Settings
+                      <Settings className="mr-2 h-4 w-4" />Settings
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={signOut} className="text-red-600 cursor-pointer">
-                    <LogOut className="w-4 h-4 mr-2" />Sign out
+                  <DropdownMenuItem onClick={signOut} className="cursor-pointer text-destructive focus:text-destructive">
+                    <LogOut className="mr-2 h-4 w-4" />Sign out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : (
               <>
-                <Button variant="ghost" size="sm" asChild>
+                <Button variant="ghost" asChild>
                   <Link href="/login">Sign in</Link>
                 </Button>
-                <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white" asChild>
+                <Button asChild>
                   <Link href="/signup">Get started free</Link>
                 </Button>
               </>
@@ -118,43 +161,63 @@ export function Navbar() {
 
           {/* Mobile menu toggle */}
           <button
-            className="md:hidden p-2 rounded-md text-gray-600 hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+            ref={toggleRef}
+            type="button"
+            className={cn(
+              '-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-muted md:hidden',
+              focusOnLight
+            )}
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
             aria-controls="mobile-nav"
           >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileOpen ? <X key="close" className="h-5 w-5 animate-scale-in" /> : <Menu key="open" className="h-5 w-5 animate-scale-in" />}
           </button>
         </div>
       </div>
 
       {/* Mobile nav */}
       {mobileOpen && (
-        <div id="mobile-nav" className="md:hidden bg-white border-t border-gray-100 px-4 py-4 space-y-3" role="navigation" aria-label="Mobile navigation">
+        <div
+          id="mobile-nav"
+          className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t duration-250 ease-out-soft animate-in fade-in-0 slide-in-from-top-2 border-border bg-background px-3 pb-5 pt-2 md:hidden"
+          role="navigation"
+          aria-label="Mobile navigation"
+        >
           {isDashboard && user ? (
-            <div className="pb-2">
+            <div className="px-1 py-2">
               <WorkspaceSwitcher />
             </div>
           ) : (
-            <>
-              <Link href="/"             className="block text-sm text-gray-600 py-2">Home</Link>
-              <Link href="/#features"    className="block text-sm text-gray-600 py-2">Features</Link>
-              <Link href="/pricing"      className="block text-sm text-gray-600 py-2">Pricing</Link>
-              <Link href="/#how-it-works" className="block text-sm text-gray-600 py-2">How it works</Link>
-            </>
+            publicLinks.map((link) => {
+              const active = pathname === link.href;
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  onClick={closeMobile}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(mobileItem, active && 'font-semibold text-primary')}
+                >
+                  {link.label}
+                </Link>
+              );
+            })
           )}
-          {user ? (
-            <>
-              <Link href="/dashboard" className="block text-sm text-gray-600 py-2">Dashboard</Link>
-              <button onClick={signOut} className="block text-sm text-red-600 py-2 w-full text-left">Sign out</button>
-            </>
-          ) : (
-            <div className="flex flex-col gap-2 pt-2">
-              <Button variant="outline" size="sm" asChild><Link href="/login">Sign in</Link></Button>
-              <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white" asChild><Link href="/signup">Get started free</Link></Button>
-            </div>
-          )}
+          <div className="mt-2 border-t border-border pt-2">
+            {user ? (
+              <>
+                <Link href="/dashboard" onClick={closeMobile} className={mobileItem}>Dashboard</Link>
+                <button type="button" onClick={signOut} className={cn(mobileItem, 'text-destructive')}>Sign out</button>
+              </>
+            ) : (
+              <div className="flex flex-col gap-2 px-1 pt-2">
+                <Button variant="outline" size="lg" asChild><Link href="/login" onClick={closeMobile}>Sign in</Link></Button>
+                <Button size="lg" asChild><Link href="/signup" onClick={closeMobile}>Get started free</Link></Button>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </header>

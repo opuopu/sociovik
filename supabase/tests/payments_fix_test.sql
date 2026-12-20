@@ -1,4 +1,5 @@
--- Tests for apply_payment_event in 20261215210000_payments_fix.sql.
+-- Tests for apply_payment_event in 20261215210000_payments_fix.sql and the
+-- renewal tokens in 20261220100000_renewal_tokens.sql.
 -- Always ends by raising an exception that carries the results, so nothing is ever saved.
 CREATE TEMP TABLE t_results (name text, ok boolean, detail text);
 INSERT INTO auth.users (id, email, email_confirmed_at, aud, role) VALUES
@@ -93,16 +94,25 @@ BEGIN
     pg_temp.paid('renew', 'pay_paytest_1', t1, 99900), s1, 'active', 'pay_paytest_1'), 11), 'error 23505');
   PERFORM pg_temp.eq('same payment adds no second credit', pg_temp.state(a), 'essential/25500/1');
 
-  -- Renew: the monthly credits (8500) are due after 30 days.
-  UPDATE public.users_profile SET last_monthly_reset = t1 WHERE id = a;
+  -- Renew: every new payment adds the monthly credits (8500), also after a 28-day month.
+  UPDATE public.users_profile SET last_monthly_reset = now() - interval '28 days', tokens_used_this_month = 700 WHERE id = a;
   PERFORM pg_temp.eq('renew applied', pg_temp.apply('evt_paytest_2', pg_temp.paid('renew', 'pay_paytest_2', t2, 99900), s1, 'active', 'pay_paytest_1'), 'applied');
   PERFORM pg_temp.eq('renew adds the monthly credits', pg_temp.state(a), 'essential/34000/2');
+  PERFORM pg_temp.eq('renew starts a new month', (SELECT tokens_used_this_month || '/' || (last_monthly_reset = now())
+    FROM public.users_profile WHERE id = a), '0/true');
+  PERFORM pg_temp.eq('renew writes the credit change', (SELECT tokens_delta || '/' || balance_after || '/' || plan
+    FROM public.token_ledger WHERE user_id = a AND source = 'monthly_reset'), '8500/34000/essential');
   PERFORM pg_temp.eq('renew repeated is a duplicate', pg_temp.apply('evt_paytest_2', pg_temp.paid('renew', 'pay_paytest_2', t2, 99900), s1, 'active', 'pay_paytest_2'), 'duplicate');
+  PERFORM pg_temp.eq('renew repeated adds nothing', pg_temp.state(a), 'essential/34000/2');
+  PERFORM pg_temp.eq('renew payment under a new event is refused', left(pg_temp.apply('evt_paytest_2c',
+    pg_temp.paid('renew', 'pay_paytest_2', t2, 99900), s1, 'active', 'pay_paytest_2'), 11), 'error 23505');
+  PERFORM pg_temp.eq('refused renew adds nothing', pg_temp.state(a), 'essential/34000/2');
+  -- Another payment that arrives late is still a paid month.
   PERFORM pg_temp.eq('late renewal is applied', pg_temp.apply('evt_paytest_2b',
     pg_temp.paid('renew', 'pay_paytest_old', t2 - interval '10 days', 99900), s1, 'active', 'pay_paytest_2'), 'applied');
   PERFORM pg_temp.eq('late renewal does not move the dates back', (SELECT razorpay_payment_id || '/' || (paid_at = t2) || '/'
     || (current_period_start = t2) || '/' || (current_period_end = t2 + interval '30 days') FROM public.subscriptions WHERE id = s1), 'pay_paytest_2/true/true/true');
-  PERFORM pg_temp.eq('credits after all renewals', pg_temp.state(a), 'essential/34000/2');
+  PERFORM pg_temp.eq('credits after all renewals', pg_temp.state(a), 'essential/42500/3');
 
   -- Pause and resume.
   PERFORM pg_temp.eq('pause applied', pg_temp.apply('evt_paytest_p', '{"kind":"set_status","status":"paused"}', s1, 'active', 'pay_paytest_2'), 'applied');
@@ -122,26 +132,30 @@ BEGIN
   PERFORM pg_temp.eq('stale other plans raised', pg_temp.apply('evt_paytest_3', act, s2, 'pending', NULL), 'error P0001 stale_state');
   PERFORM pg_temp.eq('stale event is not saved, so it can be sent again',
     (SELECT count(*)::text FROM public.payment_events WHERE event_id = 'evt_paytest_3'), '0');
-  PERFORM pg_temp.eq('stale changes nothing', pg_temp.state(a), 'essential/34000/2');
+  PERFORM pg_temp.eq('stale changes nothing', pg_temp.state(a), 'essential/42500/3');
 
   -- Upgrade, then the old plan's cancellation arrives.
   PERFORM pg_temp.eq('upgrade applied', pg_temp.apply('evt_paytest_3', act, s2, 'pending', NULL, ARRAY[s1]), 'applied');
-  PERFORM pg_temp.eq('upgrade gives plan and credits', pg_temp.state(a), 'ultimate/180000/3');
+  PERFORM pg_temp.eq('upgrade gives plan and credits', pg_temp.state(a), 'ultimate/180000/4');
   PERFORM pg_temp.eq('old plan is replaced and waits for provider cancel',
     (SELECT status || '/' || gateway_cancel_pending FROM public.subscriptions WHERE id = s1), 'cancelled/true');
   PERFORM pg_temp.eq('old plan cancel recorded',
     pg_temp.apply('evt_paytest_4', '{"kind":"ignore","reason":"already_ended"}', s1, 'cancelled', 'pay_paytest_2', ARRAY[s2]), 'applied');
   PERFORM pg_temp.eq('old plan cancel with a wrong downgrade flag',
     pg_temp.apply('evt_paytest_4b', '{"kind":"end","status":"cancelled","downgrade":true}', s1, 'cancelled', 'pay_paytest_2', ARRAY[s2]), 'applied');
-  PERFORM pg_temp.eq('old plan cancel does not downgrade', pg_temp.state(a), 'ultimate/180000/3');
+  PERFORM pg_temp.eq('old plan cancel does not downgrade', pg_temp.state(a), 'ultimate/180000/4');
   PERFORM pg_temp.eq('new plan is still active', (SELECT status FROM public.subscriptions WHERE id = s2), 'active');
 
   -- The current plan ends.
   PERFORM pg_temp.eq('end applied', pg_temp.apply('evt_paytest_5', '{"kind":"end","status":"cancelled","downgrade":true}', s2, 'active', 'pay_paytest_3'), 'applied');
-  PERFORM pg_temp.eq('end moves the user to free', pg_temp.state(a), 'free/150/4');
+  PERFORM pg_temp.eq('end moves the user to free', pg_temp.state(a), 'free/150/5');
   PERFORM pg_temp.eq('end writes the real credit change', (SELECT tokens_delta::text FROM public.token_ledger
     WHERE user_id = a AND source = 'admin_adjustment'), '-179850');
   PERFORM pg_temp.eq('end saves the status', (SELECT status || '/' || (cancelled_at IS NOT NULL) FROM public.subscriptions WHERE id = s2), 'cancelled/true');
+
+  PERFORM pg_temp.eq('token function closed to app users', has_function_privilege('authenticated', 'public.monthly_token_reset(uuid)', 'EXECUTE')
+    || '/' || has_function_privilege('anon', 'public.monthly_token_reset(uuid)', 'EXECUTE')
+    || '/' || has_function_privilege('service_role', 'public.monthly_token_reset(uuid)', 'EXECUTE'), 'false/false/true');
 
   -- A rejected event can be sent again after a repair.
   PERFORM pg_temp.eq('reject recorded', pg_temp.apply('evt_paytest_6', '{"kind":"reject","reason":"amount_mismatch"}', s3, 'pending', NULL), 'applied');

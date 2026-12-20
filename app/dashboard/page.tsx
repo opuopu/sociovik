@@ -4,17 +4,25 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase, PLAN_CONFIG } from '@/lib/supabase';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import Link from 'next/link';
 import {
-  Zap, TrendingUp, Calendar, Globe, ArrowUpRight, Plus, Clock,
+  Zap, Calendar, Globe, ArrowUpRight, Plus, Clock,
   BarChart3, Sparkles, ChevronRight, Send, RefreshCw, CheckSquare,
-  Users, FolderOpen, Building, AlertCircle
+  CheckCircle, FolderOpen, Building, AlertCircle, type LucideIcon,
 } from 'lucide-react';
-import { SkeletonStatsRow, SkeletonList } from '@/components/ux/skeleton';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { SectionHeading } from '@/components/ux/section-heading';
+import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { Skeleton, SkeletonList } from '@/components/ux/skeleton';
+import { CountUp } from '@/components/ux/count-up';
+import { LoadingSwap } from '@/components/ux/loading-swap';
 
 interface DashboardStats {
   totalGenerations: number;
@@ -24,14 +32,52 @@ interface DashboardStats {
 }
 
 const PLATFORM_BADGE: Record<string, { label: string; bg: string; text: string }> = {
-  twitter:   { label: 'X',   bg: 'bg-gray-100',   text: 'text-gray-800' },
+  twitter:   { label: 'X',   bg: 'bg-muted',   text: 'text-foreground' },
   instagram: { label: 'IG',  bg: 'bg-pink-50',     text: 'text-pink-700' },
-  linkedin:  { label: 'LI',  bg: 'bg-blue-50',     text: 'text-blue-700' },
-  facebook:  { label: 'FB',  bg: 'bg-blue-50',     text: 'text-blue-600' },
+  linkedin:  { label: 'LI',  bg: 'bg-info-soft',     text: 'text-info' },
+  facebook:  { label: 'FB',  bg: 'bg-info-soft',     text: 'text-info' },
   youtube:   { label: 'YT',  bg: 'bg-red-50',      text: 'text-red-600' },
-  tiktok:    { label: 'TT',  bg: 'bg-gray-100',    text: 'text-gray-700' },
-  general:   { label: '✦',   bg: 'bg-gray-100',    text: 'text-gray-500' },
+  tiktok:    { label: 'TT',  bg: 'bg-muted',    text: 'text-foreground' },
+  general:   { label: '',    bg: 'bg-accent',      text: 'text-accent-foreground' },
 };
+
+// ── Shared pieces ─────────────────────────────────────────────────────────────
+
+const ATTENTION_TONES = {
+  warning: { box: 'border-warning/25 bg-warning-soft', icon: 'text-warning' },
+  info: { box: 'border-info/25 bg-info-soft', icon: 'text-info' },
+  destructive: { box: 'border-destructive/25 bg-destructive-soft', icon: 'text-destructive' },
+} as const;
+
+function AttentionItem({ icon: Icon, tone, title, children, action }: {
+  icon: LucideIcon;
+  tone: keyof typeof ATTENTION_TONES;
+  title: React.ReactNode;
+  children?: React.ReactNode;
+  action: React.ReactNode;
+}) {
+  const styles = ATTENTION_TONES[tone];
+  return (
+    <div className={`flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center ${styles.box}`}>
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${styles.icon}`} aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">{title}</p>
+          {children && <p className="mt-0.5 break-words text-sm text-foreground/80">{children}</p>}
+        </div>
+      </div>
+      <div className="shrink-0 pl-8 sm:pl-0">{action}</div>
+    </div>
+  );
+}
+
+function ViewAll({ href }: { href: string }) {
+  return (
+    <Button variant="ghost" className="-mr-3 px-3 text-primary" asChild>
+      <Link href={href}>View all <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden="true" /></Link>
+    </Button>
+  );
+}
 
 // ── Client Dashboard ──────────────────────────────────────────────────────────
 
@@ -53,7 +99,7 @@ function ClientDashboard() {
     setError(null);
     const [acctRes, apprRes, pendRes, okRes] = await Promise.all([
       supabase.from('social_accounts').select('*').eq('user_id', user.id).eq('is_active', true),
-      supabase.from('approval_workflows').select('*').eq('workspace_id', workspace.id).in('status', ['pending_review','needs_changes','approved']).order('created_at', { ascending: false }).limit(5),
+      supabase.from('approval_workflows').select('*').eq('workspace_id', workspace.id).eq('status', 'pending_review').order('created_at', { ascending: false }).limit(5),
       supabase.from('approval_workflows').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'pending_review'),
       supabase.from('approval_workflows').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'approved'),
     ]);
@@ -74,25 +120,26 @@ function ClientDashboard() {
 
   if (loading) {
     return (
-      <div className="p-6 lg:p-8 max-w-7xl">
-        <div className="h-8 w-48 bg-gray-200 rounded-lg animate-pulse mb-6" />
-        <SkeletonStatsRow count={3} />
-      </div>
+      <PageContainer>
+        <Skeleton className="mb-3 h-8 w-48" />
+        <Skeleton className="mb-8 h-4 w-64" />
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <Skeleton className="col-span-2 h-40 rounded-xl" />
+          <Skeleton className="h-40 rounded-xl" />
+          <Skeleton className="h-40 rounded-xl" />
+        </div>
+        <Card><SkeletonList count={4} /></Card>
+      </PageContainer>
     );
   }
 
   if (error) {
     return (
-      <div className="p-6 lg:p-8 max-w-3xl">
-        <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-xl">
-          <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-red-700">Could not load your dashboard</p>
-            <p className="text-xs text-red-600 mt-0.5">{error}</p>
-          </div>
-          <Button variant="outline" size="sm" className="h-8 text-xs border-red-200" onClick={load}>Try again</Button>
-        </div>
-      </div>
+      <PageContainer>
+        <Card>
+          <ErrorState title="Could not load your dashboard" message={error} onRetry={load} />
+        </Card>
+      </PageContainer>
     );
   }
 
@@ -100,138 +147,116 @@ function ClientDashboard() {
 
   if (!hasAccounts) {
     return (
-      <div className="p-6 lg:p-8 max-w-3xl animate-fade-in">
-        <div className="flex flex-col lg:flex-row items-center gap-8 py-12">
-          <div className="flex-1">
-            <h1 className="text-3xl font-bold text-gray-900 mb-3">
-              Hey, <span className="text-blue-600">{firstName}</span>
-            </h1>
-            <p className="text-gray-600 text-base leading-relaxed mb-6">
+      <PageContainer className="animate-fade-up">
+        <Card className="grid overflow-hidden md:grid-cols-5">
+          <div className="p-6 sm:p-10 md:col-span-3">
+            <h1 className="text-2xl font-bold text-foreground">Hey, {firstName}</h1>
+            <p className="mb-6 mt-3 max-w-lg text-base leading-relaxed text-muted-foreground">
               Welcome to SocioVik. This dashboard will display your scheduled content, approved posts and analytics.
               Connect your first social account to begin.
             </p>
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-10 px-5" asChild>
+            <Button size="lg" asChild>
               <Link href="/dashboard/accounts">
-                <Plus className="w-4 h-4 mr-2" /> Connect Account
+                <Plus className="mr-2 h-5 w-5" aria-hidden="true" /> Connect Account
               </Link>
             </Button>
           </div>
-          <div className="flex-shrink-0">
-            <div className="w-56 h-56 bg-gradient-to-br from-blue-50 to-blue-100 rounded-3xl flex items-center justify-center">
-              <div className="text-center">
-                <Globe className="w-20 h-20 text-blue-300 mx-auto mb-3" />
-                <p className="text-xs text-blue-400 font-medium">No accounts yet</p>
-              </div>
+          <div className="flex flex-col items-center justify-center gap-4 bg-accent p-10 text-accent-foreground md:col-span-2">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-card shadow-card">
+              <Globe className="h-9 w-9" aria-hidden="true" />
             </div>
+            <p className="text-sm font-medium">No accounts yet</p>
           </div>
-        </div>
-      </div>
+        </Card>
+      </PageContainer>
     );
   }
 
   // Connected — show client widgets
   const statusColors: Record<string, string> = {
-    pending_review: 'bg-yellow-50 text-yellow-700 border-yellow-200',
-    needs_changes:  'bg-orange-50 text-orange-700 border-orange-200',
-    approved:       'bg-green-50 text-green-700 border-green-200',
-    rejected:       'bg-red-50 text-red-700 border-red-200',
-    published:      'bg-blue-50 text-blue-700 border-blue-200',
+    pending_review: 'bg-warning-soft text-warning',
+    needs_changes:  'bg-info-soft text-info',
+    approved:       'bg-success-soft text-success',
+    rejected:       'bg-destructive-soft text-destructive',
+    published:      'bg-accent text-accent-foreground',
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl animate-fade-in">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Hey, {firstName}</h1>
-        <p className="text-gray-500 mt-1 text-sm">Here&apos;s your content overview.</p>
+    <PageContainer className="animate-fade-in">
+      <PageHeader title={`Hey, ${firstName}`} description="Here's your content overview." />
+
+      {/* The review task comes first, the numbers around it second */}
+      <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {pendingCount > 0 ? (
+          <Card className="flex flex-col justify-between gap-5 border-warning/25 col-span-2 bg-warning-soft p-5 sm:flex-row sm:items-end sm:p-6">
+            <div className="min-w-0">
+              <p className="text-5xl font-bold leading-none tabular-nums text-foreground"><CountUp id="pending-review" value={pendingCount} /></p>
+              <p className="mt-3 text-base font-semibold text-foreground">{pendingCount === 1 ? 'item is' : 'items are'} waiting for review</p>
+            </div>
+            <Button size="lg" className="shrink-0" asChild><Link href="/dashboard/approvals">Review content</Link></Button>
+          </Card>
+        ) : (
+          <Card className="flex col-span-2 items-center gap-4 p-5 sm:p-6">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-success-soft text-success">
+              <CheckCircle className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <p className="text-lg font-semibold text-foreground">No items are waiting for review</p>
+          </Card>
+        )}
+        <StatCard label="Approved Posts" value={approvedCount} icon={CheckCircle} tone="success" />
+        <StatCard label="Connected Accounts" value={accounts.length} icon={Globe} tone="primary" />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <Card className="border-gray-100 shadow-none">
-          <CardContent className="p-5">
-            <div className="w-9 h-9 bg-blue-50 rounded-lg flex items-center justify-center mb-3">
-              <Globe className="w-5 h-5 text-blue-600" />
-            </div>
-            <p className="text-2xl font-bold text-gray-900">{accounts.length}</p>
-            <p className="text-sm text-gray-500 mt-0.5">Connected Accounts</p>
-          </CardContent>
-        </Card>
-        <Card className="border-gray-100 shadow-none">
-          <CardContent className="p-5">
-            <div className="w-9 h-9 bg-yellow-50 rounded-lg flex items-center justify-center mb-3">
-              <CheckSquare className="w-5 h-5 text-yellow-600" />
-            </div>
-            <p className="text-2xl font-bold text-gray-900">
-              {pendingCount}
-            </p>
-            <p className="text-sm text-gray-500 mt-0.5">Pending Review</p>
-          </CardContent>
-        </Card>
-        <Card className="border-gray-100 shadow-none">
-          <CardContent className="p-5">
-            <div className="w-9 h-9 bg-green-50 rounded-lg flex items-center justify-center mb-3">
-              <TrendingUp className="w-5 h-5 text-green-600" />
-            </div>
-            <p className="text-2xl font-bold text-gray-900">
-              {approvedCount}
-            </p>
-            <p className="text-sm text-gray-500 mt-0.5">Approved Posts</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Approval queue */}
-      <div className="mb-6">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-gray-900">Content Awaiting Your Review</h2>
-          <Link href="/dashboard/approvals" className="text-sm text-blue-600 hover:text-blue-700 flex items-center gap-0.5">
-            View all <ArrowUpRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-        <Card className="border-gray-100 shadow-none">
-          <CardContent className="p-0">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Approval queue */}
+        <section className="min-w-0 lg:col-span-2">
+          <SectionHeading title="Content Awaiting Your Review" action={<ViewAll href="/dashboard/approvals" />} />
+          <Card className="overflow-hidden">
             {pendingApprovals.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-10 text-center px-6">
-                <CheckSquare className="w-10 h-10 text-gray-200 mb-3" />
-                <p className="text-sm text-gray-500">No content pending review</p>
-              </div>
+              <EmptyState icon={CheckSquare} title="No content pending review" />
             ) : (
-              <div className="divide-y divide-gray-50">
+              <ul className="divide-y divide-border/70">
                 {pendingApprovals.map((item) => (
-                  <div key={item.id} className="flex items-center gap-3 px-4 py-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-gray-900 truncate">{item.title}</p>
-                      <p className="text-xs text-gray-400 mt-0.5 capitalize">{item.platform || 'General'}</p>
+                  <li key={item.id} className="flex items-center gap-4 px-5 py-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-foreground">{item.title}</p>
+                      <p className="mt-0.5 text-xs capitalize text-muted-foreground">{item.platform || 'General'}</p>
                     </div>
-                    <Badge className={`text-[10px] border ${statusColors[item.status] ?? 'bg-gray-50 text-gray-600 border-gray-200'}`}>
+                    <Badge variant="neutral" className={`shrink-0 capitalize ${statusColors[item.status] ?? ''}`}>
                       {item.status.replace('_', ' ')}
                     </Badge>
-                  </div>
+                  </li>
                 ))}
-              </div>
+                {pendingCount > pendingApprovals.length && (
+                  <li className="px-5 py-3 text-sm text-muted-foreground">Showing the newest {pendingApprovals.length} of {pendingCount}</li>
+                )}
+              </ul>
             )}
-          </CardContent>
-        </Card>
-      </div>
+          </Card>
+        </section>
 
-      {/* Connected accounts */}
-      <div>
-        <h2 className="text-sm font-semibold text-gray-900 mb-3">Connected Accounts</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {accounts.map((acct: any) => (
-            <div key={acct.id} className="bg-white border border-gray-100 rounded-xl p-4 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-blue-50 flex items-center justify-center flex-shrink-0">
-                <Globe className="w-4 h-4 text-blue-600" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-gray-900 truncate">{acct.account_display_name || acct.account_username || 'Account'}</p>
-                <p className="text-xs text-gray-400 capitalize">{acct.platform}</p>
-              </div>
-              <div className="w-2 h-2 rounded-full bg-green-400" />
-            </div>
-          ))}
-        </div>
+        {/* Connected accounts */}
+        <section className="min-w-0">
+          <SectionHeading title="Connected Accounts" />
+          <Card className="overflow-hidden">
+            <ul className="divide-y divide-border/70">
+              {accounts.map((acct: any) => (
+                <li key={acct.id} className="flex items-center gap-3 px-5 py-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                    <Globe className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-foreground">{acct.account_display_name || acct.account_username || 'Account'}</p>
+                    <p className="text-xs capitalize text-muted-foreground">{acct.platform}</p>
+                  </div>
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </section>
       </div>
-    </div>
+    </PageContainer>
   );
 }
 
@@ -251,7 +276,7 @@ export default function DashboardPage() {
 
   const loadStats = async () => {
     if (!user) return;
-    setLoadError(null);
+    // An earlier error stays on screen until a load succeeds, so a retry never shows empty data.
     const [genRes, schedRes, acctRes] = await Promise.all([
       supabase.from('ai_generations').select('id, platform, generation_type, content_type, created_at', { count: 'exact' }).eq('user_id', user.id).order('created_at', { ascending: false }).limit(6),
       supabase.from('publishing_posts').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'scheduled'),
@@ -290,6 +315,7 @@ export default function DashboardPage() {
       });
     }
 
+    setLoadError(null);
     setLoadingStats(false);
   };
 
@@ -328,8 +354,7 @@ export default function DashboardPage() {
       value: tokenBank.toLocaleString('en-IN'),
       sub: `${tokenPercent}% of ${planConfig.name} allowance`,
       icon: Zap,
-      iconBg: 'bg-blue-50',
-      iconColor: 'text-blue-600',
+      tone: 'primary' as const,
       badge: planConfig.name,
       bar: tokenPercent,
     },
@@ -338,24 +363,24 @@ export default function DashboardPage() {
       value: noStats ? '—' : stats.totalGenerations.toLocaleString('en-IN'),
       sub: 'AI content pieces created',
       icon: Sparkles,
-      iconBg: 'bg-green-50',
-      iconColor: 'text-green-600',
+      tone: 'default' as const,
+      loading: loadingStats,
     },
     {
       label: 'Scheduled Posts',
       value: noStats ? '—' : stats.scheduledPosts.toLocaleString('en-IN'),
       sub: 'Queued in publishing',
       icon: Calendar,
-      iconBg: 'bg-orange-50',
-      iconColor: 'text-orange-500',
+      tone: 'default' as const,
+      loading: loadingStats,
     },
     {
       label: 'Connected Accounts',
       value: noStats ? '—' : stats.socialAccounts.toLocaleString('en-IN'),
       sub: 'Active social profiles',
       icon: Globe,
-      iconBg: 'bg-teal-50',
-      iconColor: 'text-teal-600',
+      tone: 'default' as const,
+      loading: loadingStats,
     },
   ];
 
@@ -374,218 +399,206 @@ export default function DashboardPage() {
     { href: '/dashboard/analytics', label: 'View Analytics', sub: 'Posts, platforms and followers', icon: BarChart3, variant: 'outline' as const },
   ];
 
+  const primaryAction = quickActions.find((action) => action.variant === 'primary');
+  const otherActions = quickActions.filter((action) => action.variant !== 'primary');
+
+  const agencyStats = [
+    { href: '/dashboard/clients', label: 'Clients', value: workspaceStats.clients, icon: Building },
+    { href: '/dashboard/projects', label: 'Active Projects', value: workspaceStats.projects, icon: FolderOpen },
+    { href: '/dashboard/approvals', label: 'Pending Approval', value: workspaceStats.pendingApprovals, icon: CheckSquare },
+  ];
+
+  const showApprovalsNotice = showAgencyStats && !noStats && workspaceStats.pendingApprovals > 0;
+  const showConnectNotice = showAgencyStats && !noStats && stats.socialAccounts === 0;
+  const showLowTokens = plan !== 'free' && tokenPercent < 15 && tokenBank > 0;
+
   return (
-    <div className="p-6 lg:p-8 max-w-7xl animate-fade-in">
-      {/* Header */}
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">
-            {greeting()}, {firstName}
-          </h1>
-          <p className="text-gray-500 mt-1 text-sm">
-            {workspace ? `${workspace.name} — ` : ''}Your social media command centre.
-          </p>
-        </div>
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg px-3 py-2 transition-colors disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
-      </div>
+    <PageContainer className="animate-fade-in">
+      <PageHeader
+        title={`${greeting()}, ${firstName}`}
+        description={`${workspace ? `${workspace.name} — ` : ''}Your social media command centre.`}
+        actions={
+          <>
+            {primaryAction && (
+              <Button asChild>
+                <Link href={primaryAction.href}>
+                  <primaryAction.icon className="mr-2 h-4 w-4" aria-hidden="true" />{primaryAction.label}
+                </Link>
+              </Button>
+            )}
+            <Button variant="outline" size="icon" onClick={handleRefresh} pending={refreshing} aria-label="Refresh" title="Refresh">
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </>
+        }
+      />
 
-      {loadError && (
-        <div className="mb-5 flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-xl">
-          <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-red-700">Could not load some dashboard numbers</p>
-            <p className="text-xs text-red-600 mt-0.5">{loadError}</p>
-          </div>
-          <Button variant="outline" size="sm" className="h-8 text-xs border-red-200" onClick={handleRefresh} disabled={refreshing}>Try again</Button>
-        </div>
+      {/* What needs attention */}
+      {(loadError || showApprovalsNotice || showConnectNotice || showLowTokens) && (
+        <section aria-label="Needs your attention" className="mb-6 space-y-3">
+          {loadError && (
+            <AttentionItem
+              icon={AlertCircle}
+              tone="destructive"
+              title="Could not load some dashboard numbers"
+              action={<Button variant="outline" onClick={handleRefresh} pending={refreshing}>Try again</Button>}
+            >
+              {loadError}
+            </AttentionItem>
+          )}
+          {showApprovalsNotice && (
+            <AttentionItem
+              icon={CheckSquare}
+              tone="warning"
+              title={`${workspaceStats.pendingApprovals} ${workspaceStats.pendingApprovals === 1 ? 'item is' : 'items are'} waiting for approval`}
+              action={<Button variant="outline" asChild><Link href="/dashboard/approvals">Review now</Link></Button>}
+            />
+          )}
+          {showLowTokens && (
+            <AttentionItem
+              icon={Zap}
+              tone="warning"
+              title={`Your token bank is running low (${tokenBank.toLocaleString('en-IN')} remaining).`}
+              action={<Button variant="outline" asChild><Link href="/billing">Top up now</Link></Button>}
+            />
+          )}
+          {showConnectNotice && (
+            <AttentionItem
+              icon={Globe}
+              tone="info"
+              title="No social accounts connected"
+              action={<Button variant="outline" asChild><Link href="/dashboard/accounts">Connect Account</Link></Button>}
+            >
+              Connect one to start publishing and scheduling posts.
+            </AttentionItem>
+          )}
+        </section>
       )}
 
-      {/* Agency stats row — admin/manager only */}
-      {showAgencyStats && (
-        <div className="grid grid-cols-3 gap-3 mb-5">
-          <Link href="/dashboard/clients" className="bg-white border border-gray-100 rounded-xl p-4 hover:shadow-sm hover:border-blue-100 transition-all flex items-center gap-3">
-            <div className="w-9 h-9 bg-blue-50 rounded-lg flex items-center justify-center flex-shrink-0">
-              <Building className="w-4 h-4 text-blue-600" />
-            </div>
-            <div>
-              <p className="text-xl font-bold text-gray-900">{noStats ? '—' : workspaceStats.clients}</p>
-              <p className="text-xs text-gray-500">Clients</p>
-            </div>
+      {/* Quick actions: the way into the daily work of this role */}
+      <nav aria-label="Quick actions" className={`stagger mb-6 grid gap-3 sm:gap-4 ${otherActions.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 xl:grid-cols-4'}`}>
+        {otherActions.map((action) => (
+          <Link
+            key={action.href}
+            href={action.href}
+            className={`lift group flex gap-3 rounded-xl border border-border/70 bg-card p-4 shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${otherActions.length === 3 ? 'items-center' : 'flex-col sm:flex-row sm:items-center'}`}
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+              <action.icon className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-foreground">{action.label}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{action.sub}</span>
+            </span>
           </Link>
-          <Link href="/dashboard/projects" className="bg-white border border-gray-100 rounded-xl p-4 hover:shadow-sm hover:border-blue-100 transition-all flex items-center gap-3">
-            <div className="w-9 h-9 bg-green-50 rounded-lg flex items-center justify-center flex-shrink-0">
-              <FolderOpen className="w-4 h-4 text-green-600" />
-            </div>
-            <div>
-              <p className="text-xl font-bold text-gray-900">{noStats ? '—' : workspaceStats.projects}</p>
-              <p className="text-xs text-gray-500">Active Projects</p>
-            </div>
-          </Link>
-          <Link href="/dashboard/approvals" className="bg-white border border-gray-100 rounded-xl p-4 hover:shadow-sm hover:border-orange-100 transition-all flex items-center gap-3">
-            <div className="w-9 h-9 bg-orange-50 rounded-lg flex items-center justify-center flex-shrink-0">
-              <CheckSquare className="w-4 h-4 text-orange-600" />
-            </div>
-            <div>
-              <p className="text-xl font-bold text-gray-900">{noStats ? '—' : workspaceStats.pendingApprovals}</p>
-              <p className="text-xs text-gray-500">Pending Approval</p>
-            </div>
-          </Link>
-        </div>
-      )}
+        ))}
+      </nav>
 
       {/* Stats grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <StatGrid columns={4}>
         {statCards.map((card) => (
-          <Card key={card.label} className="border-gray-100 shadow-none hover:shadow-sm hover:border-gray-200 transition-all">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between mb-3">
-                <div className={`w-9 h-9 ${card.iconBg} rounded-lg flex items-center justify-center`}>
-                  <card.icon className={`w-5 h-5 ${card.iconColor}`} />
-                </div>
-                {card.badge && (
-                  <Badge variant="secondary" className="text-xs bg-blue-50 text-blue-700 border-blue-100">
-                    {card.badge}
-                  </Badge>
-                )}
-              </div>
-              <p className="text-2xl font-bold text-gray-900">{card.value}</p>
-              <p className="text-sm text-gray-500 mt-0.5">{card.label}</p>
-              {card.bar !== undefined && (
-                <Progress value={Math.max(2, card.bar)} className="h-1 mt-2" />
-              )}
-              <p className="text-xs text-gray-400 mt-1">{card.sub}</p>
-            </CardContent>
-          </Card>
+          <StatCard
+            key={card.label}
+            label={card.badge ? (
+              <span className="flex flex-wrap items-center gap-2">{card.label}<Badge variant="info">{card.badge}</Badge></span>
+            ) : card.label}
+            value={card.value}
+            icon={card.icon}
+            tone={card.tone}
+            loading={card.loading}
+            hint={card.bar !== undefined ? (
+              <>
+                <Progress value={Math.max(2, card.bar)} className="mb-2 mt-2 h-1.5" />
+                {card.sub}
+              </>
+            ) : card.sub}
+          />
         ))}
-      </div>
+      </StatGrid>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Quick actions */}
-        <div>
-          <h2 className="text-sm font-semibold text-gray-900 mb-3">Quick Actions</h2>
-          <div className="space-y-2">
-            {quickActions.map((action) => (
-              <Link
-                key={action.href}
-                href={action.href}
-                className={`flex items-center gap-3 p-3 rounded-xl border transition-all group ${
-                  action.variant === 'primary'
-                    ? 'bg-blue-600 border-blue-600 hover:bg-blue-700 hover:border-blue-700'
-                    : 'bg-white border-gray-100 hover:border-blue-100 hover:shadow-sm'
-                }`}
-              >
-                <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                  action.variant === 'primary' ? 'bg-blue-500' : 'bg-gray-50'
-                }`}>
-                  <action.icon className={`w-4 h-4 ${action.variant === 'primary' ? 'text-white' : 'text-gray-500'}`} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className={`text-sm font-semibold truncate ${action.variant === 'primary' ? 'text-white' : 'text-gray-900'}`}>
-                    {action.label}
-                  </p>
-                  <p className={`text-xs truncate ${action.variant === 'primary' ? 'text-blue-100' : 'text-gray-400'}`}>
-                    {action.sub}
-                  </p>
-                </div>
-                <ChevronRight className={`w-4 h-4 flex-shrink-0 ${action.variant === 'primary' ? 'text-blue-200' : 'text-gray-300 group-hover:text-gray-500'}`} />
-              </Link>
-            ))}
-          </div>
-        </div>
-
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Recent generations */}
-        <div className="lg:col-span-2">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-gray-900">Recent Generations</h2>
-            <Link href="/dashboard/history" className="text-sm text-blue-600 hover:text-blue-700 flex items-center gap-0.5">
-              View all <ArrowUpRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-
-          <Card className="border-gray-100 shadow-none">
-            <CardContent className="p-0">
-              {loadingStats ? (
-                <SkeletonList count={4} />
+        <section className={`min-w-0 ${showAgencyStats ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
+          <SectionHeading title="Recent Generations" action={<ViewAll href="/dashboard/history" />} />
+          <Card className="overflow-hidden">
+            <LoadingSwap loading={loadingStats} skeleton={<SkeletonList count={4} />}>
+              {() => loadError && recentGenerations.length === 0 ? (
+                <ErrorState title="Could not load recent generations" message={loadError} onRetry={handleRefresh} />
               ) : recentGenerations.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 text-center px-6">
-                  <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center mb-3">
-                    <Sparkles className="w-6 h-6 text-blue-400" />
-                  </div>
-                  <p className="text-sm font-medium text-gray-700 mb-1">No generations yet</p>
-                  <p className="text-xs text-gray-400 mb-4">Start creating AI-powered content for your clients and campaigns.</p>
-                  <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs" asChild>
-                    <Link href="/dashboard/generate">
-                      <Sparkles className="w-3.5 h-3.5 mr-1.5" />Create your first post
-                    </Link>
-                  </Button>
-                </div>
+                <EmptyState
+                  icon={Sparkles}
+                  title="No generations yet"
+                  description="Start creating AI-powered content for your clients and campaigns."
+                  actionLabel="Create your first post"
+                  actionHref="/dashboard/generate"
+                />
               ) : (
-                <div className="divide-y divide-gray-50">
+                <div className="divide-y divide-border/70">
                   {recentGenerations.map((gen) => {
                     const pb = PLATFORM_BADGE[gen.platform] ?? PLATFORM_BADGE.general;
                     return (
                       <Link
                         key={gen.id}
                         href="/dashboard/history"
-                        className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors"
+                        className="group flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       >
-                        <div className={`w-8 h-8 rounded-lg ${pb.bg} flex items-center justify-center text-[10px] font-bold ${pb.text} flex-shrink-0`}>
-                          {pb.label}
+                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${pb.bg} ${pb.text}`} aria-hidden="true">
+                          {pb.label || <Sparkles className="h-4 w-4" />}
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-900 capitalize">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold capitalize text-foreground">
                             {(gen.generation_type || gen.content_type)?.replace('_', ' ')}
-                            <span className="text-gray-400 mx-1 font-normal">·</span>
-                            <span className="text-gray-500 font-normal capitalize">{gen.platform}</span>
+                            <span className="mx-1.5 font-normal text-muted-foreground">·</span>
+                            <span className="font-normal text-muted-foreground">{gen.platform}</span>
                           </p>
-                          <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
-                            <Clock className="w-3 h-3" />
+                          <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                            <Clock className="h-3 w-3" aria-hidden="true" />
                             {new Date(gen.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                           </p>
                         </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                       </Link>
                     );
                   })}
                 </div>
               )}
-            </CardContent>
+            </LoadingSwap>
           </Card>
-        </div>
+        </section>
+
+        {/* Workspace numbers: admins and managers only */}
+        {showAgencyStats && (
+          <section className="min-w-0">
+            <SectionHeading title="Workspace" />
+            <Card className="divide-y divide-border/70 overflow-hidden">
+              {agencyStats.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="group flex items-center gap-3 px-5 py-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <item.icon className="h-5 w-5 shrink-0 text-accent-foreground" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 text-sm font-medium text-muted-foreground">{item.label}</span>
+                  <span className="text-xl font-bold tabular-nums text-foreground">{noStats ? '—' : item.value}</span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </Link>
+              ))}
+            </Card>
+          </section>
+        )}
       </div>
 
       {plan === 'free' && (
-        <div className="mt-6 bg-gradient-to-r from-blue-600 to-blue-700 rounded-2xl p-6 text-white">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <Zap className="w-4 h-4" />
-                <p className="font-semibold">Unlock unlimited growth</p>
-              </div>
-              <p className="text-blue-100 text-sm">Upgrade to {PLAN_CONFIG.essential.name} for {PLAN_CONFIG.essential.monthlyTokens.toLocaleString('en-IN')} tokens/month and advanced AI features.</p>
-            </div>
-            <Button className="bg-white text-blue-600 hover:bg-blue-50 flex-shrink-0 font-semibold" asChild>
-              <Link href="/billing">Upgrade plan <ArrowUpRight className="ml-1.5 w-4 h-4" /></Link>
-            </Button>
+        <div className="on-dark mt-6 flex flex-col items-start justify-between gap-5 rounded-xl bg-sidebar p-6 text-sidebar-foreground sm:flex-row sm:items-center">
+          <div className="min-w-0">
+            <p className="text-lg font-semibold">Unlock unlimited growth</p>
+            <p className="mt-1 text-sm leading-relaxed text-sidebar-foreground/80">Upgrade to {PLAN_CONFIG.essential.name} for {PLAN_CONFIG.essential.monthlyTokens.toLocaleString('en-IN')} tokens/month and advanced AI features.</p>
           </div>
+          <Button variant="secondary" className="shrink-0" asChild>
+            <Link href="/billing">Upgrade plan <ArrowUpRight className="ml-1.5 h-4 w-4" aria-hidden="true" /></Link>
+          </Button>
         </div>
       )}
-
-      {plan !== 'free' && tokenPercent < 15 && tokenBank > 0 && (
-        <div className="mt-4 flex items-center gap-3 p-4 bg-orange-50 rounded-xl border border-orange-100">
-          <Zap className="w-4 h-4 text-orange-500 flex-shrink-0" />
-          <p className="text-sm text-orange-700 flex-1">
-            Your token bank is running low ({tokenBank.toLocaleString('en-IN')} remaining).{' '}
-            <Link href="/billing" className="font-semibold underline">Top up now.</Link>
-          </p>
-        </div>
-      )}
-    </div>
+    </PageContainer>
   );
 }

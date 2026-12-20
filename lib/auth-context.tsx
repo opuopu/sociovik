@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase, UserProfile } from './supabase';
 import { logger } from './logger';
@@ -9,9 +9,14 @@ interface AuthContextType {
   user: User | null;
   session: Session | null;
   profile: UserProfile | null;
+  /** True until the session is known. The profile can arrive later: see profileSettledFor. */
   loading: boolean;
+  /** The user whose profile fetch has finished, whether or not it succeeded. */
+  profileSettledFor: string | null;
+  profileFailed: boolean;
   signOut: () => Promise<void>;
-  refreshProfile: () => Promise<void>;
+  /** Resolves to false if the profile could not be read. */
+  refreshProfile: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -19,8 +24,10 @@ const AuthContext = createContext<AuthContextType>({
   session: null,
   profile: null,
   loading: true,
+  profileSettledFor: null,
+  profileFailed: false,
   signOut: async () => {},
-  refreshProfile: async () => {},
+  refreshProfile: async () => false,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -28,18 +35,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileSettledFor, setProfileSettledFor] = useState<string | null>(null);
+  const [profileFailed, setProfileFailed] = useState(false);
+  const userIdRef = useRef<string | null>(null);
 
-  const fetchProfile = async (userId: string) => {
-    const { data, error } = await supabase
-      .from('users_profile')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle();
-    if (error) {
-      setProfile(null);
-      return;
+  const applySession = (next: Session | null) => {
+    userIdRef.current = next?.user.id ?? null;
+    setSession(next);
+    setUser(next?.user ?? null);
+  };
+
+  const readProfile = async (userId: string): Promise<{ data: UserProfile | null; failed: boolean }> => {
+    try {
+      const { data, error } = await supabase
+        .from('users_profile')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle();
+      return { data: error ? null : data, failed: !!error };
+    } catch {
+      return { data: null, failed: true };
     }
+  };
+
+  const fetchProfile = async (userId: string): Promise<boolean> => {
+    const { data, failed } = await readProfile(userId);
+    if (userIdRef.current !== userId) return false; // another user signed in, or this one left
     setProfile(data);
+    setProfileFailed(failed);
+    setProfileSettledFor(userId);
 
     // Check and reset tokens if needed (daily for free, monthly for paid)
     if (data) {
@@ -50,36 +74,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           } else if (resetResult?.reset) {
             // Re-fetch profile to get fresh token count
             supabase.from('users_profile').select('*').eq('id', userId).maybeSingle()
-              .then(({ data: fresh }) => { if (fresh) setProfile(fresh); });
+              .then(({ data: fresh }) => { if (fresh && userIdRef.current === userId) setProfile(fresh); });
           }
         });
     }
+    return !failed;
   };
 
-  const refreshProfile = async () => {
-    if (user) {
-      await fetchProfile(user.id);
-    }
-  };
+  const refreshProfile = async () => (user ? fetchProfile(user.id) : false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session }, error }) => {
       if (error) logger.error('Auth', 'getSession error', error.message);
-      setSession(session);
-      setUser(session?.user ?? null);
+      applySession(session);
       if (session?.user) fetchProfile(session.user.id);
       setLoading(false);
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
+      applySession(session);
       if (session?.user) {
         (async () => {
           await fetchProfile(session.user.id);
         })();
       } else {
         setProfile(null);
+        setProfileFailed(false);
+        setProfileSettledFor(null);
       }
       setLoading(false);
     });
@@ -92,7 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, profile, loading, signOut, refreshProfile }}>
+    <AuthContext.Provider value={{ user, session, profile, loading, profileSettledFor, profileFailed, signOut, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );

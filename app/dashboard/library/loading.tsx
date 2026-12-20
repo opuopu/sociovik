@@ -1,10 +1,11 @@
-import { SkeletonGrid } from '@/components/ux/skeleton';
+import { SkeletonGrid, Skeleton } from '@/components/ux/skeleton';
+import { PageContainer } from '@/components/ux/page-container';
 
 export default function LibraryLoading() {
   return (
-    <div className="p-6 lg:p-8 max-w-7xl">
-      <div className="h-8 w-48 bg-gray-200 rounded-lg animate-pulse mb-6" />
+    <PageContainer>
+      <Skeleton className="mb-6 h-8 w-56 rounded-lg" />
       <SkeletonGrid count={6} />
-    </div>
+    </PageContainer>
   );
 }

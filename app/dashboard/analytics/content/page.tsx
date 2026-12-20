@@ -4,20 +4,26 @@ import { useMemo, useState } from 'react';
 import { contentTypeMix, extractHashtags, hashtagFrequency, postEventDate, type PostRow } from '@/lib/real-analytics';
 import { useRealAnalytics } from '@/lib/use-real-analytics';
 import {
-  AnalyticsFilters, ChartTip, EmptyState, EngagementCard, PostMetricsLine, ErrorState, LoadingState, NotAvailableCard,
+  AnalyticsFilters, AXIS_TICK, ChartTip, CURSOR_STYLE, EmptyState, GRID_STROKE, EngagementCard, PostMetricsLine, ErrorState, AnalyticsSkeleton, NotAvailableCard, useChartMotion,
   platformColor, platformLabel,
 } from '@/components/analytics/analytics-shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { ExternalLink } from 'lucide-react';
 
 const STATUS_STYLE: Record<string, string> = {
-  published: 'bg-green-50 text-green-700',
-  scheduled: 'bg-amber-50 text-amber-700',
-  publishing: 'bg-blue-50 text-blue-700',
-  failed: 'bg-red-50 text-red-600',
-  draft: 'bg-gray-100 text-gray-600',
+  published: 'bg-success-soft text-success',
+  scheduled: 'bg-warning-soft text-warning',
+  publishing: 'bg-info-soft text-info',
+  failed: 'bg-destructive-soft text-destructive',
+  draft: 'bg-secondary text-muted-foreground',
 };
 
 function postTitle(p: PostRow): string {
@@ -27,6 +33,7 @@ function postTitle(p: PostRow): string {
 
 export default function ContentAnalyticsPage() {
   const a = useRealAnalytics();
+  const motion = useChartMotion(!a.loading && !a.error);
   const [typeFilter, setTypeFilter] = useState('all');
   const [order, setOrder] = useState<'newest' | 'oldest'>('newest');
 
@@ -45,73 +52,66 @@ export default function ContentAnalyticsPage() {
   const withHashtags = a.filtered.filter((p) => extractHashtags(p).length > 0).length;
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl space-y-6 animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Content Analytics</h1>
-          <p className="text-xs text-gray-500 mt-0.5">What you have posted, by type, platform and hashtag</p>
-        </div>
-        <AnalyticsFilters
-          platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
-          range={a.range} onRange={a.setRange}
-          customStart={a.customStart} customEnd={a.customEnd}
-          onCustomStart={a.setCustomStart} onCustomEnd={a.setCustomEnd}
-        />
-      </div>
-
-      {a.loading ? <LoadingState /> : a.error ? <ErrorState message={a.error} onRetry={a.reload} /> : a.filtered.length === 0 ? (
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Content Analytics"
+        description="What you have posted, by type, platform and hashtag"
+        actions={
+          <AnalyticsFilters
+            platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
+            range={a.range} onRange={a.setRange}
+            customStart={a.customStart} customEnd={a.customEnd}
+            onCustomStart={a.setCustomStart} onCustomEnd={a.setCustomEnd}
+          />
+        }
+      />
+      <LoadingSwap loading={a.loading} skeleton={<AnalyticsSkeleton stats={4} />}>
+      {() => a.error ? <ErrorState message={a.error} onRetry={a.reload} /> : a.filtered.length === 0 ? (
         <EmptyState title="No posts in this range" text="Change the date range or platform, or publish a post to see it here." />
       ) : (
-        <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { label: 'Posts', value: String(a.filtered.length), bg: 'bg-blue-50', color: 'text-blue-600' },
-              { label: 'Published', value: String(published), bg: 'bg-green-50', color: 'text-green-600' },
-              { label: 'Content types used', value: String(mix.length), bg: 'bg-orange-50', color: 'text-orange-500' },
-              { label: 'Posts with hashtags', value: String(withHashtags), bg: 'bg-teal-50', color: 'text-teal-600' },
-            ].map((s) => (
-              <div key={s.label} className={`${s.bg} rounded-xl p-4`}>
-                <p className={`text-xl font-bold ${s.color}`}>{s.value}</p>
-                <p className="text-xs text-gray-600 mt-0.5">{s.label}</p>
-              </div>
-            ))}
-          </div>
+        <div className="space-y-6">
+          <StatGrid columns={4}>
+            <StatCard label="Posts" value={String(a.filtered.length)} tone="primary" />
+            <StatCard label="Published" value={String(published)} tone="success" />
+            <StatCard label="Content types used" value={String(mix.length)} tone="warning" />
+            <StatCard label="Posts with hashtags" value={String(withHashtags)} tone="info" />
+          </StatGrid>
 
           <EngagementCard posts={a.filtered} metrics={a.metrics} failed={a.metricsFailed} platform={a.platform} />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <Card className="border-gray-100 shadow-none">
-              <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold text-gray-900">Posts by content type</CardTitle></CardHeader>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card>
+              <CardHeader className="pb-2"><CardTitle>Posts by content type</CardTitle></CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={mix} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                    <XAxis dataKey="type" tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} allowDecimals={false} />
-                    <Tooltip content={<ChartTip />} cursor={{ fill: '#f8fafc' }} />
-                    <Bar dataKey="count" fill="#2563eb" radius={[4, 4, 0, 0]} barSize={28} name="Posts" />
+                  <BarChart data={mix} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
+                    <XAxis dataKey="type" tick={AXIS_TICK} axisLine={false} tickLine={false} />
+                    <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <Tooltip content={<ChartTip />} cursor={CURSOR_STYLE} />
+                    <Bar dataKey="count" fill="hsl(var(--chart-1))" radius={[4, 4, 0, 0]} barSize={28} name="Posts" {...motion} />
                   </BarChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
 
-            <Card className="border-gray-100 shadow-none">
-              <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold text-gray-900">Hashtags used</CardTitle></CardHeader>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle>Hashtags used</CardTitle></CardHeader>
               <CardContent>
                 {tags.length === 0 ? (
-                  <p className="text-xs text-gray-400">No hashtags used in this range.</p>
+                  <p className="text-sm text-muted-foreground">No hashtags used in this range.</p>
                 ) : (
                   <div className="space-y-3">
                     {tags.map((h, i) => (
                       <div key={h.tag} className="flex items-center gap-3">
-                        <span className="text-xs font-bold text-gray-300 w-4">{i + 1}</span>
+                        <span className="text-sm font-bold text-muted-foreground w-4">{i + 1}</span>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between mb-1">
-                            <span className="text-xs font-semibold text-gray-700 truncate">{h.tag}</span>
-                            <span className="text-xs text-gray-400 ml-2">{h.count} {h.count === 1 ? 'post' : 'posts'}</span>
+                            <span className="text-sm font-semibold text-foreground truncate">{h.tag}</span>
+                            <span className="text-sm text-muted-foreground ml-2">{h.count} {h.count === 1 ? 'post' : 'posts'}</span>
                           </div>
-                          <div className="w-full h-1 bg-gray-100 rounded-full">
-                            <div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.round((h.count / tags[0].count) * 100)}%` }} />
+                          <div className="w-full h-1.5 bg-secondary rounded-full">
+                            <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round((h.count / tags[0].count) * 100)}%` }} />
                           </div>
                         </div>
                       </div>
@@ -122,60 +122,58 @@ export default function ContentAnalyticsPage() {
             </Card>
           </div>
 
-          <Card className="border-gray-100 shadow-none">
+          <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <CardTitle className="text-sm font-semibold text-gray-900">Posts</CardTitle>
+                <CardTitle>Posts</CardTitle>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+                  <Segmented label="Order">
                     {(['newest', 'oldest'] as const).map((o) => (
-                      <button key={o} onClick={() => setOrder(o)}
-                        className={`px-3 py-1.5 text-xs font-medium capitalize transition-colors ${order === o ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+                      <button key={o} onClick={() => setOrder(o)} aria-pressed={order === o} className={segmentItem(order === o, 'capitalize')}>
                         {o}
                       </button>
                     ))}
-                  </div>
-                  <div className="flex gap-1 flex-wrap">
+                  </Segmented>
+                  <Segmented label="Content type">
                     {['all', ...mix.map((m) => m.type)].map((t) => (
-                      <button key={t} onClick={() => setTypeFilter(t)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors capitalize ${typeFilter === t ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+                      <button key={t} onClick={() => setTypeFilter(t)} aria-pressed={typeFilter === t} className={segmentItem(typeFilter === t, 'capitalize')}>
                         {t === 'all' ? 'All' : t}
                       </button>
                     ))}
-                  </div>
+                  </Segmented>
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="p-0">
+            <CardContent className="border-t border-border p-0">
               {posts.length === 0 ? (
-                <p className="text-xs text-gray-400 px-5 py-8 text-center">No posts of this type.</p>
+                <p className="text-sm text-muted-foreground px-6 py-8 text-center">No posts of this type.</p>
               ) : (
-                <div className="divide-y divide-gray-50">
+                <div className="divide-y divide-border">
                   {posts.map((post) => {
                     const d = postEventDate(post);
                     return (
-                      <div key={post.id} className="flex items-start gap-4 px-5 py-4 hover:bg-gray-50 transition-colors">
-                        <div className="w-10 h-10 rounded-lg flex-shrink-0 flex items-center justify-center font-bold text-xs text-white"
+                      <div key={post.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-6 py-4 transition-colors hover:bg-secondary/60 sm:flex-nowrap">
+                        <div className="w-10 h-10 rounded-lg flex-shrink-0 flex items-center justify-center font-bold text-sm text-white"
                           style={{ backgroundColor: platformColor(post.platform) }}>
                           {platformLabel(post.platform)[0].toUpperCase()}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-900 truncate">{postTitle(post)}</p>
+                          <p className="text-sm font-medium text-foreground truncate">{postTitle(post)}</p>
                           <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                            <span className="text-xs text-gray-400">{platformLabel(post.platform)}</span>
-                            <Badge className={`text-[10px] border-0 capitalize ${STATUS_STYLE[post.status] ?? STATUS_STYLE.draft}`}>{post.status}</Badge>
+                            <span className="text-xs text-muted-foreground">{platformLabel(post.platform)}</span>
+                            <Badge className={`border-0 capitalize ${STATUS_STYLE[post.status] ?? STATUS_STYLE.draft}`}>{post.status}</Badge>
                             {extractHashtags(post).slice(0, 4).map((t) => (
-                              <span key={t} className="text-[10px] text-blue-600">{t}</span>
+                              <span key={t} className="text-xs text-primary">{t}</span>
                             ))}
                           </div>
                           {!a.metricsFailed && <PostMetricsLine post={post} metrics={a.metrics.get(post.id)} />}
                         </div>
-                        <div className="flex-shrink-0 text-right hidden sm:block">
-                          <Badge className="text-[10px] bg-gray-100 text-gray-600 border-0 capitalize mb-1">{post.content_type || 'unspecified'}</Badge>
-                          <p className="text-xs text-gray-400">{d ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</p>
+                        <div className="w-full flex-shrink-0 pl-14 sm:w-auto sm:pl-0 sm:text-right">
+                          <Badge className="mb-1 border-0 bg-secondary capitalize text-muted-foreground">{post.content_type || 'unspecified'}</Badge>
+                          <p className="text-xs text-muted-foreground">{d ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}</p>
                           {post.external_permalink && (
                             <a href={post.external_permalink} target="_blank" rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[10px] text-blue-600 hover:underline mt-0.5">
+                              className="mt-0.5 inline-flex items-center gap-1 text-xs text-primary hover:underline">
                               View <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
@@ -189,8 +187,9 @@ export default function ContentAnalyticsPage() {
           </Card>
 
           <NotAvailableCard title="Reach, post ranking and AI scores: not available yet" />
-        </>
+        </div>
       )}
-    </div>
+      </LoadingSwap>
+    </PageContainer>
   );
 }

@@ -26,7 +26,7 @@ export function RouteGuard({ children, require, redirectTo = '/dashboard' }: Rou
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+        <Loader2 className="w-5 h-5 animate-spin text-primary" />
       </div>
     );
   }

@@ -110,7 +110,7 @@ export const PLATFORM_PUBLISH_CONFIG: Record<string, {
   youtube:         { label: 'YouTube',          color: '#FF0000', bg: '#fff1f2', maxChars: 5000, supportsImages: false, supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
   tiktok:          { label: 'TikTok',           color: '#010101', bg: '#f9fafb', maxChars: 2200, supportsImages: false, supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: true,  supportsPolls: false },
   threads:         { label: 'Threads',          color: '#000000', bg: '#f9fafb', maxChars: 500,  supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
-  pinterest:       { label: 'Pinterest',        color: '#E60023', bg: '#fff1f2', maxChars: 500,  supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
+  pinterest:       { label: 'Pinterest',        color: '#E60023', bg: '#fff1f2', maxChars: 800,  supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
   google_business: { label: 'Google Business',  color: '#4285F4', bg: '#eff6ff', maxChars: 1500, supportsImages: true,  supportsVideos: false, supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
   telegram:        { label: 'Telegram',         color: '#229ED9', bg: '#f0f9ff', maxChars: 4096, supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: true },
   whatsapp:        { label: 'WhatsApp',         color: '#25D366', bg: '#f0fdf4', maxChars: 4096, supportsImages: true,  supportsVideos: true,  supportsCarousel: false, supportsStories: false, supportsReels: false, supportsPolls: false },
@@ -196,3 +196,87 @@ export const QUEUE_PRESETS = [
   { name: 'Weekend Queue',    description: 'Saturday and Sunday posts',     times: [{ day: 'sat', time: '11:00' }, { day: 'sun', time: '11:00' }] },
   { name: 'Evergreen Queue',  description: 'Evergreen content recycling',   times: [{ day: 'mon', time: '10:00' }, { day: 'thu', time: '15:00' }, { day: 'sun', time: '14:00' }] },
 ];
+
+// ── Text limits ───────────────────────────────────────────────────────────────
+
+/** Post text as it is stored and sent: the caption with the hashtags below it. */
+export function buildPostText(caption: string, hashtags: string): string {
+  const tags = hashtags.trim();
+  return tags ? `${caption}\n\n${tags}` : caption;
+}
+
+/** A network's own caption when custom captions are on and one was written, else the main text. */
+export function captionFor(platform: string, content: string, custom: Record<string, string>, useCustom: boolean): string {
+  return useCustom ? (custom[platform] ?? content) : content;
+}
+
+/** Caption boxes show for two or more networks, and for one that still has its own caption. */
+export function showCaptionBoxes(active: string[], custom: Record<string, string>): boolean {
+  return active.length > 1 || active.some((p) => custom[p] !== undefined);
+}
+
+export interface TextUsage {
+  length: number;
+  limit: number;
+  over: boolean;
+}
+
+/**
+ * Length and limit of `text` on one network. The server cuts the caption of a Telegram
+ * media post at 1024. LinkedIn escapes are not counted here, see textWarning.
+ */
+export function textUsage(platform: string, text: string, hasMedia = false): TextUsage {
+  const length = text.length;
+  const limit = platform === 'telegram' && hasMedia ? 1024 : PLATFORM_PUBLISH_CONFIG[platform]?.maxChars ?? 3000;
+  return { length, limit, over: length > limit };
+}
+
+/** Why `text` may not be sent to one network, or null when it fits. Longer text would be cut. */
+export function textLimitProblem(platform: string, text: string, hasMedia = false): string | null {
+  const { length, limit, over } = textUsage(platform, text, hasMedia);
+  if (!over) return null;
+  const label = PLATFORM_PUBLISH_CONFIG[platform]?.label ?? platform;
+  return `${label} allows ${limit} characters. This text has ${length}, so remove at least ${length - limit}.`;
+}
+
+/**
+ * Text that may still be sent, but could be refused. The server puts a backslash before each
+ * reserved character on LinkedIn (supabase/functions/_shared/publisher.ts), which makes it longer.
+ */
+export function textWarning(platform: string, text: string): string | null {
+  if (platform !== 'linkedin') return null;
+  const { limit, over } = textUsage(platform, text);
+  const sent = text.replace(/[\\|{}@\[\]()<>*_~]/g, '\\$&').length;
+  if (over || sent <= limit) return null;
+  return `LinkedIn may refuse this text. Symbols such as ( ) @ _ and * are sent as two characters, which makes it ${sent} of ${limit}.`;
+}
+
+/** Message for a post that worked on some accounts and failed on others. `failures` hold "name: reason". */
+export function partialResult(when: string, worked: string[], failures: string[]): { title: string; description: string } {
+  return {
+    title: `${when}: ${worked.length} of ${worked.length + failures.length} accounts`,
+    description: `Worked: ${worked.join(', ')}. Failed: ${failures.join('; ')}`,
+  };
+}
+
+// ── Calendar range ────────────────────────────────────────────────────────────
+
+/**
+ * Local dates shown by the calendar: one week (from Sunday) or one month.
+ * `from` is included and `to` is not.
+ */
+export function calendarRange(input: {
+  view: 'month' | 'week' | 'list';
+  year: number;
+  month: number;
+  today: Date;
+  weekOffset: number;
+}): { from: Date; to: Date } {
+  const { view, year, month, today, weekOffset } = input;
+  if (view !== 'week') return { from: new Date(year, month, 1), to: new Date(year, month + 1, 1) };
+  const sunday = today.getDate() - today.getDay() + weekOffset * 7;
+  return {
+    from: new Date(today.getFullYear(), today.getMonth(), sunday),
+    to: new Date(today.getFullYear(), today.getMonth(), sunday + 7),
+  };
+}

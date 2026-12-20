@@ -1,7 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { Zap, Instagram, Facebook } from 'lucide-react';
+import { Instagram, Facebook } from 'lucide-react';
+import { Logo } from '@/components/ux/logo';
+import { cn } from '@/lib/utils';
+import { focusOnDark } from './shell/nav-link';
 
 const footerLinks = {
   company: [
@@ -31,21 +34,40 @@ const socialLinks = [
   { icon: Facebook, href: 'https://www.facebook.com/profile.php?id=61592067834136', label: 'Facebook' },
 ];
 
+const footerLink = cn(
+  'rounded text-sm text-sidebar-muted underline-offset-4 transition-colors hover:text-sidebar-foreground hover:underline',
+  focusOnDark
+);
+
+interface FooterColumnProps {
+  title: string;
+  links: { label: string; href: string }[];
+}
+
+function FooterColumn({ title, links }: FooterColumnProps) {
+  return (
+    <div>
+      <h2 className="mb-5 text-base font-semibold text-sidebar-foreground">{title}</h2>
+      <ul className="space-y-3">
+        {links.map((link) => (
+          <li key={link.label}>
+            <Link href={link.href} className={footerLink}>{link.label}</Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function Footer() {
   return (
-    <footer className="bg-gray-900 text-gray-400">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-8">
-        {/* 4-column grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 mb-14">
-          {/* Column 1: Brand */}
-          <div>
-            <Link href="/" className="inline-flex items-center gap-2.5 font-bold text-xl text-white mb-4">
-              <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center flex-shrink-0">
-                <Zap className="w-4 h-4 text-white" />
-              </div>
-              SocioVik
-            </Link>
-            <p className="text-sm text-gray-500 leading-relaxed mb-6">
+    <footer className="bg-sidebar text-sidebar-foreground">
+      <div className="mx-auto max-w-7xl px-4 pb-8 pt-16 sm:px-6 lg:px-8 lg:pt-20">
+        <div className="mb-14 grid grid-cols-2 gap-x-8 gap-y-12 md:grid-cols-3 lg:grid-cols-[2fr_1fr_1fr_1fr]">
+          {/* Brand */}
+          <div className="col-span-2 md:col-span-3 lg:col-span-1 lg:pr-12">
+            <Logo href="/" tone="light" />
+            <p className="mb-6 mt-5 max-w-sm text-sm leading-relaxed text-sidebar-muted">
               AI-powered social media management for creators, marketers, and businesses. Generate, schedule, publish, and analyze — all in one place.
             </p>
             <div className="flex items-center gap-3">
@@ -56,67 +78,32 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={s.label}
-                  className="w-8 h-8 rounded-lg bg-gray-800 flex items-center justify-center hover:bg-blue-600 hover:text-white transition-colors text-gray-400"
+                  className={cn(
+                    'flex h-11 w-11 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-foreground transition-colors hover:bg-sidebar-foreground hover:text-sidebar',
+                    focusOnDark
+                  )}
                 >
-                  <s.icon className="w-3.5 h-3.5" />
+                  <s.icon className="h-5 w-5" aria-hidden="true" />
                 </a>
               ))}
             </div>
           </div>
 
-          {/* Column 2: Company */}
-          <div>
-            <h4 className="text-sm font-semibold text-white mb-5 uppercase tracking-wider">Company</h4>
-            <ul className="space-y-3">
-              {footerLinks.company.map((link) => (
-                <li key={link.label}>
-                  <Link href={link.href} className="text-sm text-gray-400 hover:text-white transition-colors">
-                    {link.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Column 3: Features */}
-          <div>
-            <h4 className="text-sm font-semibold text-white mb-5 uppercase tracking-wider">Features</h4>
-            <ul className="space-y-3">
-              {footerLinks.features.map((link) => (
-                <li key={link.label}>
-                  <Link href={link.href} className="text-sm text-gray-400 hover:text-white transition-colors">
-                    {link.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Column 4: Resources */}
-          <div>
-            <h4 className="text-sm font-semibold text-white mb-5 uppercase tracking-wider">Resources</h4>
-            <ul className="space-y-3">
-              {footerLinks.resources.map((link) => (
-                <li key={link.label}>
-                  <Link href={link.href} className="text-sm text-gray-400 hover:text-white transition-colors">
-                    {link.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <FooterColumn title="Company" links={footerLinks.company} />
+          <FooterColumn title="Features" links={footerLinks.features} />
+          <FooterColumn title="Resources" links={footerLinks.resources} />
         </div>
 
         {/* Bottom bar */}
-        <div className="pt-8 border-t border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-xs text-gray-600">
+        <div className="flex flex-col items-start justify-between gap-4 border-t border-sidebar-border pt-8 sm:flex-row sm:items-center">
+          <p className="text-sm text-sidebar-muted">
             &copy; {new Date().getFullYear()} SocioVik. All rights reserved.
           </p>
-          <div className="flex items-center gap-5 text-xs text-gray-600">
-            <Link href="/terms" className="hover:text-gray-400 transition-colors">Terms</Link>
-            <Link href="/privacy" className="hover:text-gray-400 transition-colors">Privacy</Link>
-            <Link href="/refund" className="hover:text-gray-400 transition-colors">Refunds</Link>
-            <Link href="/contact" className="hover:text-gray-400 transition-colors">Contact</Link>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <Link href="/terms" className={footerLink}>Terms</Link>
+            <Link href="/privacy" className={footerLink}>Privacy</Link>
+            <Link href="/refund" className={footerLink}>Refunds</Link>
+            <Link href="/contact" className={footerLink}>Contact</Link>
           </div>
         </div>
       </div>

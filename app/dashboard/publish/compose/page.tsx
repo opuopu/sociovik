@@ -7,13 +7,14 @@ import { supabase } from '@/lib/supabase';
 import { publishPost } from '@/lib/social';
 import {
   PLATFORM_PUBLISH_CONFIG, MEDIA_REQUIRED_PLATFORMS,
-  toLocalInputValue, localInputToUtcIso, nextFreeSlot,
+  toLocalInputValue, localInputToUtcIso, nextFreeSlot, buildPostText, captionFor, textUsage, textWarning, showCaptionBoxes, partialResult,
   type SocialAccount, type PostTemplate,
 } from '@/lib/publish';
 import { ACCEPTED_MEDIA, isVideoUrl, mediaProblems } from '@/lib/media-checks';
 import { PostingTimes } from '@/components/ai/posting-times';
 import { uploadMedia } from '@/lib/media-upload';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -21,43 +22,50 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { Skeleton } from '@/components/ux/skeleton';
+import { PlatformIcon } from '@/components/marketing/platforms';
+import { Collapse } from '@/components/ux/collapse';
+import { LoadingSwap } from '@/components/ux/loading-swap';
+import { MotionList } from '@/components/ux/motion-list';
+import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import {
-  Send, Sparkles, ChevronDown, Image as ImageIcon, Link as LinkIcon,
-  Hash, Eye, Layers, Zap, CheckCircle,
-  RefreshCw, Plus, X, Calendar, AlignLeft, Globe, User,
-  AlertCircle, Save, Copy, ArrowRight, Upload,
+  Send, ChevronDown, Image as ImageIcon, Link as LinkIcon,
+  Hash, Layers, Zap, Check, CheckCircle, Heart, MessageCircle, Share2, Repeat2, ThumbsUp,
+  Plus, X, Calendar, AlignLeft,
+  AlertCircle, Save, Upload,
 } from 'lucide-react';
 import Link from 'next/link';
 
-// ── Platform limits ────────────────────────────────────────────────────────────
-const CHAR_LIMITS: Record<string, number> = Object.fromEntries(
-  Object.entries(PLATFORM_PUBLISH_CONFIG).map(([k, v]) => [k, v.maxChars]),
-);
+const FALLBACK_COLOR = 'hsl(var(--muted-foreground))';
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 
 // ── Platform-specific mock preview ────────────────────────────────────────────
 function PlatformPreview({ platform, content, mediaUrls, accountName }: {
   platform: string; content: string; mediaUrls: string[]; accountName: string;
 }) {
   const meta = PLATFORM_PUBLISH_CONFIG[platform];
-  const truncated = content.length > 280 ? content.slice(0, 277) + '...' : content;
+  const usage = textUsage(platform, content, mediaUrls.length > 0);
 
   return (
-    <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
       {/* Mock header */}
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-100">
-        <div className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold"
-          style={{ backgroundColor: meta?.color ?? '#6b7280' }}>
+      <div className="flex items-center gap-3 px-4 py-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
+          style={{ backgroundColor: meta?.color ?? FALLBACK_COLOR }}>
           {accountName?.[0]?.toUpperCase() ?? 'A'}
         </div>
-        <div>
-          <p className="text-xs font-semibold text-gray-900">{accountName || 'Your Account'}</p>
-          <p className="text-[10px] text-gray-400">{meta?.label ?? platform} · Now</p>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-foreground">{accountName || 'Your Account'}</p>
+          <p className="text-xs text-muted-foreground">{meta?.label ?? platform} · Now</p>
         </div>
       </div>
       {/* Content */}
-      <div className="px-4 py-3">
+      <div className="px-4 pb-4">
         {mediaUrls.length > 0 ? (
-          <div className="rounded-xl overflow-hidden mb-3 bg-gray-100 aspect-square flex items-center justify-center">
+          <div className="mb-3 flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-muted">
             {isVideoUrl(mediaUrls[0]) ? (
               <video key={mediaUrls[0]} src={mediaUrls[0]} muted controls preload="metadata" className="w-full h-full object-cover" />
             ) : (
@@ -68,42 +76,89 @@ function PlatformPreview({ platform, content, mediaUrls, accountName }: {
           </div>
         ) : (
           platform === 'twitter' || platform === 'threads' ? null : (
-            <div className="rounded-xl bg-gray-50 aspect-video flex items-center justify-center mb-3">
-              <ImageIcon className="w-8 h-8 text-gray-200" />
+            <div className="mb-3 flex aspect-video items-center justify-center rounded-lg bg-muted">
+              <ImageIcon className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
             </div>
           )
         )}
-        <p className="text-xs text-gray-800 whitespace-pre-wrap leading-relaxed">
-          {content ? (platform === 'twitter' ? truncated : content) : (
-            <span className="text-gray-300 italic">Start typing to see preview…</span>
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
+          {content ? (platform === 'twitter' ? content.slice(0, usage.limit) : content) : (
+            <span className="text-muted-foreground">Start typing to see preview…</span>
           )}
         </p>
       </div>
       {/* Actions */}
-      <div className="flex items-center justify-between px-4 py-2 border-t border-gray-50">
-        {platform === 'twitter' && (
-          <div className="flex gap-4 text-[10px] text-gray-400">
-            <span>♡ 0</span><span>↩ 0</span><span>↗ 0</span>
-          </div>
-        )}
-        {platform === 'instagram' && (
-          <div className="flex gap-3 text-[10px] text-gray-400">
-            <span>♡ Like</span><span>💬 Comment</span><span>↗ Share</span>
-          </div>
-        )}
-        {platform === 'linkedin' && (
-          <div className="flex gap-3 text-[10px] text-gray-400">
-            <span>👍 Like</span><span>💬 Comment</span><span>↗ Repost</span>
-          </div>
-        )}
-      </div>
+      {platform === 'twitter' && (
+        <div className="flex gap-6 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5"><Heart className="h-4 w-4" aria-hidden="true" /> 0</span>
+          <span className="flex items-center gap-1.5"><MessageCircle className="h-4 w-4" aria-hidden="true" /> 0</span>
+          <span className="flex items-center gap-1.5"><Share2 className="h-4 w-4" aria-hidden="true" /> 0</span>
+        </div>
+      )}
+      {platform === 'instagram' && (
+        <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5"><Heart className="h-4 w-4" aria-hidden="true" /> Like</span>
+          <span className="flex items-center gap-1.5"><MessageCircle className="h-4 w-4" aria-hidden="true" /> Comment</span>
+          <span className="flex items-center gap-1.5"><Share2 className="h-4 w-4" aria-hidden="true" /> Share</span>
+        </div>
+      )}
+      {platform === 'linkedin' && (
+        <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5"><ThumbsUp className="h-4 w-4" aria-hidden="true" /> Like</span>
+          <span className="flex items-center gap-1.5"><MessageCircle className="h-4 w-4" aria-hidden="true" /> Comment</span>
+          <span className="flex items-center gap-1.5"><Repeat2 className="h-4 w-4" aria-hidden="true" /> Repost</span>
+        </div>
+      )}
       {platform === 'twitter' && content && (
-        <div className="px-4 pb-2 text-[10px]">
-          <span className={content.length > CHAR_LIMITS.twitter ? 'text-red-500 font-semibold' : 'text-gray-400'}>
-            {CHAR_LIMITS.twitter - content.length} characters remaining
+        <div className="px-4 pb-3 text-xs">
+          <span className={usage.over ? 'font-semibold text-destructive' : 'text-muted-foreground'}>
+            {usage.limit - usage.length} characters remaining
           </span>
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Layout pieces ─────────────────────────────────────────────────────────────
+function Panel({ title, aside, step, done, children }: {
+  title: string; aside?: React.ReactNode; step?: number; done?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 pt-5 sm:px-6">
+        <div className="flex min-h-10 min-w-0 items-center gap-3">
+          {step && (
+            <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold transition-colors ${done ? 'bg-success-soft text-success' : 'bg-accent text-accent-foreground'}`}>
+              {done ? <Check className="h-4 w-4 animate-pop" /> : step}
+            </span>
+          )}
+          <h2 className="text-lg font-semibold leading-snug text-foreground">{title}</h2>
+        </div>
+        {aside}
+      </div>
+      <div className="px-5 pb-5 pt-3 sm:px-6 sm:pb-6">{children}</div>
+    </Card>
+  );
+}
+
+/** Opens a group of options that most posts do not need. */
+function MoreToggle({ open, onClick, controls, children }: {
+  open: boolean; onClick: () => void; controls: string; children: React.ReactNode;
+}) {
+  return (
+    <Button variant="ghost" className="-ml-3 px-3 text-primary" aria-expanded={open} aria-controls={controls} onClick={onClick}>
+      <ChevronDown className={`mr-2 h-4 w-4 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      {children}
+    </Button>
+  );
+}
+
+function Notice({ tone, children }: { tone: 'destructive' | 'warning'; children: React.ReactNode }) {
+  return (
+    <div className={`flex items-start gap-2.5 rounded-lg p-3 text-sm ${tone === 'destructive' ? 'bg-destructive-soft text-destructive' : 'bg-warning-soft text-warning'}`}>
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 break-words">{children}</div>
     </div>
   );
 }
@@ -119,7 +174,7 @@ interface LibraryItem {
 // ── Main Composer ─────────────────────────────────────────────────────────────
 export default function ComposePage() {
   const { user } = useAuth();
-  const { workspace, canDo } = useWorkspace();
+  const { workspace, canDo, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
 
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
@@ -142,7 +197,8 @@ export default function ComposePage() {
   const [previewPlatform, setPreviewPlatform] = useState('instagram');
   const [showTemplates, setShowTemplates] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [activeSection, setActiveSection] = useState<'content' | 'media' | 'options'>('content');
+  const [showMediaUrl, setShowMediaUrl] = useState(false);
+  const [dataLoaded, setDataLoaded] = useState(false);
 
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -167,6 +223,7 @@ export default function ComposePage() {
       if (loadErr) toast({ title: 'Could not load compose data', description: loadErr.message, variant: 'destructive' });
       const selectable = (acctRes.data ?? []).filter((a: any) => a.platform !== 'whatsapp');
       setAccounts(selectable);
+      setDataLoaded(true);
       setTemplates(tmplRes.data ?? []);
       setQueues(queueRes.data ?? []);
       if (selectable.length > 0) {
@@ -210,7 +267,16 @@ export default function ComposePage() {
       setContent((c) => c + (c ? '\n\n' : '') + tmpl.content);
     }
     setShowTemplates(false);
-    supabase.from('post_templates').update({ use_count: (tmpl.use_count ?? 0) + 1 }).eq('id', tmpl.id);
+    // Supabase sends the request only once it is awaited or given a then(). The count is
+    // not worth interrupting the post for, so a failure is only logged.
+    const useCount = (tmpl.use_count ?? 0) + 1;
+    supabase.from('post_templates').update({ use_count: useCount }).eq('id', tmpl.id).then(
+      ({ error }) => {
+        if (error) { console.warn('[compose] template use count not saved:', error.message); return; }
+        setTemplates((prev) => prev.map((t) => t.id === tmpl.id ? { ...t, use_count: useCount } : t));
+      },
+      (err) => console.warn('[compose] template use count not saved:', err),
+    );
   };
 
   const addMediaUrl = () => {
@@ -262,11 +328,10 @@ export default function ComposePage() {
     setMediaUrls((prev) => prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url]);
   };
 
-  const buildFinalContent = (base: string) => {
-    let final = base;
-    if (hashtags.trim()) final += '\n\n' + hashtags.trim();
-    return final;
-  };
+  /** The full text one network receives: its caption plus the hashtags. */
+  const textFor = (platform: string) =>
+    buildPostText(captionFor(platform, content, platformCaptions, useCustomCaptions), hashtags);
+  const usageFor = (platform: string) => textUsage(platform, textFor(platform), mediaUrls.length > 0);
 
   const buildUtmUrl = (url: string) => {
     if (!url || !utmSource) return url;
@@ -284,7 +349,7 @@ export default function ComposePage() {
   const captionByPlatform: Record<string, string> = {};
   for (const id of selectedAccounts) {
     const plat = accounts.find((a) => a.id === id)?.platform;
-    if (plat) captionByPlatform[plat] = buildFinalContent(useCustomCaptions ? (platformCaptions[plat] ?? content) : content);
+    if (plat) captionByPlatform[plat] = textFor(plat);
   }
 
   const handlePublish = async () => {
@@ -303,7 +368,7 @@ export default function ComposePage() {
       return;
     }
     if (scheduleMode !== 'draft') {
-      const overAcct = targets.find((a) => (useCustomCaptions ? (platformCaptions[a.platform] ?? content) : content).length > (CHAR_LIMITS[a.platform] ?? 3000));
+      const overAcct = targets.find((a) => usageFor(a.platform).over);
       if (overAcct) {
         toast({ title: 'Text too long', description: `Over the ${PLATFORM_PUBLISH_CONFIG[overAcct.platform]?.label ?? overAcct.platform} limit.`, variant: 'destructive' });
         return;
@@ -334,6 +399,8 @@ export default function ComposePage() {
     }
 
     setPublishing(true);
+    const nameOf = (a: SocialAccount) =>
+      `${PLATFORM_PUBLISH_CONFIG[a.platform]?.label ?? a.platform} (${a.account_display_name || a.account_username})`;
     const succeeded: string[] = [];
     const failures: string[] = [];
     try {
@@ -360,9 +427,8 @@ export default function ComposePage() {
       }
 
       for (const acct of targets) {
-        const label = PLATFORM_PUBLISH_CONFIG[acct.platform]?.label ?? acct.platform;
-        const cap = useCustomCaptions ? (platformCaptions[acct.platform] ?? content) : content;
-        const finalContent = buildFinalContent(cap);
+        const label = nameOf(acct);
+        const finalContent = textFor(acct.platform);
         const finalLink = linkUrl ? buildUtmUrl(linkUrl) : '';
         const status = scheduleMode === 'now' ? 'publishing' : scheduleMode === 'draft' ? 'draft' : 'scheduled';
         const scheduled_at = scheduleMode === 'schedule' ? scheduledIso : scheduleMode === 'queue' ? slotIso : null;
@@ -403,19 +469,24 @@ export default function ComposePage() {
         succeeded.push(acct.id);
       }
     } catch (err: any) {
-      failures.push(err?.message ?? 'Unexpected error');
+      // Every account before this one has an outcome, in order.
+      const rest = targets.slice(succeeded.length + failures.length);
+      failures.push(...rest.map((a) => `${nameOf(a)}: ${err?.message ?? 'Unexpected error'}`));
     } finally {
       setPublishing(false);
     }
 
     if (succeeded.length > 0) {
+      const worked = targets.filter((a) => succeeded.includes(a.id)).map(nameOf);
       const when = scheduleMode === 'schedule' ? `Scheduled for ${new Date(scheduledAt).toLocaleString('en-IN')}`
         : scheduleMode === 'queue' ? 'Added to queue'
         : scheduleMode === 'draft' ? 'Saved as draft' : 'Published';
-      toast({ title: `${when} (${succeeded.length} account${succeeded.length !== 1 ? 's' : ''})` });
+      toast(failures.length > 0
+        ? { ...partialResult(when, worked, failures), variant: 'destructive' }
+        : { title: `${when} (${succeeded.length} account${succeeded.length !== 1 ? 's' : ''})`, variant: 'success' });
     }
     if (failures.length > 0) {
-      toast({ title: `${failures.length} failed`, description: failures.join('; '), variant: 'destructive' });
+      if (succeeded.length === 0) toast({ title: `${failures.length} failed`, description: failures.join('; '), variant: 'destructive' });
       setSelectedAccounts((prev) => prev.filter((id) => !succeeded.includes(id)));
     } else if (succeeded.length > 0) {
       setContent('');
@@ -430,44 +501,57 @@ export default function ComposePage() {
 
   const activePlatforms = Array.from(new Set(selectedAccounts.map((id) => accounts.find((a) => a.id === id)?.platform).filter(Boolean) as string[]));
   const primaryPlatform = activePlatforms[0] ?? previewPlatform;
-  const charLimit = CHAR_LIMITS[primaryPlatform] ?? 3000;
-  const charCount = content.length;
-  const overLimit = charCount > charLimit;
-  const anyOverLimit = activePlatforms.some((p) => (useCustomCaptions ? (platformCaptions[p] ?? content) : content).length > (CHAR_LIMITS[p] ?? 3000));
-
+  // Networks that post the main text. One that is over its limit is shown first.
+  const mainTextPlatforms = (activePlatforms.length > 0 ? activePlatforms : [primaryPlatform])
+    .filter((p) => !useCustomCaptions || platformCaptions[p] === undefined);
+  const countedPlatform = mainTextPlatforms.find((p) => usageFor(p).over) ?? mainTextPlatforms[0];
+  const mainUsage = countedPlatform ? usageFor(countedPlatform) : null;
+  const overLimit = mainUsage?.over ?? false;
+  const overLimitPlatforms = activePlatforms.filter((p) => usageFor(p).over);
+  // A draft may be saved at any length.
+  const textBlocked = scheduleMode !== 'draft' && overLimitPlatforms.length > 0;
 
   const problems = mediaProblems(activePlatforms, mediaItems, captionByPlatform);
   const mediaBlocked = scheduleMode !== 'draft' && Object.values(problems).some((v) => v.blocking.length > 0);
 
   const previewAccount = accounts.find((a) => a.platform === previewPlatform);
 
-  return (
-    <div className="p-6 lg:p-8 max-w-7xl animate-fade-in">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Compose Post</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Create and schedule content across all platforms</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="h-9 border-gray-200" onClick={() => setShowTemplates(true)}>
-            <Layers className="w-4 h-4 mr-1.5" />Templates
-          </Button>
-        </div>
-      </div>
+  // Tells the user why the main button is disabled.
+  const blockedReason = publishing ? ''
+    : uploading ? 'Wait for the upload to finish.'
+    : selectedAccounts.length === 0 ? 'Select at least one account to continue.'
+    : !content.trim() ? 'Write some content to continue.'
+    : textBlocked ? `Shorten the text to fit the limit: ${overLimitPlatforms.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}.`
+    : mediaBlocked ? 'Fix the media problem shown in step 3.'
+    : scheduleMode === 'queue' && !selectedQueue ? 'Choose a queue to continue.'
+    : '';
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+  const mediaNeededBy = scheduleMode === 'draft' ? [] : activePlatforms.filter((p) => MEDIA_REQUIRED_PLATFORMS.includes(p));
+  const readyToSend = !blockedReason && (scheduleMode !== 'schedule' || !!scheduledAt);
+
+  return (
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Compose Post"
+        description="Create and schedule content across all platforms"
+      />
+
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
         {/* ── Left: Editor ── */}
-        <div className="lg:col-span-2 space-y-5">
+        <div className="min-w-0 space-y-6 [&_button]:scroll-mb-32 [&_input]:scroll-mb-32 [&_textarea]:scroll-mb-32">
           {/* Account selector */}
-          <Card className="border-gray-100 shadow-none">
-            <CardHeader className="px-4 py-3 border-b border-gray-50">
-              <CardTitle className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Select Accounts</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4">
-              {accounts.length === 0 ? (
-                <div className="text-center py-4">
-                  <p className="text-sm text-gray-400 mb-2">No connected accounts</p>
-                  <Button variant="link" size="sm" className="text-blue-600" asChild>
+          <Panel
+            step={1}
+            done={selectedAccounts.length > 0}
+            title="Select Accounts"
+            aside={selectedAccounts.length > 0 && <Badge variant="info">{selectedAccounts.length} selected</Badge>}
+          >
+            <LoadingSwap loading={!dataLoaded && (workspaceLoading || !!workspace)}
+              skeleton={<div className="flex flex-wrap gap-2">{[40, 48, 36].map((w) => <Skeleton key={w} className={`h-11 rounded-lg ${w === 40 ? 'w-40' : w === 48 ? 'w-48' : 'w-36'}`} />)}</div>}>
+              {() => accounts.length === 0 ? (
+                <div className="flex flex-col items-start gap-4 rounded-lg bg-muted p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm text-muted-foreground">No connected accounts</p>
+                  <Button variant="outline" asChild>
                     <Link href="/dashboard/accounts">Connect social accounts</Link>
                   </Button>
                 </div>
@@ -479,331 +563,352 @@ export default function ComposePage() {
                     const unhealthy = !!acct.connection_status && acct.connection_status !== 'connected';
                     return (
                       <button key={acct.id} disabled={unhealthy} title={unhealthy ? `Account ${acct.connection_status}. Reconnect on the Accounts page.` : undefined}
+                        aria-pressed={selected}
                         onClick={() => { toggleAccount(acct.id); setPreviewPlatform(acct.platform); }}
-                        className={`${unhealthy ? 'opacity-50 cursor-not-allowed ' : ''}flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium transition-all ${selected ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}>
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: meta?.color ?? '#6b7280' }} />
-                        {acct.account_display_name || acct.account_username}
-                        <span className="text-[10px] text-gray-400">·{meta?.label?.split(' ')[0]}</span>
-                        {unhealthy && <span className="text-[10px] text-red-500">{acct.connection_status}</span>}
-                        {selected && <CheckCircle className="w-3 h-3 text-blue-600" />}
+                        className={`flex min-h-11 max-w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors ${FOCUS} ${unhealthy ? 'cursor-not-allowed border-dashed border-border bg-muted text-muted-foreground' : selected ? 'border-primary bg-primary/10 text-foreground' : 'border-input text-foreground hover:border-accent-foreground/30 hover:bg-muted'}`}>
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: meta?.color ?? FALLBACK_COLOR }} aria-hidden="true" />
+                        <span className="min-w-0 truncate">{acct.account_display_name || acct.account_username}</span>
+                        <span className="shrink-0 text-xs font-normal text-muted-foreground">{meta?.label?.split(' ')[0]}</span>
+                        {unhealthy && <span className="shrink-0 text-xs font-semibold text-destructive">{acct.connection_status}</span>}
+                        {selected && <CheckCircle className="h-4 w-4 shrink-0 animate-pop text-primary" aria-hidden="true" />}
                       </button>
                     );
                   })}
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </LoadingSwap>
+          </Panel>
 
-          {/* Content tabs */}
-          <Card className="border-gray-100 shadow-none">
-            <div className="flex gap-1 border-b border-gray-50 px-4 pt-3">
-              {[
-                { id: 'content', label: 'Content', icon: AlignLeft },
-                { id: 'media',   label: 'Media',   icon: ImageIcon },
-                { id: 'options', label: 'Options', icon: Globe },
-              ].map((tab) => (
-                <button key={tab.id} onClick={() => setActiveSection(tab.id as any)}
-                  className={`flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium border-b-2 transition-colors ${activeSection === tab.id ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-                  <tab.icon className="w-3.5 h-3.5" />{tab.label}
-                </button>
-              ))}
-            </div>
-            <CardContent className="p-4 space-y-4">
-              {activeSection === 'content' && (
-                <>
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <label className="text-xs font-semibold text-gray-700">Content *</label>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-xs font-medium ${overLimit ? 'text-red-500' : 'text-gray-400'}`}>
-                          {charCount}/{charLimit}
-                        </span>
-                      </div>
-                    </div>
-                    <Textarea ref={textareaRef} value={content} onChange={(e) => setContent(e.target.value)}
-                      placeholder="Write your post content here… Use #hashtags, @mentions, or insert a template."
-                      className={`min-h-[160px] text-sm resize-none border-gray-200 focus:ring-blue-500 ${overLimit ? 'border-red-300' : ''}`} />
-                  </div>
+          {/* Content */}
+          <Panel
+            step={2}
+            done={!!content.trim() && !textBlocked}
+            title="Content"
+            aside={
+              <Button variant="outline" onClick={() => setShowTemplates(true)}>
+                <Layers className="mr-2 h-4 w-4" aria-hidden="true" />Templates
+              </Button>
+            }
+          >
+            <div className="space-y-5">
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <label htmlFor="compose-content" className="text-sm font-semibold text-foreground">Content *</label>
+                  <span id="compose-content-count" className={`text-xs font-medium tabular-nums ${overLimit ? 'text-destructive' : 'text-muted-foreground'}`}>
+                    {mainUsage && countedPlatform
+                      ? `${PLATFORM_PUBLISH_CONFIG[countedPlatform]?.label ?? countedPlatform}: ${mainUsage.length}/${mainUsage.limit}`
+                      : 'Every network has its own caption'}
+                  </span>
+                </div>
+                <Textarea id="compose-content" ref={textareaRef} value={content} onChange={(e) => setContent(e.target.value)}
+                  aria-describedby="compose-content-count" aria-invalid={overLimit}
+                  placeholder="Write your post content here… Use #hashtags, @mentions, or insert a template."
+                  className={`min-h-[220px] resize-y text-base leading-relaxed ${overLimit ? 'border-destructive' : ''}`} />
+              </div>
 
-                  {/* Per-platform captions */}
-                  {activePlatforms.length > 1 && (
-                    <div>
-                      <button onClick={() => setUseCustomCaptions(!useCustomCaptions)}
-                        className="flex items-center gap-2 text-xs text-blue-600 font-medium hover:underline">
-                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${useCustomCaptions ? 'rotate-180' : ''}`} />
-                        {useCustomCaptions ? 'Using platform-specific captions' : 'Add platform-specific captions'}
-                      </button>
-                      {useCustomCaptions && (
-                        <div className="mt-3 space-y-3">
-                          {activePlatforms.map((p) => (
-                            <div key={p}>
-                              <label className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color }} />
-                                {PLATFORM_PUBLISH_CONFIG[p]?.label}
-                                <span className="text-gray-400">({(platformCaptions[p] ?? content).length}/{CHAR_LIMITS[p] ?? 3000})</span>
-                              </label>
-                              <Textarea value={platformCaptions[p] ?? content}
-                                onChange={(e) => setPlatformCaptions((prev) => ({ ...prev, [p]: e.target.value }))}
-                                className="min-h-[80px] text-xs resize-none border-gray-200" placeholder={`Caption for ${PLATFORM_PUBLISH_CONFIG[p]?.label}…`} />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Hashtags */}
-                  <div>
-                    <label className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5">
-                      <Hash className="w-3.5 h-3.5 text-gray-400" />Hashtags
-                    </label>
-                    <Input value={hashtags} onChange={(e) => setHashtags(e.target.value)}
-                      placeholder="#marketing #socialmedia #content" className="h-9 text-sm border-gray-200" />
-                  </div>
-
-                </>
-              )}
-
-              {activeSection === 'media' && (
-                <div className="space-y-4">
-                  <div>
-                    <input ref={fileInputRef} type="file" multiple accept={ACCEPTED_MEDIA} className="hidden" aria-label="Upload media files"
-                      onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; handleUpload(files); }} />
-                    <div className="flex flex-wrap gap-2">
-                      {canDo('upload_media') && (
-                        <Button size="sm" className="h-9 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
-                          {uploading ? <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 mr-1.5" />}
-                          {uploading ? `Uploading… ${uploadPercent}%` : 'Upload files'}
-                        </Button>
-                      )}
-                      <Button size="sm" variant="outline" className="h-9 border-gray-200 text-xs" onClick={openLibrary}>
-                        <ImageIcon className="w-3.5 h-3.5 mr-1.5" />Choose from library
-                      </Button>
-                    </div>
-                    <p className="text-[11px] text-gray-500 mt-2">JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Uploads are also saved to your library.</p>
-                  </div>
-                  {mediaErrors.length > 0 && (
-                    <ul role="alert" className="p-3 bg-red-50 rounded-lg text-xs text-red-700 space-y-1 break-words">
-                      {mediaErrors.map((msg, i) => <li key={i}>{msg}</li>)}
-                    </ul>
-                  )}
-                  <div>
-                    <label className="text-xs font-semibold text-gray-700 mb-2 block">Or paste a media URL</label>
-                    <div className="flex gap-2">
-                      <Input value={newMediaUrl} onChange={(e) => setNewMediaUrl(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && addMediaUrl()}
-                        placeholder="https://example.com/image.jpg" className="h-9 text-sm border-gray-200 flex-1" />
-                      <Button size="sm" variant="outline" className="h-9 border-gray-200" onClick={addMediaUrl}>
-                        <Plus className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                  {mediaUrls.length > 0 && (
-                    <div className="grid grid-cols-3 gap-2">
-                      {mediaUrls.map((url, i) => (
-                        <div key={i} className="relative group aspect-square rounded-xl overflow-hidden bg-gray-100">
-                          {isVideoUrl(url) ? (
-                            <video src={url} muted preload="metadata" className="w-full h-full object-cover" />
-                          ) : (
-                            <img src={url} alt="" className="w-full h-full object-cover" />
-                          )}
-                          <button aria-label="Remove media" onClick={() => setMediaUrls((prev) => prev.filter((_, j) => j !== i))}
-                            className="absolute top-1 right-1 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity">
-                            <X className="w-3 h-3 text-white" />
-                          </button>
+              {/* Per-platform captions */}
+              {showCaptionBoxes(activePlatforms, platformCaptions) && (
+                <div>
+                  <MoreToggle open={useCustomCaptions} controls="compose-captions" onClick={() => setUseCustomCaptions(!useCustomCaptions)}>
+                    {useCustomCaptions ? 'Using platform-specific captions' : 'Add platform-specific captions'}
+                  </MoreToggle>
+                  <Collapse id="compose-captions" open={useCustomCaptions}>
+                    <div className="mt-3 space-y-5 rounded-lg bg-muted p-4">
+                      {activePlatforms.map((p) => (
+                        <div key={p}>
+                          <label htmlFor={`compose-caption-${p}`} className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
+                            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color }} aria-hidden="true" />
+                            {PLATFORM_PUBLISH_CONFIG[p]?.label}
+                            <span className={`ml-auto text-xs tabular-nums ${usageFor(p).over ? 'text-destructive' : 'text-muted-foreground'}`}>{usageFor(p).length}/{usageFor(p).limit}</span>
+                          </label>
+                          <Textarea id={`compose-caption-${p}`} value={platformCaptions[p] ?? content}
+                            onChange={(e) => setPlatformCaptions((prev) => ({ ...prev, [p]: e.target.value }))}
+                            className="min-h-[100px] resize-y bg-background text-sm" placeholder={`Caption for ${PLATFORM_PUBLISH_CONFIG[p]?.label}…`} />
                         </div>
                       ))}
                     </div>
-                  )}
+                  </Collapse>
                 </div>
               )}
 
-              {activeSection === 'options' && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-xs font-semibold text-gray-700 mb-1.5 flex items-center gap-1.5">
-                      <LinkIcon className="w-3.5 h-3.5 text-gray-400" />Link URL
-                    </label>
-                    <Input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)}
-                      placeholder="https://yourwebsite.com/landing-page" className="h-9 text-sm border-gray-200" />
-                  </div>
-                  <div className="p-3 bg-gray-50 rounded-xl space-y-3">
-                    <p className="text-xs font-semibold text-gray-700">UTM Parameters</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] text-gray-500 block mb-1">utm_source</label>
-                        <Input value={utmSource} onChange={(e) => setUtmSource(e.target.value)}
-                          placeholder="instagram" className="h-8 text-xs border-gray-200" />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-gray-500 block mb-1">utm_medium</label>
-                        <Input value={utmMedium} onChange={(e) => setUtmMedium(e.target.value)}
-                          placeholder="social" className="h-8 text-xs border-gray-200" />
-                      </div>
+              {activePlatforms.map((p) => {
+                const warning = textWarning(p, textFor(p));
+                return warning && <Notice key={p} tone="warning">{warning}</Notice>;
+              })}
+
+              {/* Hashtags */}
+              <div>
+                <label htmlFor="compose-hashtags" className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  <Hash className="h-4 w-4 text-muted-foreground" aria-hidden="true" />Hashtags
+                </label>
+                <Input id="compose-hashtags" value={hashtags} onChange={(e) => setHashtags(e.target.value)}
+                  aria-describedby="compose-hashtags-hint" placeholder="#marketing #socialmedia #content" />
+                <p id="compose-hashtags-hint" className="mt-1.5 text-xs text-muted-foreground">Added below the text on every network and counted in its limit.</p>
+              </div>
+
+              {/* Link and tracking: few posts need them */}
+              <div>
+                <MoreToggle open={showAdvanced} controls="compose-link-options" onClick={() => setShowAdvanced(!showAdvanced)}>
+                  Link and UTM tracking
+                  {linkUrl && <Badge variant="info" className="ml-2">Link added</Badge>}
+                </MoreToggle>
+                <Collapse id="compose-link-options" open={showAdvanced}>
+                  <div className="mt-3 space-y-5 rounded-lg bg-muted p-4">
+                    <div>
+                      <label htmlFor="compose-link" className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <LinkIcon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />Link URL
+                      </label>
+                      <Input id="compose-link" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)}
+                        placeholder="https://yourwebsite.com/landing-page" />
                     </div>
-                    {linkUrl && utmSource && (
-                      <p className="text-[10px] text-gray-400 break-all">{buildUtmUrl(linkUrl)}</p>
-                    )}
+                    <div className="space-y-4">
+                      <p className="text-sm font-semibold text-foreground">UTM Parameters</p>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="compose-utm-source" className="mb-1.5 block text-xs font-medium text-muted-foreground">utm_source</label>
+                          <Input id="compose-utm-source" value={utmSource} onChange={(e) => setUtmSource(e.target.value)}
+                            placeholder="instagram" className="bg-background" />
+                        </div>
+                        <div>
+                          <label htmlFor="compose-utm-medium" className="mb-1.5 block text-xs font-medium text-muted-foreground">utm_medium</label>
+                          <Input id="compose-utm-medium" value={utmMedium} onChange={(e) => setUtmMedium(e.target.value)}
+                            placeholder="social" className="bg-background" />
+                        </div>
+                      </div>
+                      {linkUrl && utmSource && (
+                        <p className="break-all text-xs text-muted-foreground">{buildUtmUrl(linkUrl)}</p>
+                      )}
+                    </div>
                   </div>
+                </Collapse>
+              </div>
+            </div>
+          </Panel>
+
+          {/* Media */}
+          <Panel
+            step={3}
+            done={mediaUrls.length > 0 && !mediaBlocked}
+            title="Media"
+            aside={mediaUrls.length > 0
+              ? <Badge variant="info">{mediaUrls.length} added</Badge>
+              : <span className={`text-sm ${mediaNeededBy.length > 0 ? 'font-medium text-warning' : 'text-muted-foreground'}`}>
+                  {mediaNeededBy.length > 0 ? `Needed for ${mediaNeededBy.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}` : 'Optional'}
+                </span>}
+          >
+            <div className="space-y-4">
+              <div>
+                <input ref={fileInputRef} type="file" multiple accept={ACCEPTED_MEDIA} className="hidden" aria-label="Upload media files"
+                  onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; handleUpload(files); }} />
+                <div className="grid gap-2 sm:flex sm:flex-wrap">
+                  {canDo('upload_media') && (
+                    <Button variant="outline" onClick={() => fileInputRef.current?.click()} pending={uploading}>
+                      <Upload className="mr-2 h-4 w-4" aria-hidden="true" />Upload files
+                    </Button>
+                  )}
+                  <Button variant="outline" onClick={openLibrary}>
+                    <ImageIcon className="mr-2 h-4 w-4" aria-hidden="true" />Choose from library
+                  </Button>
                 </div>
+                {uploading && (
+                  <div className="mt-4 animate-fade-in">
+                    <p className="mb-1.5 text-sm font-medium tabular-nums text-foreground">Uploading… {uploadPercent}%</p>
+                    <Progress value={uploadPercent} className="h-2" aria-hidden="true" />
+                  </div>
+                )}
+                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Uploads are also saved to your library.</p>
+              </div>
+              {mediaErrors.length > 0 && (
+                <ul role="alert" className="space-y-1 break-words rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
+                  {mediaErrors.map((msg, i) => <li key={i}>{msg}</li>)}
+                </ul>
               )}
-            </CardContent>
-          </Card>
+              <MotionList className="grid grid-cols-2 gap-3 empty:hidden sm:grid-cols-3 xl:grid-cols-4">
+                {mediaUrls.map((url, i) => (
+                  <div key={`${url}#${mediaUrls.slice(0, i).filter((u) => u === url).length}`} className="relative aspect-square overflow-hidden rounded-lg bg-muted">
+                    {isVideoUrl(url) ? (
+                      <video src={url} muted preload="metadata" className="w-full h-full object-cover" />
+                    ) : (
+                      <img src={url} alt="" className="w-full h-full object-cover" />
+                    )}
+                    <button aria-label="Remove media" onClick={() => setMediaUrls((prev) => prev.filter((_, j) => j !== i))}
+                      className="group absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground/80 text-background transition-colors group-hover:bg-destructive">
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                    </button>
+                  </div>
+                ))}
+              </MotionList>
+              {Object.entries(problems).map(([p, v]) => (
+                <div key={p} role="alert" className="space-y-2 empty:hidden">
+                  {v.blocking.map((m, i) => (
+                    <Notice key={`b${i}`} tone="destructive">{PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}: {m}</Notice>
+                  ))}
+                  {v.warnings.map((m, i) => (
+                    <Notice key={`w${i}`} tone="warning">{PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}: {m}</Notice>
+                  ))}
+                </div>
+              ))}
+              <div>
+                <MoreToggle open={showMediaUrl} controls="compose-media-url-options" onClick={() => setShowMediaUrl(!showMediaUrl)}>Paste a media URL</MoreToggle>
+                <Collapse id="compose-media-url-options" open={showMediaUrl} clipClassName="-mx-1 -mb-1 px-1 pb-1">
+                  <div className="pt-3">
+                    <label htmlFor="compose-media-url" className="mb-2 block text-sm font-semibold text-foreground">Media URL</label>
+                    <div className="flex items-center gap-2">
+                      <Input id="compose-media-url" value={newMediaUrl} onChange={(e) => setNewMediaUrl(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && addMediaUrl()}
+                        placeholder="https://example.com/image.jpg" className="min-w-0 flex-1" />
+                      <Button variant="outline" onClick={addMediaUrl}>
+                        <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add
+                      </Button>
+                    </div>
+                  </div>
+                </Collapse>
+              </div>
+            </div>
+          </Panel>
 
           {/* Schedule mode */}
-          <Card className="border-gray-100 shadow-none">
-            <CardHeader className="px-4 py-3 border-b border-gray-50">
-              <CardTitle className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Publishing</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 space-y-4">
-              <div className="grid grid-cols-4 gap-2">
+          <Panel step={4} done={readyToSend} title="When to publish">
+            <div className="space-y-5">
+              <div role="group" aria-label="When to publish" className="group/slide relative isolate grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {[
                   { id: 'now',      label: 'Publish Now', icon: Zap },
                   { id: 'schedule', label: 'Schedule',    icon: Calendar },
                   { id: 'queue',    label: 'Add to Queue', icon: AlignLeft },
                   { id: 'draft',    label: 'Save Draft',  icon: Save },
                 ].map((m) => (
-                  <button key={m.id} onClick={() => setScheduleMode(m.id as any)}
-                    className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-xs font-medium transition-all ${scheduleMode === m.id ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}>
-                    <m.icon className={`w-4 h-4 ${scheduleMode === m.id ? 'text-blue-600' : 'text-gray-400'}`} />
+                  <button key={m.id} onClick={() => setScheduleMode(m.id as any)} aria-pressed={scheduleMode === m.id}
+                    className={`flex min-h-[4.5rem] flex-col items-center justify-center gap-2 rounded-lg border p-3 text-sm font-semibold transition-colors ${FOCUS} ${scheduleMode === m.id ? 'border-primary bg-primary/10 text-foreground group-data-[slide=ready]/slide:border-transparent group-data-[slide=ready]/slide:bg-transparent' : 'border-input text-muted-foreground hover:border-accent-foreground/30 hover:bg-muted hover:text-foreground'}`}>
+                    <m.icon className={`h-5 w-5 ${scheduleMode === m.id ? 'text-primary' : ''}`} aria-hidden="true" />
                     {m.label}
                   </button>
                 ))}
+                <SlidingIndicator className="rounded-lg border border-primary bg-primary/10" />
               </div>
 
               {scheduleMode === 'schedule' && (
-                <div className="space-y-3">
+                <div className="animate-fade-in space-y-4">
                   <div>
-                    <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Date & Time</label>
-                    <input type="datetime-local" value={scheduledAt} min={toLocalInputValue(new Date())} onChange={(e) => setScheduledAt(e.target.value)}
-                      className="w-full h-10 px-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                    <label htmlFor="compose-schedule-at" className="mb-2 block text-sm font-semibold text-foreground">Date & Time</label>
+                    <input id="compose-schedule-at" type="datetime-local" value={scheduledAt} min={toLocalInputValue(new Date())} onChange={(e) => setScheduledAt(e.target.value)}
+                      className={`h-11 w-full rounded-lg border border-input bg-background px-3 text-base text-foreground sm:text-sm ${FOCUS}`} />
                   </div>
                   {user && (
-                    <div className="rounded-xl bg-gray-900 p-1">
-                      <PostingTimes
-                        userId={user.id}
-                        workspaceId={workspace?.id}
-                        platform={primaryPlatform ?? 'general'}
-                        platformLabel={PLATFORM_PUBLISH_CONFIG[primaryPlatform]?.label ?? primaryPlatform ?? ''}
-                      />
-                    </div>
+                    <PostingTimes
+                      userId={user.id}
+                      workspaceId={workspace?.id}
+                      platform={primaryPlatform ?? 'general'}
+                      platformLabel={PLATFORM_PUBLISH_CONFIG[primaryPlatform]?.label ?? primaryPlatform ?? ''}
+                    />
                   )}
                 </div>
               )}
 
               {scheduleMode === 'queue' && (
-                <div>
-                  <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Select Queue</label>
+                <div className="animate-fade-in">
+                  <p id="compose-queue-label" className="mb-2 text-sm font-semibold text-foreground">Select Queue</p>
                   {queues.length === 0 ? (
-                    <div className="flex items-center gap-2 p-3 bg-amber-50 rounded-lg text-xs text-amber-700">
-                      <AlertCircle className="w-4 h-4" />
+                    <Notice tone="warning">
                       No queues yet. <Link href="/dashboard/publish/queue" className="font-semibold underline">Create a queue</Link>
-                    </div>
+                    </Notice>
                   ) : (
                     <Select value={selectedQueue} onValueChange={setSelectedQueue}>
-                      <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue placeholder="Choose a queue…" /></SelectTrigger>
+                      <SelectTrigger className="h-11" aria-labelledby="compose-queue-label"><SelectValue placeholder="Choose a queue…" /></SelectTrigger>
                       <SelectContent>{queues.map((q) => <SelectItem key={q.id} value={q.id}>{q.name}</SelectItem>)}</SelectContent>
                     </Select>
                   )}
                 </div>
               )}
+            </div>
+          </Panel>
 
-              {Object.entries(problems).map(([p, v]) => (
-                <div key={p} role="alert" className="space-y-1">
-                  {v.blocking.map((m, i) => (
-                    <div key={`b${i}`} className="flex items-start gap-2 p-3 bg-red-50 rounded-lg text-xs text-red-700">
-                      <AlertCircle className="w-4 h-4 flex-shrink-0" /><span>{PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}: {m}</span>
-                    </div>
-                  ))}
-                  {v.warnings.map((m, i) => (
-                    <div key={`w${i}`} className="flex items-start gap-2 p-3 bg-amber-50 rounded-lg text-xs text-amber-700">
-                      <AlertCircle className="w-4 h-4 flex-shrink-0" /><span>{PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}: {m}</span>
-                    </div>
-                  ))}
-                </div>
-              ))}
-
-              {/* Publish button */}
-              <Button
-                className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
-                onClick={handlePublish}
-                disabled={publishing || uploading || selectedAccounts.length === 0 || !content.trim() || overLimit || anyOverLimit || mediaBlocked || (scheduleMode === 'queue' && !selectedQueue)}>
-                {publishing ? (
-                  <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Publishing…</>
-                ) : scheduleMode === 'now' ? (
-                  <><Send className="w-4 h-4 mr-2" />Publish to {selectedAccounts.length || '…'} Account{selectedAccounts.length !== 1 ? 's' : ''}</>
-                ) : scheduleMode === 'schedule' ? (
-                  <><Calendar className="w-4 h-4 mr-2" />Schedule Post</>
-                ) : scheduleMode === 'queue' ? (
-                  <><AlignLeft className="w-4 h-4 mr-2" />Add to Queue</>
-                ) : (
-                  <><Save className="w-4 h-4 mr-2" />Save as Draft</>
-                )}
-              </Button>
-            </CardContent>
-          </Card>
+          {/* Publish button: stays in reach while the form is scrolled */}
+          <div className="sticky bottom-3 z-10 flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-float sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            {publishing ? (
+              <p className="min-w-0 text-sm text-muted-foreground">Publishing…</p>
+            ) : blockedReason ? (
+              <p id="compose-blocked-reason" className="min-w-0 text-sm text-muted-foreground">{blockedReason}</p>
+            ) : (
+              <p className="min-w-0 truncate text-sm font-medium text-foreground">{activePlatforms.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}</p>
+            )}
+            <Button
+              size="lg"
+              className="w-full shrink-0 sm:w-auto sm:min-w-[13rem]"
+              aria-describedby={blockedReason ? 'compose-blocked-reason' : undefined}
+              onClick={handlePublish}
+              pending={publishing}
+              disabled={publishing || uploading || selectedAccounts.length === 0 || !content.trim() || textBlocked || mediaBlocked || (scheduleMode === 'queue' && !selectedQueue)}>
+              {scheduleMode === 'now' ? (
+                <><Send className="mr-2 h-5 w-5" aria-hidden="true" />{selectedAccounts.length > 0 ? `Publish to ${selectedAccounts.length} Account${selectedAccounts.length !== 1 ? 's' : ''}` : 'Publish'}</>
+              ) : scheduleMode === 'schedule' ? (
+                <><Calendar className="mr-2 h-5 w-5" aria-hidden="true" />Schedule Post</>
+              ) : scheduleMode === 'queue' ? (
+                <><AlignLeft className="mr-2 h-5 w-5" aria-hidden="true" />Add to Queue</>
+              ) : (
+                <><Save className="mr-2 h-5 w-5" aria-hidden="true" />Save as Draft</>
+              )}
+            </Button>
+          </div>
         </div>
 
         {/* ── Right: Preview ── */}
-        <div className="space-y-4">
-          <Card className="border-gray-100 shadow-none">
-            <CardHeader className="px-4 py-3 border-b border-gray-50">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Preview</CardTitle>
-                <div className="flex gap-1">
-                  {(activePlatforms.length > 0 ? activePlatforms : ['instagram', 'twitter', 'linkedin'].slice(0, 3)).map((p) => (
-                    <button key={p} onClick={() => setPreviewPlatform(p)}
-                      className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${previewPlatform === p ? 'border-blue-500 scale-110' : 'border-gray-200'}`}
-                      style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color ?? '#6b7280' }}>
-                      <span className="text-[8px] font-bold text-white">{p[0].toUpperCase()}</span>
-                    </button>
-                  ))}
+        <div className="min-w-0 space-y-6 lg:sticky lg:top-[73px]">
+          <Panel
+            title="Preview"
+            aside={
+              <div className="-mr-1.5 flex flex-wrap">
+                {(activePlatforms.length > 0 ? activePlatforms : ['instagram', 'twitter', 'linkedin'].slice(0, 3)).map((p) => (
+                  <button key={p} onClick={() => setPreviewPlatform(p)}
+                    aria-label={`Preview ${PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}`} aria-pressed={previewPlatform === p} title={PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}
+                    className="flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                    <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ring-offset-2 ring-offset-card transition-shadow ${previewPlatform === p ? 'ring-2 ring-primary' : ''}`}
+                      style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color ?? FALLBACK_COLOR }}>
+                      <PlatformIcon platform={p} className="h-4 w-4" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            }
+          >
+            <PlatformPreview
+              platform={previewPlatform}
+              content={textFor(previewPlatform)}
+              mediaUrls={mediaUrls}
+              accountName={previewAccount?.account_display_name ?? previewAccount?.account_username ?? 'Your Account'}
+            />
+
+            {/* Text length on each selected network */}
+            {activePlatforms.length > 0 && (
+              <div className="mt-6 animate-fade-in">
+                <h3 className="mb-3 text-sm font-semibold text-foreground">Text length</h3>
+                <div className="space-y-4">
+                  {activePlatforms.map((p) => {
+                    const { length, limit, over } = usageFor(p);
+                    const pct = Math.min((length / limit) * 100, 100);
+                    return (
+                      <div key={p} className="space-y-2">
+                        <div className="flex items-center justify-between gap-3 text-sm">
+                          <span className="flex min-w-0 items-center gap-2 text-foreground">
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color }} aria-hidden="true" />
+                            <span className="truncate">{PLATFORM_PUBLISH_CONFIG[p]?.label}</span>
+                          </span>
+                          <span className={`shrink-0 text-xs font-medium tabular-nums ${over ? 'text-destructive' : 'text-muted-foreground'}`}>
+                            {length}/{limit}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                          <div className={`h-full w-full origin-left rounded-full transition-transform duration-250 ease-out-soft ${over ? 'bg-destructive' : pct > 80 ? 'bg-warning' : 'bg-success'}`}
+                            style={{ transform: `scaleX(${pct / 100})` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-            </CardHeader>
-            <CardContent className="p-3">
-              <PlatformPreview
-                platform={previewPlatform}
-                content={useCustomCaptions ? (platformCaptions[previewPlatform] ?? content) : content}
-                mediaUrls={mediaUrls}
-                accountName={previewAccount?.account_display_name ?? previewAccount?.account_username ?? 'Your Account'}
-              />
-            </CardContent>
-          </Card>
-
-          {/* Platform validation */}
-          {activePlatforms.length > 0 && (
-            <Card className="border-gray-100 shadow-none">
-              <CardHeader className="px-4 py-3 border-b border-gray-50">
-                <CardTitle className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Platform Validation</CardTitle>
-              </CardHeader>
-              <CardContent className="p-3 space-y-2">
-                {activePlatforms.map((p) => {
-                  const cap = useCustomCaptions ? (platformCaptions[p] ?? content) : content;
-                  const limit = CHAR_LIMITS[p] ?? 3000;
-                  const over = cap.length > limit;
-                  const pct = Math.min((cap.length / limit) * 100, 100);
-                  return (
-                    <div key={p} className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-1.5 text-xs text-gray-600">
-                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color }} />
-                          {PLATFORM_PUBLISH_CONFIG[p]?.label}
-                        </span>
-                        <span className={`text-xs font-medium ${over ? 'text-red-500' : 'text-gray-400'}`}>
-                          {cap.length}/{limit}
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 bg-gray-100 rounded-full">
-                        <div className={`h-full rounded-full transition-all ${over ? 'bg-red-400' : pct > 80 ? 'bg-amber-400' : 'bg-green-400'}`}
-                          style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          )}
+            )}
+          </Panel>
         </div>
       </div>
 
@@ -811,69 +916,70 @@ export default function ComposePage() {
       <Dialog open={showLibrary} onOpenChange={setShowLibrary}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader><DialogTitle>Choose from library</DialogTitle></DialogHeader>
-          {libraryLoading ? (
-            <p className="text-sm text-gray-500 text-center py-8">Loading…</p>
-          ) : libraryError ? (
-            <p role="alert" className="text-sm text-red-600 text-center py-8">{libraryError}</p>
+          <LoadingSwap loading={libraryLoading} skeleton={
+            <div className="grid grid-cols-2 gap-3 p-1 sm:grid-cols-4">
+              {Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="aspect-square rounded-lg" />)}
+            </div>
+          }>
+          {() => libraryError ? (
+            <div role="alert"><ErrorState title="Library unavailable" message={libraryError} /></div>
           ) : library.length === 0 ? (
-            <p className="text-sm text-gray-500 text-center py-8">No images or videos in this workspace yet.</p>
+            <EmptyState icon={ImageIcon} title="No images or videos in this workspace yet." />
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-96 overflow-y-auto p-1">
+            <div className="grid max-h-[55dvh] grid-cols-2 gap-3 overflow-y-auto p-1 sm:grid-cols-4">
               {library.map((item) => {
                 const picked = mediaUrls.includes(item.file_url);
                 return (
                   <button key={item.id} onClick={() => toggleLibraryItem(item)} aria-pressed={picked} title={item.name}
-                    className={`relative rounded-xl overflow-hidden border-2 text-left ${picked ? 'border-blue-500' : 'border-gray-100 hover:border-gray-300'}`}>
-                    <div className="aspect-square bg-gray-100">
+                    className={`relative overflow-hidden rounded-lg border-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${picked ? 'border-primary' : 'border-border hover:border-accent-foreground/40'}`}>
+                    <div className="aspect-square bg-muted">
                       {item.file_type === 'video' ? (
                         <video src={item.file_url} muted preload="metadata" className="w-full h-full object-cover" />
                       ) : (
                         <img src={item.file_url} alt="" loading="lazy" className="w-full h-full object-cover" />
                       )}
                     </div>
-                    <p className="text-[11px] text-gray-600 truncate px-2 py-1">{item.name}</p>
-                    {picked && <CheckCircle className="absolute top-1 right-1 w-5 h-5 text-blue-600 bg-white rounded-full" />}
+                    <p className="truncate px-2.5 py-2 text-xs text-foreground">{item.name}</p>
+                    {picked && <CheckCircle className="animate-pop absolute right-1.5 top-1.5 h-6 w-6 rounded-full bg-card text-primary" aria-hidden="true" />}
                   </button>
                 );
               })}
             </div>
           )}
-          <Button className="h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setShowLibrary(false)}>Done</Button>
+          </LoadingSwap>
+          <Button onClick={() => setShowLibrary(false)}>Done</Button>
         </DialogContent>
       </Dialog>
 
       {/* Templates drawer */}
       <Dialog open={showTemplates} onOpenChange={setShowTemplates}>
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><Layers className="w-4 h-4 text-blue-600" />Post Templates</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Post Templates</DialogTitle></DialogHeader>
           {templates.length === 0 ? (
-            <div className="text-center py-8">
-              <p className="text-sm text-gray-400 mb-2">No templates yet</p>
-              <Button size="sm" variant="outline" asChild><Link href="/dashboard/publish/templates">Create Templates</Link></Button>
-            </div>
+            <EmptyState icon={Layers} title="No templates yet" actionLabel="Create Templates" actionHref="/dashboard/publish/templates" />
           ) : (
-            <div className="space-y-2 max-h-80 overflow-y-auto">
+            <ul className="max-h-[55dvh] divide-y divide-border/70 overflow-y-auto">
               {templates.map((tmpl) => (
-                <div key={tmpl.id} className="flex items-start gap-3 p-3 border border-gray-100 rounded-xl hover:border-blue-100 hover:bg-blue-50 transition-all">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-gray-900">{tmpl.name}</p>
-                    <p className="text-xs text-gray-500 truncate mt-0.5">{tmpl.content.slice(0, 80)}</p>
-                    <div className="flex gap-1 mt-1">
-                      <Badge className="text-[10px] bg-gray-100 text-gray-600 border-0 capitalize">{tmpl.template_type}</Badge>
+                <li key={tmpl.id} className="flex items-center gap-4 py-4 pr-1 first:pt-0 last:pb-0">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-foreground">{tmpl.name}</p>
+                    <p className="mt-0.5 truncate text-sm text-muted-foreground">{tmpl.content}</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <Badge variant="neutral" className="capitalize">{tmpl.template_type}</Badge>
                       {tmpl.platforms.slice(0, 2).map((p) => (
-                        <Badge key={p} className="text-[10px] bg-gray-100 text-gray-600 border-0 capitalize">{p}</Badge>
+                        <Badge key={p} variant="neutral" className="capitalize">{p}</Badge>
                       ))}
                     </div>
                   </div>
-                  <Button size="sm" variant="outline" className="h-8 border-blue-200 text-blue-700 hover:bg-blue-50 flex-shrink-0" onClick={() => insertTemplate(tmpl)}>
+                  <Button variant="outline" className="shrink-0" onClick={() => insertTemplate(tmpl)}>
                     Use
                   </Button>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

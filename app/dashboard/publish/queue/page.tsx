@@ -4,18 +4,20 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
-import { PLATFORM_PUBLISH_CONFIG, QUEUE_PRESETS, STATUS_CONFIG, nextFreeSlot, type PostQueue, type PostQueueItem, type PostStatus, type SocialAccount } from '@/lib/publish';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { PLATFORM_PUBLISH_CONFIG, QUEUE_PRESETS, nextFreeSlot, type PostQueue, type PostQueueItem, type PostStatus, type SocialAccount } from '@/lib/publish';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { MotionList } from '@/components/ux/motion-list';
+import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
 import {
   AlignLeft, Plus, Trash2, ChevronUp, ChevronDown, Clock,
-  Edit3, Play, Pause, RefreshCw, CheckCircle, Sparkles, X,
-  GripVertical, ArrowRight, Settings,
+  Play, Pause,
 } from 'lucide-react';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -29,6 +31,7 @@ export default function QueuePage() {
   const [queues, setQueues] = useState<PostQueue[]>([]);
   const [queueItems, setQueueItems] = useState<Record<string, PostQueueItem[]>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeQueue, setActiveQueue] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [addItemOpen, setAddItemOpen] = useState(false);
@@ -42,10 +45,12 @@ export default function QueuePage() {
     if (!workspace) return;
     const { data, error } = await supabase.from('post_queues').select('*').eq('workspace_id', workspace.id).order('created_at');
     if (error) {
+      setLoadError(error.message);
       toast({ title: 'Could not load queues', description: error.message, variant: 'destructive' });
       setLoading(false);
       return;
     }
+    setLoadError(null);
     const qs = (data ?? []) as PostQueue[];
     setQueues(qs);
     if (qs.length > 0 && !activeQueue) setActiveQueue(qs[0].id);
@@ -163,7 +168,7 @@ export default function QueuePage() {
       setAddItemOpen(false);
       setNewItem({ content: '', accountId: '' });
       await loadQueues();
-      toast({ title: 'Post added to queue', description: `Scheduled for ${slot.toLocaleString('en-IN')}` });
+      toast({ title: 'Post added to queue', variant: 'success', description: `Scheduled for ${slot.toLocaleString('en-IN')}` });
     } finally {
       setSaving(false);
     }
@@ -220,140 +225,137 @@ export default function QueuePage() {
   const activeItems = activeQueue ? (queueItems[activeQueue] ?? []) : [];
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl animate-fade-in">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900">Publishing Queues</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Manage auto-publishing queues and slot assignments</p>
-        </div>
-        <Button className="h-9 bg-blue-600 hover:bg-blue-700 text-white" onClick={() => setCreateOpen(true)}>
-          <Plus className="w-4 h-4 mr-1.5" />New Queue
-        </Button>
-      </div>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Publishing Queues"
+        description="Manage auto-publishing queues and slot assignments"
+        actions={
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" />New Queue
+          </Button>
+        }
+      />
 
       {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+        <PostListLoading />
+      ) : loadError ? (
+        <ErrorState title="Could not load queues" message={loadError} onRetry={loadQueues} />
       ) : queues.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mb-4">
-            <AlignLeft className="w-8 h-8 text-blue-300" />
-          </div>
-          <h3 className="text-sm font-semibold text-gray-900 mb-2">No queues yet</h3>
-          <p className="text-xs text-gray-400 mb-4 max-w-xs">Create publishing queues to auto-schedule posts at optimal times.</p>
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => setCreateOpen(true)}>
-            <Plus className="w-4 h-4 mr-1.5" />Create First Queue
-          </Button>
-        </div>
+        <EmptyState
+          icon={AlignLeft}
+          title="No queues yet"
+          description="Create publishing queues to auto-schedule posts at optimal times."
+          actionLabel="Create First Queue"
+          onAction={() => setCreateOpen(true)}
+        />
       ) : (
-        <div className="flex gap-5">
+        <div className="flex flex-col gap-6 lg:flex-row">
           {/* Queue list */}
-          <div className="w-56 flex-shrink-0 space-y-2">
-            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider px-1 mb-2">Queues</p>
-            {queues.map((q) => (
-              <button key={q.id} onClick={() => setActiveQueue(q.id)}
-                className={`w-full text-left px-3 py-3 rounded-xl transition-colors ${activeQueue === q.id ? 'bg-blue-50 border border-blue-100' : 'bg-white border border-gray-100 hover:border-gray-200'}`}>
-                <div className="flex items-center justify-between mb-1">
-                  <p className="text-sm font-semibold text-gray-900 truncate">{q.name}</p>
-                  <div className={`w-2 h-2 rounded-full flex-shrink-0 ml-2 ${q.is_active ? 'bg-green-400' : 'bg-gray-300'}`} />
-                </div>
-                <p className="text-xs text-gray-400">{queueItems[q.id]?.length ?? 0} posts</p>
-                {q.platform && (
-                  <Badge className="text-[10px] bg-gray-100 text-gray-600 border-0 capitalize mt-1">{q.platform}</Badge>
-                )}
-              </button>
-            ))}
+          <div className="lg:w-60 lg:shrink-0">
+            <h2 className="mb-2 text-sm font-semibold text-muted-foreground lg:sr-only">Queues</h2>
+            <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 lg:grid-cols-1">
+              {queues.map((q) => (
+                <button key={q.id} onClick={() => setActiveQueue(q.id)} aria-pressed={activeQueue === q.id}
+                  className={`w-full rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeQueue === q.id ? 'border-primary/40 bg-accent' : 'border-border/70 bg-card hover:bg-secondary'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-sm font-semibold text-foreground">{q.name}</p>
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${q.is_active ? 'bg-success' : 'bg-muted-foreground/40'}`} title={q.is_active ? 'Active' : 'Paused'} />
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {queueItems[q.id]?.length ?? 0} posts{q.platform ? <span className="capitalize"> · {q.platform}</span> : null}
+                  </p>
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Active queue detail */}
           {active && (
-            <div className="flex-1 min-w-0 space-y-4">
+            <div className="min-w-0 flex-1 space-y-4">
               {/* Queue header */}
-              <div className="flex items-center justify-between bg-white border border-gray-100 rounded-xl p-4">
-                <div>
-                  <h2 className="text-base font-bold text-gray-900">{active.name}</h2>
-                  {active.description && <p className="text-xs text-gray-400">{active.description}</p>}
+              <div className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card p-4 shadow-card sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold text-foreground">{active.name}</h2>
+                  {active.description && <p className="text-sm text-muted-foreground">{active.description}</p>}
                   {(active.schedule_times as any[]).length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1.5">
+                    <div className="mt-2 flex flex-wrap gap-1.5">
                       {(active.schedule_times as any[]).slice(0, 4).map((t: any, i: number) => (
-                        <Badge key={i} className="text-[10px] bg-blue-50 text-blue-700 border-0">
+                        <span key={i} className="rounded-full bg-info-soft px-2.5 py-0.5 text-xs font-semibold text-info">
                           {DAY_LABELS[t.day] ?? t.day} {t.time}
-                        </Badge>
+                        </span>
                       ))}
                       {(active.schedule_times as any[]).length > 4 && (
-                        <Badge className="text-[10px] bg-gray-100 text-gray-500 border-0">+{(active.schedule_times as any[]).length - 4} more</Badge>
+                        <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">+{(active.schedule_times as any[]).length - 4} more</span>
                       )}
                     </div>
                   )}
                 </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" className={`h-8 border-gray-200 text-xs ${active.is_active ? 'text-amber-600' : 'text-green-600'}`} onClick={() => handleToggleQueue(active)}>
-                    {active.is_active ? <><Pause className="w-3.5 h-3.5 mr-1" />Pause</> : <><Play className="w-3.5 h-3.5 mr-1" />Resume</>}
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <Button variant="outline" size="sm" className="h-10" onClick={() => handleToggleQueue(active)}>
+                    {active.is_active ? <><Pause className="mr-1.5 h-4 w-4" />Pause</> : <><Play className="mr-1.5 h-4 w-4" />Resume</>}
                   </Button>
-                  <Button size="sm" className="h-8 bg-blue-600 hover:bg-blue-700 text-white text-xs" onClick={() => setAddItemOpen(true)}>
-                    <Plus className="w-3.5 h-3.5 mr-1" />Add Post
+                  <Button size="sm" className="h-10" onClick={() => setAddItemOpen(true)}>
+                    <Plus className="mr-1.5 h-4 w-4" />Add Post
                   </Button>
-                  <Button variant="outline" size="sm" className="h-8 border-red-200 text-red-500 hover:bg-red-50 text-xs" onClick={() => handleDeleteQueue(active.id)}>
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
+                  <RowIconButton label="Delete queue" danger onClick={() => handleDeleteQueue(active.id)}>
+                    <Trash2 className="h-4 w-4" />
+                  </RowIconButton>
                 </div>
               </div>
 
               {/* Queue items */}
               {activeItems.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 bg-white border border-dashed border-gray-200 rounded-xl text-center">
-                  <AlignLeft className="w-10 h-10 text-gray-200 mb-3" />
-                  <p className="text-sm text-gray-400 mb-2">Queue is empty</p>
-                  <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs" onClick={() => setAddItemOpen(true)}>
-                    <Plus className="w-3.5 h-3.5 mr-1" />Add First Post
-                  </Button>
-                </div>
+                <EmptyState
+                  icon={AlignLeft}
+                  title="Queue is empty"
+                  description="Add a post and it takes the next free slot."
+                  actionLabel="Add First Post"
+                  onAction={() => setAddItemOpen(true)}
+                  className="rounded-xl bg-secondary/60"
+                />
               ) : (
-                <div className="space-y-2">
+                <MotionList className="space-y-2">
                   {activeItems.map((item, idx) => {
-                    const pc = item.platform ? PLATFORM_PUBLISH_CONFIG[item.platform] : null;
+                    const info = item.post_id ? postInfo[item.post_id] : undefined;
                     return (
-                      <div key={item.id} className="flex items-start gap-3 p-4 bg-white border border-gray-100 rounded-xl hover:shadow-sm transition-all group">
-                        <div className="flex flex-col gap-0.5 mt-1 flex-shrink-0">
-                          <button onClick={() => handleMoveItem(item, 'up')} disabled={idx === 0}
-                            className="p-0.5 text-gray-300 hover:text-gray-600 disabled:opacity-20"><ChevronUp className="w-3.5 h-3.5" /></button>
-                          <GripVertical className="w-3.5 h-3.5 text-gray-200" />
-                          <button onClick={() => handleMoveItem(item, 'down')} disabled={idx === activeItems.length - 1}
-                            className="p-0.5 text-gray-300 hover:text-gray-600 disabled:opacity-20"><ChevronDown className="w-3.5 h-3.5" /></button>
-                        </div>
-                        <span className="text-xs font-bold text-gray-300 w-6 pt-1 flex-shrink-0">#{idx + 1}</span>
-                        {pc && (
-                          <div className="w-8 h-8 rounded-lg flex-shrink-0 flex items-center justify-center font-bold text-white text-xs"
-                            style={{ backgroundColor: pc.color }}>{item.platform![0].toUpperCase()}</div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm text-gray-800 line-clamp-2">{item.content}</p>
-                          <div className="flex items-center gap-2 mt-1.5">
+                      <PostRow
+                        key={item.id}
+                        platform={item.platform}
+                        title={item.content}
+                        meta={
+                          <>
+                            #{idx + 1}
                             {item.scheduled_for && (
-                              <span className="flex items-center gap-1 text-xs text-gray-400">
-                                <Clock className="w-3 h-3" />
+                              <>
+                                {' · '}
+                                <Clock className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden="true" />
                                 {new Date(item.scheduled_for).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                              </span>
+                              </>
                             )}
-                            {(() => {
-                              const info = item.post_id ? postInfo[item.post_id] : undefined;
-                              const sc = STATUS_CONFIG[(info?.status ?? 'queued') as PostStatus] ?? STATUS_CONFIG.queued;
-                              return (
-                                <>
-                                  <Badge className={`text-[10px] border-0 ${sc.bg} ${sc.text}`}>{sc.label}</Badge>
-                                  {info?.error_message && <span className="text-xs text-red-600 truncate">{info.error_message}</span>}
-                                </>
-                              );
-                            })()}
+                          </>
+                        }
+                        status={info?.status ?? 'queued'}
+                        leading={
+                          <div className="flex shrink-0 flex-col">
+                            <RowIconButton label="Move up" onClick={() => handleMoveItem(item, 'up')} disabled={idx === 0}>
+                              <ChevronUp className="h-4 w-4" />
+                            </RowIconButton>
+                            <RowIconButton label="Move down" onClick={() => handleMoveItem(item, 'down')} disabled={idx === activeItems.length - 1}>
+                              <ChevronDown className="h-4 w-4" />
+                            </RowIconButton>
                           </div>
-                        </div>
-                        <button onClick={() => handleDeleteItem(item)}
-                          className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                        }
+                        actions={
+                          <RowIconButton label="Remove from queue" danger onClick={() => handleDeleteItem(item)}>
+                            <Trash2 className="h-4 w-4" />
+                          </RowIconButton>
+                        }
+                      >
+                        {info?.error_message && <p className="mt-1 truncate text-xs text-destructive">{info.error_message}</p>}
+                      </PostRow>
                     );
                   })}
-                </div>
+                </MotionList>
               )}
             </div>
           )}
@@ -363,30 +365,30 @@ export default function QueuePage() {
       {/* Create Queue Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><AlignLeft className="w-4 h-4 text-blue-600" />Create Queue</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><AlignLeft className="h-4 w-4 text-primary" />Create Queue</DialogTitle></DialogHeader>
           <div className="space-y-4">
             {/* Presets */}
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-2 block">Quick Presets</label>
+              <label className="text-sm font-semibold text-foreground mb-2 block">Quick Presets</label>
               <div className="grid grid-cols-2 gap-2">
                 {QUEUE_PRESETS.map((preset) => (
                   <button key={preset.name} onClick={() => handleApplyPreset(preset)}
-                    className="p-2.5 border border-gray-200 rounded-xl text-left hover:border-blue-200 hover:bg-blue-50 transition-all">
-                    <p className="text-xs font-semibold text-gray-800">{preset.name}</p>
-                    <p className="text-[10px] text-gray-400">{preset.description}</p>
+                    className="rounded-xl border border-border p-3 text-left transition-colors hover:border-primary/40 hover:bg-accent">
+                    <p className="text-sm font-semibold text-foreground">{preset.name}</p>
+                    <p className="text-xs text-muted-foreground">{preset.description}</p>
                   </button>
                 ))}
               </div>
             </div>
-            <div className="border-t border-gray-100 pt-4">
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Queue Name *</label>
+            <div className="border-t border-border pt-4">
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Queue Name *</label>
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="Morning Queue" className="h-10 border-gray-200" />
+                placeholder="Morning Queue" className="h-10" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Platform (optional)</label>
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Platform (optional)</label>
               <Select value={form.platform || 'all'} onValueChange={(v) => setForm({ ...form, platform: v === 'all' ? '' : v })}>
-                <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue placeholder="All platforms" /></SelectTrigger>
+                <SelectTrigger className="h-10 text-sm"><SelectValue placeholder="All platforms" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All platforms</SelectItem>
                   {Object.entries(PLATFORM_PUBLISH_CONFIG).map(([p, m]) => <SelectItem key={p} value={p}>{m.label}</SelectItem>)}
@@ -394,17 +396,17 @@ export default function QueuePage() {
               </Select>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-2 block">Schedule Times ({form.schedule_times.length} set)</label>
+              <label className="text-sm font-semibold text-foreground mb-2 block">Schedule Times ({form.schedule_times.length} set)</label>
               <div className="space-y-2">
                 {['09:00', '12:00', '15:00', '19:00', '21:00'].map((time) => (
                   <div key={time} className="flex items-center gap-2">
-                    <span className="text-xs font-mono text-gray-600 w-12">{time}</span>
-                    <div className="flex gap-1">
+                    <span className="w-12 font-mono text-xs text-muted-foreground">{time}</span>
+                    <div className="flex flex-wrap gap-1">
                       {DAYS.map((day) => {
                         const active = form.schedule_times.some((t) => t.day === day && t.time === time);
                         return (
                           <button key={day} onClick={() => toggleTime(day, time)}
-                            className={`w-7 h-7 rounded-lg text-[10px] font-semibold transition-colors ${active ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                            className={`h-8 w-8 rounded-lg text-xs font-semibold transition-colors ${active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent'}`}>
                             {DAY_LABELS[day].slice(0, 2)}
                           </button>
                         );
@@ -415,9 +417,9 @@ export default function QueuePage() {
               </div>
             </div>
             <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleCreate} disabled={saving || !form.name.trim()}>
-                {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Create Queue'}
+              <Button variant="outline" className="h-10 flex-1" onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button className="h-10 flex-1" onClick={handleCreate} pending={saving} disabled={!form.name.trim()}>
+                Create Queue
               </Button>
             </div>
           </div>
@@ -430,27 +432,27 @@ export default function QueuePage() {
           <DialogHeader><DialogTitle>Add Post to Queue</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Account *</label>
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Account *</label>
               <Select value={newItem.accountId} onValueChange={(v) => setNewItem({ ...newItem, accountId: v })}>
-                <SelectTrigger className="h-10 border-gray-200 text-sm"><SelectValue placeholder="Select connected account" /></SelectTrigger>
+                <SelectTrigger className="h-10 text-sm"><SelectValue placeholder="Select connected account" /></SelectTrigger>
                 <SelectContent>{accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.account_display_name || a.account_username} ({PLATFORM_PUBLISH_CONFIG[a.platform]?.label ?? a.platform})</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Content *</label>
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Content *</label>
               <textarea value={newItem.content} onChange={(e) => setNewItem({ ...newItem, content: e.target.value })}
                 placeholder="Write your post content…"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[100px]" />
+                className="w-full px-3 py-2 border border-input bg-background rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring min-h-[100px]" />
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setAddItemOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleAddItem} disabled={saving || !newItem.content.trim() || !newItem.accountId}>
+              <Button variant="outline" className="h-10 flex-1" onClick={() => setAddItemOpen(false)}>Cancel</Button>
+              <Button className="h-10 flex-1" onClick={handleAddItem} pending={saving} disabled={!newItem.content.trim() || !newItem.accountId}>
                 Add to Queue
               </Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </PageContainer>
   );
 }

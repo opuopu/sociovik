@@ -6,14 +6,20 @@ import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { PLATFORMS } from '@/lib/ai-engine';
 import { GeneratedMedia } from '@/components/ai/generated-media';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { Library, Search, Copy, Trash2, Heart, Check, Loader2, Sparkles, LayoutGrid, List } from 'lucide-react';
+import { Library, Search, Copy, Trash2, Heart, Check, Sparkles, LayoutGrid, List } from 'lucide-react';
 import Link from 'next/link';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { MotionList } from '@/components/ux/motion-list';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
+import { Spinner } from '@/components/ux/spinner';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { ContentCard, ContentAction } from '@/components/content/content-card';
 
 interface LibraryItem {
   id: string;
@@ -94,189 +100,179 @@ export default function LibraryPage() {
   const favourites = filtered.filter((i) => i.is_favourite);
   const rest = filtered.filter((i) => !i.is_favourite);
 
-  const platformColor = (p: string) => PLATFORMS.find((x) => x.value === p)?.color ?? 'bg-gray-100 text-gray-600';
+
+  const cardProps = { copiedId, onCopy: handleCopy, onFav: toggleFavourite, onDelete: handleDelete };
+  const listClass = viewMode === 'grid' ? 'grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3' : 'space-y-2';
 
   return (
-    <div className="p-6 lg:p-8 max-w-6xl animate-fade-in">
-      {/* Header */}
-      <div className="flex items-start justify-between mb-6 gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Content Library</h1>
-          <p className="text-gray-500 text-sm mt-0.5">Your saved AI-generated content pieces</p>
-        </div>
-        <Button className="bg-blue-600 hover:bg-blue-700 text-white gap-2 flex-shrink-0" asChild>
-          <Link href="/dashboard/generate"><Sparkles className="w-4 h-4" />Generate more</Link>
-        </Button>
-      </div>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Content Library"
+        description="Your saved AI-generated content pieces"
+        actions={
+          <Button asChild>
+            <Link href="/dashboard/generate"><Sparkles className="mr-1.5 h-4 w-4" />Generate more</Link>
+          </Button>
+        }
+      />
 
-      {/* Filters */}
-      <div className="flex items-center gap-3 mb-6 flex-wrap">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative min-w-0 flex-1 sm:max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
             placeholder="Search library..."
+            aria-label="Search library"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 h-9"
+            className="h-10 pl-9"
           />
         </div>
-        <Select value={filterPlatform} onValueChange={setFilterPlatform}>
-          <SelectTrigger className="h-9 w-36">
-            <SelectValue placeholder="All platforms" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All platforms</SelectItem>
-            {PLATFORMS.map((p) => (
-              <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
-          <button
-            onClick={() => setViewMode('grid')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-gray-700' : 'text-gray-400 hover:text-gray-600'}`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => setViewMode('list')}
-            className={`p-1.5 rounded-md transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-gray-700' : 'text-gray-400 hover:text-gray-600'}`}
-          >
-            <List className="w-3.5 h-3.5" />
-          </button>
+        <div className="flex items-center gap-3">
+          <Select value={filterPlatform} onValueChange={setFilterPlatform}>
+            <SelectTrigger className="h-10 w-full sm:w-48" aria-label="Filter by platform">
+              <SelectValue placeholder="All platforms" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All platforms</SelectItem>
+              {PLATFORMS.map((p) => (
+                <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Segmented label="View mode" className="shrink-0">
+            <button onClick={() => setViewMode('grid')} aria-label="Grid view" aria-pressed={viewMode === 'grid'} className={segmentItem(viewMode === 'grid', 'w-9 px-0 sm:px-0')}>
+              <LayoutGrid className="h-4 w-4" />
+            </button>
+            <button onClick={() => setViewMode('list')} aria-label="List view" aria-pressed={viewMode === 'list'} className={segmentItem(viewMode === 'list', 'w-9 px-0 sm:px-0')}>
+              <List className="h-4 w-4" />
+            </button>
+          </Segmented>
         </div>
         {items.length > 0 && (
-          <span className="text-xs text-gray-400">{filtered.length} of {items.length} items</span>
+          <span className="text-sm text-muted-foreground">{filtered.length} of {items.length} items</span>
         )}
       </div>
 
       {loading ? (
         <div className="flex justify-center py-20">
-          <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+          <Spinner label="Loading library" className="h-6 w-6" />
         </div>
       ) : loadError ? (
-        <div role="alert" className="text-center py-12 bg-red-50 rounded-2xl border border-red-100 px-6">
-          <p className="text-sm font-medium text-red-700">Could not load your library</p>
-          <p className="text-xs text-red-600 mt-1">{loadError}</p>
-        </div>
+        <ErrorState title="Could not load your library" message={loadError} />
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 bg-gray-50 rounded-2xl border border-dashed border-gray-200 text-center px-6">
-          <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center mb-3">
-            <Library className="w-6 h-6 text-blue-400" />
-          </div>
-          <p className="text-sm font-medium text-gray-700 mb-1">
-            {items.length === 0 ? 'Your library is empty' : 'No results found'}
-          </p>
-          <p className="text-xs text-gray-400 mb-4">
-            {items.length === 0
-              ? 'Generate content and save your best pieces here for easy reuse.'
-              : 'Try adjusting your search or filters.'}
-          </p>
-          {items.length === 0 && (
-            <Button size="sm" className="bg-blue-600 hover:bg-blue-700 text-white h-8 text-xs" asChild>
-              <Link href="/dashboard/generate">Generate your first piece</Link>
-            </Button>
-          )}
-        </div>
+        <EmptyState
+          icon={Library}
+          title={items.length === 0 ? 'Your library is empty' : 'No results found'}
+          description={items.length === 0
+            ? 'Generate content and save your best pieces here for easy reuse.'
+            : 'Try adjusting your search or filters.'}
+          actionLabel={items.length === 0 ? 'Generate your first piece' : undefined}
+          actionHref={items.length === 0 ? '/dashboard/generate' : undefined}
+        />
       ) : (
         <div className="space-y-6">
           {favourites.length > 0 && (
             <section>
-              <h2 className="text-sm font-semibold text-gray-600 mb-3 flex items-center gap-1.5">
-                <Heart className="w-3.5 h-3.5 text-red-400 fill-red-400" />Favourites
-                <span className="text-gray-400 font-normal">({favourites.length})</span>
+              <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold text-foreground">
+                <Heart className="h-4 w-4 fill-brand text-brand" aria-hidden="true" />Favourites
+                <span className="text-sm font-normal text-muted-foreground">({favourites.length})</span>
               </h2>
-              <div className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3' : 'space-y-2'}>
+              <MotionList className={listClass}>
                 {favourites.map((item) => (
-                  <LibraryCard key={item.id} item={item} copiedId={copiedId} onCopy={handleCopy} onFav={toggleFavourite} onDelete={handleDelete} platformColor={platformColor} listMode={viewMode === 'list'} />
+                  <LibraryCard key={item.id} item={item} {...cardProps} listMode={viewMode === 'list'} />
                 ))}
-              </div>
+              </MotionList>
             </section>
           )}
           {rest.length > 0 && (
             <section>
               {favourites.length > 0 && (
-                <h2 className="text-sm font-semibold text-gray-600 mb-3">
-                  All content <span className="text-gray-400 font-normal">({rest.length})</span>
+                <h2 className="mb-3 text-lg font-semibold text-foreground">
+                  All content <span className="text-sm font-normal text-muted-foreground">({rest.length})</span>
                 </h2>
               )}
-              <div className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3' : 'space-y-2'}>
+              <MotionList className={listClass}>
                 {rest.map((item) => (
-                  <LibraryCard key={item.id} item={item} copiedId={copiedId} onCopy={handleCopy} onFav={toggleFavourite} onDelete={handleDelete} platformColor={platformColor} listMode={viewMode === 'list'} />
+                  <LibraryCard key={item.id} item={item} {...cardProps} listMode={viewMode === 'list'} />
                 ))}
-              </div>
+              </MotionList>
             </section>
           )}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }
 
-function LibraryCard({ item, copiedId, onCopy, onFav, onDelete, platformColor, listMode }: {
+function LibraryCard({ item, copiedId, onCopy, onFav, onDelete, listMode }: {
   item: LibraryItem;
   copiedId: string | null;
   onCopy: (i: LibraryItem) => void;
   onFav: (i: LibraryItem) => void;
   onDelete: (id: string) => void;
-  platformColor: (p: string) => string;
   listMode: boolean;
 }) {
+  const favButton = (
+    <ContentAction
+      label={item.is_favourite ? 'Remove from favourites' : 'Add to favourites'}
+      aria-pressed={item.is_favourite}
+      icon={<Heart className={`h-4 w-4 ${item.is_favourite ? 'fill-brand text-brand' : ''}`} />}
+      onClick={() => onFav(item)}
+    />
+  );
+  const copyButton = (
+    <ContentAction
+      label={copiedId === item.id ? 'Copied' : 'Copy'}
+      icon={copiedId === item.id ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
+      onClick={() => onCopy(item)}
+    />
+  );
+  const deleteButton = (
+    <ContentAction label="Remove from library" tone="destructive" icon={<Trash2 className="h-4 w-4" />} onClick={() => onDelete(item.id)} />
+  );
+
   if (listMode) {
     return (
-      <div className="flex items-center gap-3 px-4 py-3 bg-white rounded-xl border border-gray-100 hover:border-gray-200 hover:shadow-sm transition-all">
-        <Badge className={`text-xs border capitalize flex-shrink-0 ${platformColor(item.platform)}`}>{item.platform}</Badge>
-        <p className="text-sm text-gray-700 flex-1 truncate">{item.content}</p>
-        <span className="text-xs text-gray-400 flex-shrink-0">
+      <div className="flex items-center gap-3 rounded-xl border border-border/70 bg-card px-4 py-2 shadow-card transition-shadow hover:shadow-card-hover">
+        <Badge variant="info" className="flex-shrink-0 capitalize">{item.platform}</Badge>
+        <p className="min-w-0 flex-1 truncate text-sm text-foreground">{item.content}</p>
+        <span className="flex-shrink-0 text-xs text-muted-foreground">
           {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
         </span>
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button onClick={() => onFav(item)} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
-            <Heart className={`w-3.5 h-3.5 ${item.is_favourite ? 'text-red-400 fill-red-400' : 'text-gray-300'}`} />
-          </button>
-          <button onClick={() => onCopy(item)} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
-            {copiedId === item.id ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
-          </button>
-          <button onClick={() => onDelete(item.id)} className="p-1.5 rounded-lg hover:bg-red-50 transition-colors">
-            <Trash2 className="w-3.5 h-3.5 text-gray-300 hover:text-red-400" />
-          </button>
+        <div className="flex flex-shrink-0 items-center">
+          {favButton}
+          {copyButton}
+          {deleteButton}
         </div>
       </div>
     );
   }
 
   return (
-    <Card className="border-gray-100 shadow-none hover:border-blue-100 hover:shadow-sm transition-all">
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-2 mb-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <Badge className={`text-xs border capitalize ${platformColor(item.platform)}`}>{item.platform}</Badge>
-            <Badge variant="secondary" className="text-xs capitalize">{item.content_type?.replace('_', ' ')}</Badge>
-          </div>
-          <div className="flex items-center gap-1 flex-shrink-0">
-            <button onClick={() => onFav(item)} className="p-1 rounded hover:bg-gray-100 transition-colors">
-              <Heart className={`w-3.5 h-3.5 ${item.is_favourite ? 'text-red-400 fill-red-400' : 'text-gray-300'}`} />
-            </button>
-            <button onClick={() => onCopy(item)} className="p-1 rounded hover:bg-gray-100 transition-colors">
-              {copiedId === item.id ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
-            </button>
-            <button onClick={() => onDelete(item.id)} className="p-1 rounded hover:bg-red-50 transition-colors">
-              <Trash2 className="w-3.5 h-3.5 text-gray-300 hover:text-red-400" />
-            </button>
-          </div>
-        </div>
-        {mediaUrl(item) && <div className="mb-2"><GeneratedMedia url={mediaUrl(item)!} type={item.generation?.studio_type ?? null} /></div>}
-        <p className="text-sm text-gray-700 line-clamp-3 leading-relaxed">{item.content}</p>
-        {item.title && (
-          <p className="text-xs font-medium text-gray-500 mt-1 truncate">{item.title}</p>
-        )}
-        <div className="flex items-center justify-between mt-3 pt-2 border-t border-gray-50">
-          <p className="text-xs text-gray-400">
-            {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' })}
-          </p>
-          {item.use_count > 0 && <p className="text-xs text-gray-400">Used {item.use_count}×</p>}
-        </div>
-      </CardContent>
-    </Card>
+    <ContentCard
+      badges={
+        <>
+          <Badge variant="info" className="capitalize">{item.platform}</Badge>
+          <Badge variant="neutral" className="capitalize">{item.content_type?.replace('_', ' ')}</Badge>
+        </>
+      }
+      title={item.title || undefined}
+      meta={
+        <>
+          <span>{new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' })}</span>
+          {item.use_count > 0 && <span>Used {item.use_count}×</span>}
+        </>
+      }
+      actions={
+        <>
+          {favButton}
+          {copyButton}
+          {deleteButton}
+        </>
+      }
+    >
+      {mediaUrl(item) && <div className="mb-2"><GeneratedMedia url={mediaUrl(item)!} type={item.generation?.studio_type ?? null} /></div>}
+      <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">{item.content}</p>
+    </ContentCard>
   );
 }

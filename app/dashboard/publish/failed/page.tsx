@@ -1,40 +1,71 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
-import { PLATFORM_PUBLISH_CONFIG, type PublishingPost } from '@/lib/publish';
-import { Badge } from '@/components/ui/badge';
+import { PLATFORM_PUBLISH_CONFIG, textLimitProblem, textWarning, type PublishingPost } from '@/lib/publish';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { XCircle, RefreshCw, Trash2, AlertTriangle, CheckCircle, RotateCcw } from 'lucide-react';
-import Link from 'next/link';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { SuccessState, ErrorState } from '@/components/ux/states';
+import { MotionList } from '@/components/ux/motion-list';
+import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
+import { RefreshCw, Trash2, AlertTriangle, Pencil, RotateCcw } from 'lucide-react';
 
 export default function FailedPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [posts, setPosts] = useState<PublishingPost[]>([]);
   const [loading, setLoading] = useState(true);
-  const [retrying, setRetrying] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<string[]>([]);
+  const [editing, setEditing] = useState<PublishingPost | null>(null);
+  const [editText, setEditText] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const load = async () => {
-    if (!user) return;
+  // Only the newest reload may fill the list. An older one waits for it.
+  const latestLoad = useRef<Promise<void> | null>(null);
+  const load = () => {
+    const run: Promise<void> = readPosts(() => latestLoad.current === run).then((used) => {
+      if (!used && latestLoad.current) return latestLoad.current;
+    });
+    latestLoad.current = run;
+    return run;
+  };
+
+  const readPosts = async (isNewest: () => boolean): Promise<boolean> => {
+    if (!user) return true;
     const { data, error } = await supabase
       .from('publishing_posts')
       .select('*')
       .eq('user_id', user.id)
       .eq('status', 'failed')
       .order('created_at', { ascending: false });
-    if (error) toast({ title: 'Could not load failed posts', description: error.message, variant: 'destructive' });
+    if (!isNewest()) return false;
+    if (error) {
+      setLoadError(error.message);
+      toast({ title: 'Could not load failed posts', description: error.message, variant: 'destructive' });
+    } else {
+      setLoadError(null);
+    }
     setPosts(data ?? []);
     setLoading(false);
+    return true;
   };
 
   useEffect(() => { load(); }, [user]);
 
   // ADR-001: retry = back to 'scheduled' with scheduled_at = now; the backend re-enqueues it.
   const handleRetry = async (post: PublishingPost) => {
-    setRetrying(post.id);
+    const problem = textLimitProblem(post.platform, post.content ?? '', (post.media_urls?.length ?? 0) > 0);
+    if (problem) {
+      toast({ title: 'Text too long', description: `${problem} Edit the post, then retry.`, variant: 'destructive' });
+      return;
+    }
+    setRetrying((prev) => [...prev, post.id]);
     try {
       const { error } = await supabase.from('publishing_posts').update({
         status: 'scheduled',
@@ -47,11 +78,35 @@ export default function FailedPage() {
         toast({ title: 'Retry failed', description: error.message, variant: 'destructive' });
         return;
       }
-      toast({ title: 'Retry queued', description: 'The post will be published within a minute.' });
-      load();
+      toast({ title: 'Retry queued', variant: 'success', description: textWarning(post.platform, post.content ?? '') ?? 'The post will be published within a minute.' });
+      // The row stays busy until the list no longer shows its old state.
+      await load();
     } finally {
-      setRetrying(null);
+      setRetrying((prev) => prev.filter((id) => id !== post.id));
     }
+  };
+
+  const hasMedia = (editing?.media_urls?.length ?? 0) > 0;
+  const editProblem = editing ? textLimitProblem(editing.platform, editText, hasMedia) : null;
+
+  const openEdit = (post: PublishingPost) => { setEditText(post.content ?? ''); setEditing(post); };
+
+  // Saves the text only. The post stays failed until it is retried.
+  const handleSaveEdit = async () => {
+    if (!editing || !editText.trim() || editProblem) return;
+    setSaving(true);
+    const { data, error } = await supabase.from('publishing_posts')
+      .update({ content: editText, title: editText.slice(0, 80) })
+      .eq('id', editing.id).eq('status', 'failed').select('id');
+    setSaving(false);
+    if (error || !data?.length) {
+      toast({ title: 'Could not save the post', description: error?.message ?? 'This post is no longer in the failed list.', variant: 'destructive' });
+      if (!error) { setEditing(null); load(); }
+      return;
+    }
+    setEditing(null);
+    toast({ title: 'Post updated', description: 'Select Retry to publish it.', variant: 'success' });
+    await load();
   };
 
   const handleDelete = async (id: string) => {
@@ -66,76 +121,92 @@ export default function FailedPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-5xl animate-fade-in space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <XCircle className="w-5 h-5 text-red-500" /> Failed Posts
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">{posts.length} post{posts.length !== 1 ? 's' : ''} need attention</p>
-        </div>
-        <Button variant="outline" size="sm" className="h-9 border-gray-200" onClick={load}>
-          <RefreshCw className="w-4 h-4 mr-1.5" />Refresh
-        </Button>
-      </div>
+    <PageContainer className="animate-fade-up">
+      <PageHeader
+        title="Failed Posts"
+        description={`${posts.length} post${posts.length !== 1 ? 's' : ''} need attention`}
+        actions={
+          <Button variant="outline" onClick={load}>
+            <RefreshCw className="mr-1.5 h-4 w-4" />Refresh
+          </Button>
+        }
+      />
 
       {posts.length > 0 && (
-        <div className="flex items-center gap-3 p-4 bg-red-50 border border-red-100 rounded-xl">
-          <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0" />
-          <p className="text-sm text-red-800">
+        <div className="mb-6 flex items-start gap-3 rounded-xl bg-destructive-soft p-4">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
+          <p className="text-sm text-foreground">
             These posts failed to publish. Check your account connections and retry, or edit and reschedule.
           </p>
         </div>
       )}
 
       {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+        <PostListLoading />
+      ) : loadError ? (
+        <ErrorState title="Could not load failed posts" message={loadError} onRetry={load} />
       ) : posts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <CheckCircle className="w-12 h-12 text-green-300 mb-3" />
-          <p className="text-sm font-semibold text-gray-700 mb-1">All good!</p>
-          <p className="text-xs text-gray-400">No failed posts. Everything is publishing correctly.</p>
-        </div>
+        <SuccessState
+          title="All good!"
+          message="No failed posts. Everything is publishing correctly."
+        />
       ) : (
-        <div className="space-y-3">
+        <MotionList className="space-y-2">
           {posts.map((post) => {
             const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
             return (
-              <div key={post.id} className="p-4 bg-white border border-red-100 rounded-xl hover:shadow-sm transition-all">
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-white text-sm flex-shrink-0"
-                    style={{ backgroundColor: pc?.color ?? '#6b7280' }}>
-                    {post.platform[0].toUpperCase()}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 mb-0.5">{post.title || post.content?.slice(0, 80)}</p>
-                    <p className="text-xs text-gray-400">{pc?.label} · {new Date(post.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>
-                    {post.error_message && (
-                      <div className="mt-2 p-2 bg-red-50 rounded-lg">
-                        <p className="text-xs text-red-700"><span className="font-semibold">Error:</span> {post.error_message}</p>
-                      </div>
-                    )}
-                    {(post.retry_count ?? 0) > 0 && (
-                      <p className="text-xs text-gray-400 mt-1">Retried {post.retry_count} time{post.retry_count !== 1 ? 's' : ''}</p>
-                    )}
-                  </div>
-                  <div className="flex gap-2 flex-shrink-0">
-                    <Button size="sm" variant="outline" className="h-8 border-blue-200 text-blue-700 hover:bg-blue-50 text-xs"
-                      onClick={() => handleRetry(post)} disabled={retrying === post.id}>
-                      {retrying === post.id
-                        ? <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        : <><RotateCcw className="w-3.5 h-3.5 mr-1" />Retry</>}
+              <PostRow
+                key={post.id}
+                tone="danger"
+                platform={post.platform}
+                title={post.title || post.content}
+                meta={<>{pc?.label} · {new Date(post.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</>}
+                status="failed"
+                actions={
+                  <>
+                    <Button size="sm" variant="outline" onClick={() => handleRetry(post)} pending={retrying.includes(post.id)} className="h-10">
+                      <RotateCcw className="mr-1.5 h-4 w-4" />Retry
                     </Button>
-                    <Button size="sm" variant="outline" className="h-8 border-red-200 text-red-500 hover:bg-red-50 text-xs" onClick={() => handleDelete(post.id)}>
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
+                    <RowIconButton label="Edit failed post" onClick={() => openEdit(post)} disabled={retrying.includes(post.id)}>
+                      <Pencil className="h-4 w-4" />
+                    </RowIconButton>
+                    <RowIconButton label="Delete failed post" danger onClick={() => handleDelete(post.id)}>
+                      <Trash2 className="h-4 w-4" />
+                    </RowIconButton>
+                  </>
+                }
+              >
+                {post.error_message && (
+                  <p className="mt-2 rounded-lg bg-destructive-soft px-3 py-2 text-xs text-foreground">
+                    <span className="font-semibold text-destructive">Error:</span> {post.error_message}
+                  </p>
+                )}
+                {(post.retry_count ?? 0) > 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">Retried {post.retry_count} time{post.retry_count !== 1 ? 's' : ''}</p>
+                )}
+              </PostRow>
             );
           })}
-        </div>
+        </MotionList>
       )}
-    </div>
+
+      <Dialog open={!!editing} onOpenChange={(open) => { if (!open && !saving) setEditing(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit post</DialogTitle>
+            <DialogDescription>Change the text, save it, then select Retry.</DialogDescription>
+          </DialogHeader>
+          <div>
+            <Textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={8} aria-label="Post text"
+              aria-invalid={!!editProblem} aria-describedby={editProblem ? 'edit-problem' : undefined} />
+            {editProblem && <p id="edit-problem" role="alert" className="mt-2 text-sm text-destructive">{editProblem}</p>}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditing(null)} disabled={saving}>Cancel</Button>
+            <Button onClick={handleSaveEdit} pending={saving} disabled={saving || !editText.trim() || !!editProblem}>Save changes</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </PageContainer>
   );
 }

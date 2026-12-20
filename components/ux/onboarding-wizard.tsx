@@ -6,7 +6,11 @@ import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Check, Loader2, ChevronRight, Zap, Globe, Sparkles, Calendar, Users } from 'lucide-react';
+import { Logo } from '@/components/ux/logo';
+import { Spinner } from '@/components/ux/spinner';
+import { startRouteProgress } from '@/components/ux/route-progress';
+import { cn } from '@/lib/utils';
+import { Check, ChevronRight, Zap, Globe, Sparkles, Calendar, Users } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { logger } from '@/lib/logger';
 
@@ -141,6 +145,7 @@ export function OnboardingWizard() {
           return;
         }
       }
+      startRouteProgress();
       router.replace('/dashboard');
     } finally {
       setSaving(false);
@@ -158,66 +163,66 @@ export function OnboardingWizard() {
 
   if (!ready) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center" role="status" aria-label="Loading">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      <div className="min-h-screen bg-muted flex items-center justify-center" role="status" aria-label="Loading">
+        <Spinner className="h-8 w-8" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-8">
+    <div className="min-h-screen bg-muted flex items-center justify-center px-4 py-8">
       <div className="w-full max-w-lg">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center gap-2 font-bold text-xl text-blue-600 mb-2">
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
-              <Zap className="w-5 h-5 text-white" />
-            </div>
-            SocioVik
-          </div>
+        <div className="mb-8 flex justify-center">
+          <Logo size="lg" />
         </div>
 
-        <Card className="border-gray-100 shadow-sm">
-          <CardContent className="p-8">
-            <div className="flex items-center justify-center gap-2 mb-8" role="progressbar" aria-valuenow={stepIndex + 1} aria-valuemax={STEPS.length} aria-label="Onboarding progress">
+        <Card className="animate-scale-in">
+          <CardContent className="p-6 sm:p-8">
+            <div className="flex items-center justify-center gap-2 mb-8" role="progressbar" aria-valuemin={1} aria-valuenow={stepIndex + 1} aria-valuemax={STEPS.length} aria-label="Onboarding progress">
               {STEPS.map((_, i) => (
                 <div
                   key={i}
-                  className={`h-1.5 rounded-full transition-all ${
-                    i <= stepIndex ? 'bg-blue-600 w-8' : 'bg-gray-200 w-4'
-                  }`}
+                  className={cn(
+                    'h-1.5 w-8 rounded-full transition-colors duration-300',
+                    i <= stepIndex ? 'bg-primary' : 'bg-border'
+                  )}
                 />
               ))}
             </div>
 
-            <div className="text-center mb-6">
-              <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center mx-auto mb-4">
-                <currentStep.icon className="w-6 h-6 text-blue-600" aria-hidden="true" />
+            <div key={stepId} className="mb-6 text-center animate-fade-up">
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-accent">
+                <currentStep.icon className="h-6 w-6 text-accent-foreground" aria-hidden="true" />
               </div>
-              <h2 className="text-xl font-bold text-gray-900 mb-2">{currentStep.title}</h2>
-              <p className="text-sm text-gray-500">{currentStep.description}</p>
+              <h1 className="mb-2 text-2xl font-bold text-foreground">{currentStep.title}</h1>
+              <p className="text-sm leading-relaxed text-muted-foreground">{currentStep.description}</p>
             </div>
 
             {stepHasOptions && (
-              <div className="space-y-2 mb-6">
+              <div key={`${stepId}-options`} className="stagger mb-6 space-y-2">
                 {currentStep.options.map((opt: any) => {
                   const selected = answers[currentStep.id]?.includes(opt.value);
                   return (
                     <button
                       key={opt.value}
                       onClick={() => toggleOption(currentStep.id, opt.value)}
-                      className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
+                      className={cn(
+                        'flex w-full items-center gap-3 rounded-lg border p-3.5 text-left transition-colors',
                         selected
-                          ? 'border-blue-300 bg-blue-50'
-                          : 'border-gray-100 bg-white hover:border-gray-200'
-                      }`}
+                          ? 'border-primary bg-primary/5'
+                          : 'border-border bg-card hover:border-muted-foreground/50'
+                      )}
                       aria-pressed={selected}
                     >
-                      <div className={`w-5 h-5 rounded-md border flex items-center justify-center flex-shrink-0 ${
-                        selected ? 'bg-blue-600 border-blue-600' : 'border-gray-300'
-                      }`}>
-                        {selected && <Check className="w-3 h-3 text-white" />}
+                      <div
+                        className={cn(
+                          'flex h-5 w-5 flex-shrink-0 items-center justify-center rounded border transition-colors',
+                          selected ? 'border-primary bg-primary' : 'border-muted-foreground/70'
+                        )}
+                      >
+                        {selected && <Check className="h-3.5 w-3.5 animate-pop text-primary-foreground" />}
                       </div>
-                      <span className="text-sm font-medium text-gray-700">{opt.label}</span>
+                      <span className="text-sm font-medium text-foreground">{opt.label}</span>
                     </button>
                   );
                 })}
@@ -228,23 +233,23 @@ export function OnboardingWizard() {
               <button
                 onClick={() => finish(true)}
                 disabled={saving}
-                className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
+                className="min-h-10 rounded-md px-2 -ml-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
               >
                 Skip for now
               </button>
               <Button
+                pending={saving && isLastStep}
                 onClick={handleNext}
                 disabled={!canProceed || saving}
-                className="bg-blue-600 hover:bg-blue-700 text-white"
               >
-                {isLastStep ? (saving ? 'Setting up...' : 'Get started') : 'Continue'}
+                {isLastStep ? 'Get started' : 'Continue'}
                 {!isLastStep && <ChevronRight className="w-4 h-4 ml-1" />}
               </Button>
             </div>
           </CardContent>
         </Card>
 
-        <p className="text-center text-xs text-gray-400 mt-4">
+        <p className="mt-4 text-center text-xs text-muted-foreground">
           Step {stepIndex + 1} of {STEPS.length}
         </p>
       </div>

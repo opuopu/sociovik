@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, ReactNode, useC
 import { supabase } from './supabase';
 import { useAuth } from './auth-context';
 import { emailInvitation } from './email';
+import { pickWorkspace, workspaceLoadStep } from './permissions';
 
 export type WorkspaceRole = 'master_admin' | 'admin' | 'manager' | 'content_creator' | 'client';
 
@@ -224,25 +225,40 @@ const WorkspaceContext = createContext<WorkspaceContextType>({
   canDo: () => false,
 });
 
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const { user, profile } = useAuth();
+interface WorkspaceProviderProps {
+  children: ReactNode;
+  /** For pages that work without a workspace: never creates one, and a failed load does not replace the page. */
+  optional?: boolean;
+}
+
+export function WorkspaceProvider({ children, optional = false }: WorkspaceProviderProps) {
+  const { user, profile, profileSettledFor, profileFailed, refreshProfile } = useAuth();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [role, setRole] = useState<WorkspaceRole | null>(null);
   const [loading, setLoading] = useState(true);
+  const [roleLoadedFor, setRoleLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const activeIdRef = useRef<string | null>(null);
+  const userIdRef = useRef<string | undefined>(undefined);
+
+  const step = workspaceLoadStep({ userId: user?.id, profileSettledFor, roleLoadedFor });
+  const profileReady = step === 'role' || step === 'ready';
+  // A role that was looked up for another user never counts.
+  const currentRole = step === 'ready' ? role : null;
 
   const isMasterAdmin = profile?.is_admin === true;
 
   const loadWorkspaces = useCallback(async (mounted: { current: boolean }) => {
-    if (!user) { if (mounted.current) setLoading(false); return; }
+    if (!user || !profileReady) return; // still loading: the effect below runs again when this changes
+    const isCurrent = () => mounted.current && userIdRef.current === user.id;
+    const finish = () => { setRoleLoadedFor(user.id); setLoading(false); };
 
     // A failed query is not the same as "no workspaces": stop here, create nothing.
     const fail = (message: string) => {
-      if (!mounted.current) return;
+      if (!isCurrent()) return;
       setError(message);
-      setLoading(false);
+      finish();
     };
 
     if (isMasterAdmin) {
@@ -250,14 +266,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         .from('workspaces')
         .select('*')
         .order('created_at', { ascending: false });
-      if (!mounted.current) return;
+      if (!isCurrent()) return;
       if (listError) { fail(listError.message); return; }
       const list: Workspace[] = data ?? [];
       setWorkspaces(list);
-      setWorkspace((prev) => list.find((w) => w.id === prev?.id) ?? list[0] ?? null);
+      const savedId = typeof window !== 'undefined' ? localStorage.getItem(`sv_workspace_${user.id}`) : null;
+      setWorkspace((prev) => pickWorkspace(list, user.id, prev?.id, savedId));
       setRole('master_admin');
       setError(null);
-      setLoading(false);
+      finish();
       return;
     }
 
@@ -266,7 +283,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       supabase.from('workspaces').select('*').eq('owner_id', user.id),
     ]);
 
-    if (!mounted.current) return;
+    if (!isCurrent()) return;
     const firstError = memberError ?? ownedError;
     if (firstError) { fail(firstError.message); return; }
 
@@ -278,7 +295,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         .from('workspaces')
         .select('*')
         .in('id', memberWorkspaceIds);
-      if (!mounted.current) return;
+      if (!isCurrent()) return;
       if (listError) { fail(listError.message); return; }
       allWorkspaces = [
         ...allWorkspaces,
@@ -287,11 +304,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
 
     // Only a user with no workspace and no active membership gets one created.
-    if (allWorkspaces.length === 0 && memberWorkspaceIds.length === 0) {
+    if (!optional && allWorkspaces.length === 0 && memberWorkspaceIds.length === 0) {
+      // Without the profile we cannot tell whether this is a master admin, who must not get one.
+      if (profileFailed) { fail('Your profile could not be loaded.'); return; }
       const created = await insertWorkspace(user.id, {
         name: `${profile?.full_name || user.email?.split('@')[0] || 'My'}'s Workspace`,
       });
-      if (!mounted.current) return;
+      if (!isCurrent()) return;
       if (!created.workspace) { fail(created.error ?? 'Failed to create workspace'); return; }
       allWorkspaces = [created.workspace];
     }
@@ -308,8 +327,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     else setRole((memberRow?.role as WorkspaceRole | undefined) ?? null);
 
     setError(null);
-    setLoading(false);
-  }, [user?.id, isMasterAdmin, profile?.full_name]);
+    finish();
+  }, [user?.id, isMasterAdmin, profile?.full_name, optional, profileReady, profileFailed]);
+
+  // Nothing carries over from the previous user.
+  useEffect(() => {
+    userIdRef.current = user?.id;
+    activeIdRef.current = null;
+    setWorkspaces([]);
+    setWorkspace(null);
+    setRole(null);
+    setRoleLoadedFor(null);
+    setError(null);
+  }, [user?.id]);
 
   useEffect(() => {
     const mounted = { current: true };
@@ -325,11 +355,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setWorkspace(ws);
     if (typeof window !== 'undefined') localStorage.setItem(`sv_workspace_${user.id}`, id);
 
-    if (isMasterAdmin) { setRole('master_admin'); return; }
-    if (ws.owner_id === user.id) { setRole('admin'); return; }
+    if (isMasterAdmin) { setRole('master_admin'); setLoading(false); return; }
+    if (ws.owner_id === user.id) { setRole('admin'); setLoading(false); return; }
 
     // No access until the new role is known, so the old role never carries over.
     setRole(null);
+    setLoading(true);
     supabase
       .from('workspace_members')
       .select('role')
@@ -341,6 +372,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (activeIdRef.current !== id) return;
         setError(roleError?.message ?? null);
         setRole((data?.role as WorkspaceRole | undefined) ?? null);
+        setLoading(false);
       });
   };
 
@@ -379,17 +411,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const refreshWorkspace = async () => {
     const mounted = { current: true };
     setLoading(true);
+    // Once the profile can be read again, the effect above reloads the workspaces.
+    if (profileFailed && (await refreshProfile())) return;
     await loadWorkspaces(mounted);
   };
 
   const canDo = (action: Permission): boolean => {
-    if (!role) return false;
-    return ROLE_PERMISSIONS[role]?.includes(action) ?? false;
+    if (!currentRole) return false;
+    return ROLE_PERMISSIONS[currentRole]?.includes(action) ?? false;
   };
 
   return (
-    <WorkspaceContext.Provider value={{ workspace, workspaces, role, loading, error, switchWorkspace, refreshWorkspace, createWorkspace, canDo }}>
-      {user && error && !workspace ? (
+    <WorkspaceContext.Provider value={{ workspace, workspaces, role: currentRole, loading: loading || step !== 'ready', error, switchWorkspace, refreshWorkspace, createWorkspace, canDo }}>
+      {user && error && !workspace && !optional ? (
         <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
           <div role="alert" className="w-full max-w-sm bg-white rounded-2xl border border-gray-100 shadow-sm p-6 text-center">
             <h1 className="text-lg font-bold text-gray-900 mb-1">Could not load your workspace</h1>

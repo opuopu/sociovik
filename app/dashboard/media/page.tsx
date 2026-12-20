@@ -6,12 +6,18 @@ import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { ACCEPTED_MEDIA } from '@/lib/media-checks';
 import { deleteMedia, uploadMedia } from '@/lib/media-upload';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { PageContainer } from '@/components/ux/page-container';
+import { PageHeader } from '@/components/ux/page-header';
+import { StatCard } from '@/components/ux/stat-card';
+import { StatGrid } from '@/components/ux/stat-grid';
+import { MotionList } from '@/components/ux/motion-list';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
+import { Spinner } from '@/components/ux/spinner';
+import { EmptyState } from '@/components/ux/states';
 import {
   Image, Upload, Search, RefreshCw, Grid, List, Tag, Film,
   FileText, Music, File, Link as LinkIcon, Trash2, X, AlertCircle
@@ -39,11 +45,11 @@ const TYPE_ICONS: Record<FileType, any> = {
 };
 
 const TYPE_COLORS: Record<FileType, { bg: string; text: string }> = {
-  image:    { bg: 'bg-blue-50',   text: 'text-blue-600' },
-  video:    { bg: 'bg-purple-50', text: 'text-purple-600' },
-  document: { bg: 'bg-orange-50', text: 'text-orange-600' },
-  audio:    { bg: 'bg-green-50',  text: 'text-green-600' },
-  other:    { bg: 'bg-gray-50',   text: 'text-gray-600' },
+  image:    { bg: 'bg-info-soft',        text: 'text-info' },
+  video:    { bg: 'bg-accent',           text: 'text-accent-foreground' },
+  document: { bg: 'bg-warning-soft',     text: 'text-warning' },
+  audio:    { bg: 'bg-success-soft',     text: 'text-success' },
+  other:    { bg: 'bg-muted',            text: 'text-muted-foreground' },
 };
 
 function formatBytes(bytes: number | null): string {
@@ -169,82 +175,76 @@ export default function MediaPage() {
 
   return (
     <div
-      className={`p-6 lg:p-8 max-w-6xl animate-fade-in rounded-xl ${dragging ? 'ring-2 ring-inset ring-blue-500 bg-blue-50/40' : ''}`}
+      className={`rounded-xl ${dragging ? 'bg-accent/60 ring-2 ring-inset ring-ring' : ''}`}
       onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={handleDrop}
     >
+    <PageContainer className="animate-fade-up">
       <input
         ref={fileInputRef} type="file" multiple accept={ACCEPTED_MEDIA} className="hidden" aria-label="Upload media files"
         onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; handleFiles(files); }}
       />
-      <div className="flex items-start justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Image className="w-6 h-6 text-blue-600" /> Media Library
-          </h1>
-          <p className="text-gray-500 mt-1 text-sm">{items.length} assets in your workspace.</p>
-        </div>
-        {canUpload && (
-          <div className="flex gap-2">
-            <Button variant="outline" className="h-9 border-gray-200" onClick={() => { setAddError(''); setAddOpen(true); }}>
-              <LinkIcon className="w-4 h-4 mr-1.5" /> Add by URL
-            </Button>
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
-              {uploading ? <RefreshCw className="w-4 h-4 mr-1.5 animate-spin" /> : <Upload className="w-4 h-4 mr-1.5" />}
-              {uploading ? `Uploading… ${uploadPercent}%` : 'Upload'}
-            </Button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title="Media Library"
+        description={
+          <>
+            {items.length} assets in your workspace.
+            {canUpload && (
+              <span className="block">
+                Drag files anywhere onto this page, or use Upload. JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Anyone with a file&apos;s link can open it.
+              </span>
+            )}
+          </>
+        }
+        actions={
+          canUpload ? (
+            <>
+              <Button variant="outline" onClick={() => { setAddError(''); setAddOpen(true); }}>
+                <LinkIcon className="mr-1.5 h-4 w-4" /> Add by URL
+              </Button>
+              <Button onClick={() => fileInputRef.current?.click()} disabled={uploading}>
+                {uploading ? <RefreshCw className="mr-1.5 h-4 w-4 animate-spin" /> : <Upload className="mr-1.5 h-4 w-4" />}
+                {uploading ? `Uploading… ${uploadPercent}%` : 'Upload'}
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
 
-      {canUpload && (
-        <p className="text-xs text-gray-500 mb-4">
-          Drag files anywhere onto this page, or use Upload. JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Anyone with a file&apos;s link can open it.
-        </p>
+      {uploading && (
+        <div className="mb-6 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadPercent}>
+          <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${uploadPercent}%` }} />
+        </div>
       )}
       {errors.length > 0 && (
-        <div role="alert" className="flex items-start gap-2 p-3 mb-4 bg-red-50 rounded-lg text-sm text-red-700">
-          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-          <ul className="flex-1 min-w-0 space-y-1 break-words">{errors.map((msg, i) => <li key={i}>{msg}</li>)}</ul>
-          <button onClick={() => setErrors([])} aria-label="Dismiss errors"><X className="w-4 h-4" /></button>
+        <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
+          <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
+          <ul className="min-w-0 flex-1 space-y-1 break-words">{errors.map((msg, i) => <li key={i}>{msg}</li>)}</ul>
+          <button onClick={() => setErrors([])} aria-label="Dismiss errors" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background/60"><X className="h-4 w-4" /></button>
         </div>
       )}
       {notice && (
-        <div role="status" className="flex items-start gap-2 p-3 mb-4 bg-green-50 rounded-lg text-sm text-green-700">
-          <span className="flex-1 min-w-0 break-words">{notice}</span>
-          <button onClick={() => setNotice('')} aria-label="Dismiss message"><X className="w-4 h-4" /></button>
+        <div role="status" className="mb-6 flex items-start gap-2 rounded-lg bg-success-soft p-3 text-sm text-success">
+          <span className="min-w-0 flex-1 break-words">{notice}</span>
+          <button onClick={() => setNotice('')} aria-label="Dismiss message" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background/60"><X className="h-4 w-4" /></button>
         </div>
       )}
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-        {[
-          { label: 'Images', count: typeCounts.image, bg: 'bg-blue-50', text: 'text-blue-700', icon: Image },
-          { label: 'Videos', count: typeCounts.video, bg: 'bg-purple-50', text: 'text-purple-700', icon: Film },
-          { label: 'Documents', count: typeCounts.document, bg: 'bg-orange-50', text: 'text-orange-700', icon: FileText },
-          { label: 'AI Generated', count: typeCounts.ai, bg: 'bg-green-50', text: 'text-green-700', icon: Tag },
-        ].map((s) => (
-          <Card key={s.label} className="border-gray-100 shadow-none">
-            <CardContent className="p-4">
-              <div className={`w-8 h-8 ${s.bg} rounded-lg flex items-center justify-center mb-2`}>
-                <s.icon className={`w-4 h-4 ${s.text}`} />
-              </div>
-              <p className="text-xl font-bold text-gray-900">{s.count}</p>
-              <p className="text-xs text-gray-500">{s.label}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <StatGrid columns={4} className="mb-6">
+        <StatCard label="Images" value={typeCounts.image} icon={Image} tone="info" />
+        <StatCard label="Videos" value={typeCounts.video} icon={Film} tone="primary" />
+        <StatCard label="Documents" value={typeCounts.document} icon={FileText} tone="warning" />
+        <StatCard label="AI Generated" value={typeCounts.ai} icon={Tag} tone="success" />
+      </StatGrid>
 
-      {/* Toolbar */}
-      <div className="flex items-center gap-3 mb-5">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <Input placeholder="Search media..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9 h-9 border-gray-200 text-sm" />
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[180px] flex-1 sm:max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input placeholder="Search media..." aria-label="Search media" value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 pl-9 text-sm" />
         </div>
         <Select value={filterType} onValueChange={setFilterType}>
-          <SelectTrigger className="h-9 border-gray-200 w-32 text-sm"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-10 w-36 text-sm" aria-label="Filter by type"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Types</SelectItem>
             <SelectItem value="image">Images</SelectItem>
@@ -253,118 +253,114 @@ export default function MediaPage() {
             <SelectItem value="audio">Audio</SelectItem>
           </SelectContent>
         </Select>
-        <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden">
-          <button onClick={() => setViewMode('grid')} className={`p-2 ${viewMode === 'grid' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-gray-50'}`}><Grid className="w-4 h-4" /></button>
-          <button onClick={() => setViewMode('list')} className={`p-2 ${viewMode === 'list' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-gray-50'}`}><List className="w-4 h-4" /></button>
-        </div>
-        <Button variant="outline" size="sm" onClick={loadItems} className="h-9 border-gray-200">
-          <RefreshCw className="w-3.5 h-3.5" />
+        <Segmented label="View mode" className="shrink-0">
+          <button onClick={() => setViewMode('grid')} aria-label="Grid view" aria-pressed={viewMode === 'grid'} className={segmentItem(viewMode === 'grid', 'w-9 px-0 sm:px-0')}>
+            <Grid className="h-4 w-4" />
+          </button>
+          <button onClick={() => setViewMode('list')} aria-label="List view" aria-pressed={viewMode === 'list'} className={segmentItem(viewMode === 'list', 'w-9 px-0 sm:px-0')}>
+            <List className="h-4 w-4" />
+          </button>
+        </Segmented>
+        <Button variant="outline" onClick={loadItems} aria-label="Refresh media" className="h-10 w-10 px-0">
+          <RefreshCw className="h-4 w-4" />
         </Button>
       </div>
 
-      {/* Content */}
       {loading ? (
-        <div className="flex justify-center py-16"><div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" /></div>
+        <div className="flex justify-center py-16"><Spinner label="Loading media" className="h-6 w-6" /></div>
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mb-4">
-            <Image className="w-8 h-8 text-blue-300" />
-          </div>
-          <p className="text-base font-semibold text-gray-700 mb-1">{search ? 'No media found' : 'No media yet'}</p>
-          <p className="text-sm text-gray-400 mb-4">Upload images and videos to your workspace library.</p>
-          {canUpload && !search && (
-            <Button className="bg-blue-600 hover:bg-blue-700 text-white h-9" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
-              <Upload className="w-4 h-4 mr-1.5" /> Upload First Asset
-            </Button>
-          )}
-        </div>
+        <EmptyState
+          icon={Image}
+          title={search ? 'No media found' : 'No media yet'}
+          description="Upload images and videos to your workspace library."
+          actionLabel={canUpload && !search ? 'Upload First Asset' : undefined}
+          onAction={canUpload && !search ? () => fileInputRef.current?.click() : undefined}
+        />
       ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+        <MotionList className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {filtered.map((item) => {
             const ft = item.file_type ?? 'other';
             const TypeIcon = TYPE_ICONS[ft] ?? File;
             const tc = TYPE_COLORS[ft];
             return (
-              <div key={item.id} className="group relative bg-white border border-gray-100 rounded-xl overflow-hidden hover:shadow-sm hover:border-blue-100 transition-all">
+              <div key={item.id} className="group relative overflow-hidden rounded-xl border border-border/70 bg-card shadow-card transition-shadow hover:shadow-card-hover">
                 {ft === 'image' ? (
-                  <div className="aspect-square bg-gray-50 relative overflow-hidden">
-                    <img src={item.file_url} alt={item.alt_text ?? item.name} className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                  <div className="relative aspect-square overflow-hidden bg-muted">
+                    <img src={item.file_url} alt={item.alt_text ?? item.name} className="h-full w-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                   </div>
                 ) : (
-                  <div className={`aspect-square ${tc.bg} flex items-center justify-center`}>
-                    <TypeIcon className={`w-10 h-10 ${tc.text}`} />
+                  <div className={`flex aspect-square items-center justify-center ${tc.bg}`}>
+                    <TypeIcon className={`h-10 w-10 ${tc.text}`} aria-hidden="true" />
                   </div>
                 )}
                 {canUpload && (
                   <button onClick={() => setToDelete(item)} aria-label={`Delete ${item.name}`}
-                    className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity">
-                    <Trash2 className="w-3.5 h-3.5" />
+                    className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-lg bg-destructive text-destructive-foreground shadow-float transition-colors hover:bg-destructive-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 )}
-                <div className="p-2">
-                  <p className="text-xs font-medium text-gray-900 truncate">{item.name}</p>
-                  <p className="text-[10px] text-gray-400">{formatBytes(item.file_size_bytes)}</p>
+                <div className="p-3">
+                  <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
+                  <p className="text-xs text-muted-foreground">{formatBytes(item.file_size_bytes)}</p>
                 </div>
               </div>
             );
           })}
-        </div>
+        </MotionList>
       ) : (
-        <Card className="border-gray-100 shadow-none">
-          <CardContent className="p-0">
-            <div className="divide-y divide-gray-50">
-              {filtered.map((item) => {
-                const ft = item.file_type ?? 'other';
-                const TypeIcon = TYPE_ICONS[ft] ?? File;
-                const tc = TYPE_COLORS[ft];
-                return (
-                  <div key={item.id} className="flex items-center gap-4 px-5 py-3 hover:bg-gray-50 transition-colors group">
-                    <div className={`w-9 h-9 ${tc.bg} rounded-lg flex items-center justify-center flex-shrink-0`}>
-                      <TypeIcon className={`w-4 h-4 ${tc.text}`} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-gray-900 truncate">{item.name}</p>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        {item.tags.slice(0, 3).map((tag) => (
-                          <span key={tag} className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">{tag}</span>
-                        ))}
-                      </div>
-                    </div>
-                    <span className="text-xs text-gray-400">{formatBytes(item.file_size_bytes)}</span>
-                    <span className="text-xs text-gray-400 hidden sm:block">
-                      {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                    </span>
-                    {canUpload && (
-                      <button onClick={() => setToDelete(item)} aria-label={`Delete ${item.name}`} className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+        <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-card">
+          <div className="divide-y divide-border/70">
+            {filtered.map((item) => {
+              const ft = item.file_type ?? 'other';
+              const TypeIcon = TYPE_ICONS[ft] ?? File;
+              const tc = TYPE_COLORS[ft];
+              return (
+                <div key={item.id} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60 sm:gap-4 sm:px-5">
+                  <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg ${tc.bg}`}>
+                    <TypeIcon className={`h-5 w-5 ${tc.text}`} aria-hidden="true" />
                   </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
+                    <div className="mt-0.5 flex items-center gap-2">
+                      {item.tags.slice(0, 3).map((tag) => (
+                        <span key={tag} className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{tag}</span>
+                      ))}
+                    </div>
+                  </div>
+                  <span className="text-xs text-muted-foreground">{formatBytes(item.file_size_bytes)}</span>
+                  <span className="hidden text-xs text-muted-foreground sm:block">
+                    {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                  </span>
+                  {canUpload && (
+                    <button onClick={() => setToDelete(item)} aria-label={`Delete ${item.name}`} className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       {/* Add Asset Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Add Media by URL</DialogTitle></DialogHeader>
-          <div className="space-y-4 mt-2">
+          <div className="mt-2 space-y-4">
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Asset Name *</label>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Summer banner 2026" className="h-10 border-gray-200" />
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">Asset Name *</label>
+              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Summer banner 2026" className="h-10" />
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">File URL *</label>
-              <Input value={form.file_url} onChange={(e) => setForm({ ...form, file_url: e.target.value })} placeholder="https://example.com/image.jpg" className="h-10 border-gray-200" />
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">File URL *</label>
+              <Input value={form.file_url} onChange={(e) => setForm({ ...form, file_url: e.target.value })} placeholder="https://example.com/image.jpg" className="h-10" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Type</label>
+                <label className="mb-1.5 block text-sm font-semibold text-foreground">Type</label>
                 <Select value={form.file_type} onValueChange={(v) => setForm({ ...form, file_type: v as FileType })}>
-                  <SelectTrigger className="h-10 border-gray-200"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="image">Image</SelectItem>
                     <SelectItem value="video">Video</SelectItem>
@@ -375,19 +371,19 @@ export default function MediaPage() {
                 </Select>
               </div>
               <div>
-                <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Alt Text</label>
-                <Input value={form.alt_text} onChange={(e) => setForm({ ...form, alt_text: e.target.value })} placeholder="Descriptive text" className="h-10 border-gray-200" />
+                <label className="mb-1.5 block text-sm font-semibold text-foreground">Alt Text</label>
+                <Input value={form.alt_text} onChange={(e) => setForm({ ...form, alt_text: e.target.value })} placeholder="Descriptive text" className="h-10" />
               </div>
             </div>
             <div>
-              <label className="text-xs font-semibold text-gray-700 mb-1.5 block">Tags <span className="text-gray-400 font-normal">(comma-separated)</span></label>
-              <Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="summer, banner, campaign" className="h-10 border-gray-200" />
+              <label className="mb-1.5 block text-sm font-semibold text-foreground">Tags <span className="font-normal text-muted-foreground">(comma-separated)</span></label>
+              <Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="summer, banner, campaign" className="h-10" />
             </div>
-            {addError && <p role="alert" className="text-xs text-red-600">{addError}</p>}
+            {addError && <p role="alert" className="text-sm text-destructive">{addError}</p>}
             <div className="flex gap-2 pt-1">
-              <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setAddOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-10 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleAdd} disabled={!form.name.trim() || !form.file_url.trim() || saving}>
-                {saving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Add Asset'}
+              <Button variant="outline" className="h-10 flex-1" onClick={() => setAddOpen(false)}>Cancel</Button>
+              <Button className="h-10 flex-1" onClick={handleAdd} pending={saving} disabled={!form.name.trim() || !form.file_url.trim()}>
+                Add Asset
               </Button>
             </div>
           </div>
@@ -398,15 +394,16 @@ export default function MediaPage() {
       <Dialog open={!!toDelete} onOpenChange={(open) => { if (!open && !deleting) setToDelete(null); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Delete this media?</DialogTitle></DialogHeader>
-          <p className="text-sm text-gray-600 break-words">
+          <p className="break-words text-sm text-muted-foreground">
             &quot;{toDelete?.name}&quot; will be deleted. Drafts and scheduled posts that use it will no longer have the file and may fail to publish.
           </p>
           <div className="flex gap-2 pt-1">
-            <Button variant="outline" className="flex-1 h-10 border-gray-200" onClick={() => setToDelete(null)} disabled={deleting}>Cancel</Button>
-            <Button variant="destructive" className="flex-1 h-10" onClick={handleDelete} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete'}</Button>
+            <Button variant="outline" className="h-10 flex-1" onClick={() => setToDelete(null)} disabled={deleting}>Cancel</Button>
+            <Button variant="destructive" className="h-10 flex-1" onClick={handleDelete} pending={deleting}>Delete</Button>
           </div>
         </DialogContent>
       </Dialog>
+    </PageContainer>
     </div>
   );
 }

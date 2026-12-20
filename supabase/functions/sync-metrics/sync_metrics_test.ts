@@ -290,7 +290,12 @@ Deno.test("an app limit stops Facebook and Instagram but not YouTube", async () 
       await account("i2", "instagram"),
     ],
     posts: {},
-    network: (u) => u.host === "graph.facebook.com" ? metaError(4, 403) : Response.json({ items: [{ statistics: { subscriberCount: "1" } }] }),
+    network: async (u) => {
+      if (u.host === "graph.facebook.com") return metaError(4, 403);
+      // Accounts are read side by side. YouTube answers later, so the limit is known before the next claim.
+      await new Promise((done) => setTimeout(done, 50));
+      return Response.json({ items: [{ statistics: { subscriberCount: "1" } }] });
+    },
   });
   assertEquals(r.sent.filter((u) => u.host === "graph.facebook.com").length, 1);
   assertEquals(r.rows("account_metrics").filter((x) => x.followers === 1).length, 3);
