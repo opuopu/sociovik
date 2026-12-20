@@ -123,7 +123,7 @@ export default function FailedPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Failed Posts"
+        title="Failed posts"
         description={`${posts.length} post${posts.length !== 1 ? 's' : ''} need attention`}
         actions={
           <Button variant="outline" onClick={load}>
@@ -147,8 +147,8 @@ export default function FailedPage() {
         <ErrorState title="Could not load failed posts" message={loadError} onRetry={load} />
       ) : posts.length === 0 ? (
         <SuccessState
-          title="All good!"
-          message="No failed posts. Everything is publishing correctly."
+          title="No failed posts"
+          message="Posts that cannot be published will show here."
         />
       ) : (
         <MotionList className="space-y-2">

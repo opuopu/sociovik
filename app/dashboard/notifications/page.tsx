@@ -130,7 +130,7 @@ export default function NotificationsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Notifications"
-        description={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount !== 1 ? 's' : ''}` : 'All caught up!'}
+        description={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount !== 1 ? 's' : ''}` : 'All caught up'}
         actions={
           <>
             {unreadCount > 0 && (

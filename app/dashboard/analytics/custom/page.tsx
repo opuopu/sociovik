@@ -51,9 +51,9 @@ interface Dashboard {
 
 const WIDGET_TYPES: { type: WidgetType; label: string; icon: any }[] = [
   { type: 'kpi',  label: 'KPI Card',    icon: TrendingUp },
-  { type: 'line', label: 'Line Chart',  icon: TrendingUp },
-  { type: 'bar',  label: 'Bar Chart',   icon: BarChart3 },
-  { type: 'pie',  label: 'Status Split', icon: Zap },
+  { type: 'line', label: 'Line chart',  icon: TrendingUp },
+  { type: 'bar',  label: 'Bar chart',   icon: BarChart3 },
+  { type: 'pie',  label: 'Status split', icon: Zap },
 ];
 
 // Only metrics backed by real data. Saved widgets using any other metric show a placeholder.
@@ -264,7 +264,7 @@ export default function CustomDashboardsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Custom Dashboards"
+        title="Custom dashboards"
         description="Build analytics views from your posts and connected accounts"
         actions={
           <Button onClick={() => setCreateOpen(true)}>
@@ -286,14 +286,14 @@ export default function CustomDashboardsPage() {
           icon={LayoutGrid}
           title="No custom dashboards yet"
           description="Create a dashboard and add widgets to track the metrics that matter most to you."
-          actionLabel="Create First Dashboard"
+          actionLabel="Create first dashboard"
           onAction={() => setCreateOpen(true)}
         />
       ) : (
         <div className="flex flex-col gap-6 lg:flex-row">
           {/* Dashboard list */}
           <div className="flex-shrink-0 lg:w-56">
-            <p className="mb-2 flex items-center text-sm font-semibold text-foreground lg:mb-4 lg:min-h-10">My Dashboards</p>
+            <p className="mb-2 flex items-center text-sm font-semibold text-foreground lg:mb-4 lg:min-h-10">My dashboards</p>
             <div className="group/slide relative isolate -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
               {dashboards.map((dash) => (
                 <button key={dash.id} onClick={() => setActiveDash(dash)}
@@ -369,7 +369,7 @@ export default function CustomDashboardsPage() {
       {/* Create Dashboard Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Create Dashboard</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Create dashboard</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
               <label className="text-sm font-medium text-foreground mb-1.5 block">Dashboard Name *</label>
@@ -392,10 +392,10 @@ export default function CustomDashboardsPage() {
       {/* Add Widget Dialog */}
       <Dialog open={addWidgetOpen} onOpenChange={setAddWidgetOpen}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Add Widget</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Add widget</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="text-sm font-medium text-foreground mb-2 block">Widget Type</label>
+              <label className="text-sm font-medium text-foreground mb-2 block">Widget type</label>
               <div className="grid grid-cols-2 gap-2">
                 {WIDGET_TYPES.map((wt) => (
                   <button key={wt.type} onClick={() => setNewWidget((w) => ({ ...w, type: wt.type }))}
@@ -440,7 +440,7 @@ export default function CustomDashboardsPage() {
             </div>
             <div className="flex gap-2 pt-1">
               <Button variant="outline" className="flex-1 h-11" onClick={() => setAddWidgetOpen(false)}>Cancel</Button>
-              <Button className="flex-1 h-11" onClick={addWidget}>Add Widget</Button>
+              <Button className="flex-1 h-11" onClick={addWidget}>Add widget</Button>
             </div>
           </div>
         </DialogContent>

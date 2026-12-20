@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Sparkles, Zap, Copy, Check, BookmarkPlus, Download, Upload, X, AlertCircle, ChevronDown,
+  PenLine, Zap, Copy, Check, BookmarkPlus, Download, Upload, X, AlertCircle, ChevronDown,
   Image as ImageIcon, Video, Music, Bot, Search, Layers, Share2, PenTool, Target, Palette,
   MessageCircle, KeyRound, Hash, TrendingUp, Eye, Users, Briefcase, Calendar, Filter, Megaphone,
   FileText, MousePointerClick, Package, Mail, Layout, Newspaper, Lightbulb, BarChart3, Star, Undo2,
@@ -424,7 +424,7 @@ export default function GeneratePage() {
         onClick={handleImprove}
         disabled={!prompt.trim() || improving || loading || tokenBank < TOKEN_COST.agent}
       >
-        <Sparkles className="mr-1.5 h-4 w-4 text-primary" aria-hidden="true" />Improve prompt · {TOKEN_COST.agent} tokens
+        <PenLine className="mr-1.5 h-4 w-4 text-primary" aria-hidden="true" />Improve prompt · {TOKEN_COST.agent} tokens
       </Button>
       {previousPrompt !== null && !improving && (
         <Button
@@ -442,7 +442,7 @@ export default function GeneratePage() {
 
   // ── Render Icon helper ──────────────────────────────────────
   const renderIcon = (name: string, className?: string) => {
-    const Icon = ICON_MAP[name] ?? Sparkles;
+    const Icon = ICON_MAP[name] ?? PenLine;
     return <Icon className={className} aria-hidden="true" />;
   };
 
@@ -622,7 +622,7 @@ export default function GeneratePage() {
             placeholder: 'What is it about? Include the facts you want mentioned.',
             rows: 4,
             button: 'Generate',
-            icon: Sparkles,
+            icon: PenLine,
             disabled: !prompt.trim() || !canGenerate || loading || improving || !selected,
             header: selected && (
               <div className="flex items-center gap-3">
@@ -829,8 +829,8 @@ export default function GeneratePage() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <div className={OPTIONS}>
               <div>
-                <p className={FIELD_LABEL}>Aspect Ratio</p>
-                <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect Ratio">
+                <p className={FIELD_LABEL}>Aspect ratio</p>
+                <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect ratio">
                   {ASPECT_RATIOS.map((ar) => (
                     <button
                       key={ar.value}
@@ -852,7 +852,7 @@ export default function GeneratePage() {
                 <>
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <Label htmlFor="studio-negative" className="text-sm font-medium text-foreground">Negative Prompt</Label>
+                      <Label htmlFor="studio-negative" className="text-sm font-medium text-foreground">Negative prompt</Label>
                       <button type="button" onClick={() => setNegativePrompt(COMMON_NEGATIVES)} className="min-h-10 rounded-md text-xs font-medium text-primary hover:underline">Use common list</button>
                     </div>
                     <Textarea
@@ -868,7 +868,7 @@ export default function GeneratePage() {
                   {model?.hasGuidance && (
                     <div>
                       <div className="mb-3 flex justify-between">
-                        <Label className="text-sm font-medium text-foreground">Guidance Scale</Label>
+                        <Label className="text-sm font-medium text-foreground">Guidance scale</Label>
                         <span className="text-sm font-medium tabular-nums text-primary">{guidanceScale.toFixed(1)}</span>
                       </div>
                       <Slider value={[guidanceScale]} min={1} max={20} step={0.5} onValueChange={(v) => setGuidanceScale(v[0])} />
@@ -963,7 +963,7 @@ export default function GeneratePage() {
             ),
             extra: videoMode === 'image-to-video' && (
               <div className="animate-fade-in">
-                <p className={FIELD_LABEL}>Start Image</p>
+                <p className={FIELD_LABEL}>Start image</p>
                 {imagePicker('image/jpeg,image/png', 'Upload start frame')}
               </div>
             ),
@@ -974,8 +974,8 @@ export default function GeneratePage() {
               {/* Aspect ratio: a start image sets the shape itself */}
               {videoMode === 'text-to-video' && model?.aspectRatios && (
                 <div>
-                  <p className={FIELD_LABEL}>Aspect Ratio</p>
-                  <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect Ratio">
+                  <p className={FIELD_LABEL}>Aspect ratio</p>
+                  <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect ratio">
                     {ASPECT_RATIOS.filter((ar) => model.aspectRatios!.includes(ar.value)).map((ar) => (
                       <button key={ar.value} type="button" aria-pressed={aspectRatio === ar.value} onClick={() => setAspectRatio(ar.value)} className={choice(aspectRatio === ar.value, 'min-h-10 px-1 text-xs font-semibold')}>
                         {ar.label}
@@ -1037,7 +1037,7 @@ export default function GeneratePage() {
 
               <div>
                 <div className="mb-3 flex justify-between">
-                  <Label className="text-sm font-medium text-foreground">Speaking Speed</Label>
+                  <Label className="text-sm font-medium text-foreground">Speaking speed</Label>
                   <span className="text-sm font-medium tabular-nums text-primary">{speed.toFixed(1)}x</span>
                 </div>
                 <Slider value={[speed]} min={SPEECH_SPEED.min} max={SPEECH_SPEED.max} step={0.1} onValueChange={(v) => setSpeed(v[0])} />
@@ -1049,7 +1049,7 @@ export default function GeneratePage() {
             <div className={RESULT_COLUMN}>
               {resultPanel({ icon: Music, empty: 'Your generated audio will appear here' }, outputUrl && (
                 <div className="space-y-5 rounded-xl border border-border/70 bg-card p-5 shadow-card animate-fade-up sm:p-6">
-                  <h2 className="text-lg font-semibold text-foreground">Audio Output</h2>
+                  <h2 className="text-lg font-semibold text-foreground">Audio output</h2>
                   <audio src={outputUrl} controls className="w-full" />
                   {mediaActions}
                 </div>

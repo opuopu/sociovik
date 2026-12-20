@@ -15,13 +15,7 @@ import { cn } from '@/lib/utils';
 import { Menu, X, LayoutDashboard, Settings, CreditCard, LogOut } from 'lucide-react';
 import { focusOnLight } from './shell/nav-link';
 import { WorkspaceSwitcher } from './workspace-switcher';
-
-const publicLinks = [
-  { href: '/', label: 'Home' },
-  { href: '/#features', label: 'Features' },
-  { href: '/pricing', label: 'Pricing' },
-  { href: '/#how-it-works', label: 'How it works' },
-];
+import { SiteMenu, SiteMenuList } from './marketing/site-menu';
 
 const mobileItem = cn(
   'block w-full rounded-lg px-3 py-3 text-left text-base font-medium text-foreground transition-colors hover:bg-muted',
@@ -75,37 +69,17 @@ export function Navbar() {
         <div className="flex h-16 items-center justify-between gap-6">
           <Logo href="/" />
 
-          {/* Center: public nav (hidden on dashboard) or workspace switcher */}
+          {/* Public menu (hidden on dashboard) or workspace switcher */}
           {isDashboard && user ? (
-            <div className="hidden items-center md:flex">
+            <div className="hidden items-center lg:flex">
               <WorkspaceSwitcher />
             </div>
           ) : (
-            <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
-              {publicLinks.map((link) => {
-                const active = pathname === link.href;
-                return (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    aria-current={active ? 'page' : undefined}
-                    className={cn(
-                      'relative rounded-lg px-3 py-2 text-sm transition-colors after:absolute after:inset-x-3 after:bottom-1 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-primary after:transition-transform after:duration-250 after:ease-out-soft hover:after:scale-x-100',
-                      focusOnLight,
-                      active
-                        ? 'font-semibold text-primary after:scale-x-100'
-                        : 'font-medium text-foreground hover:text-primary'
-                    )}
-                  >
-                    {link.label}
-                  </Link>
-                );
-              })}
-            </nav>
+            <SiteMenu className="hidden lg:mr-auto lg:block" />
           )}
 
           {/* Right: account or auth buttons */}
-          <div className="hidden items-center gap-2 md:flex">
+          <div className="hidden items-center gap-2 lg:flex">
             {user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -164,7 +138,7 @@ export function Navbar() {
             ref={toggleRef}
             type="button"
             className={cn(
-              '-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-muted md:hidden',
+              '-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-muted lg:hidden',
               focusOnLight
             )}
             onClick={() => setMobileOpen(!mobileOpen)}
@@ -181,7 +155,7 @@ export function Navbar() {
       {mobileOpen && (
         <div
           id="mobile-nav"
-          className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t duration-250 ease-out-soft animate-in fade-in-0 slide-in-from-top-2 border-border bg-background px-3 pb-5 pt-2 md:hidden"
+          className="max-h-[calc(100vh-4rem)] overflow-y-auto border-t duration-250 ease-out-soft animate-in fade-in-0 slide-in-from-top-2 border-border bg-background px-3 pb-5 pt-2 lg:hidden"
           role="navigation"
           aria-label="Mobile navigation"
         >
@@ -190,20 +164,7 @@ export function Navbar() {
               <WorkspaceSwitcher />
             </div>
           ) : (
-            publicLinks.map((link) => {
-              const active = pathname === link.href;
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={closeMobile}
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(mobileItem, active && 'font-semibold text-primary')}
-                >
-                  {link.label}
-                </Link>
-              );
-            })
+            <SiteMenuList onNavigate={closeMobile} />
           )}
           <div className="mt-2 border-t border-border pt-2">
             {user ? (

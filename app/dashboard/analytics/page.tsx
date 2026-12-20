@@ -21,7 +21,7 @@ import { StatGrid } from '@/components/ux/stat-grid';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell,
 } from 'recharts';
-import { Users, Calendar, CheckCircle2, Clock, AlertTriangle, Link2, FileText } from 'lucide-react';
+import { Calendar } from 'lucide-react';
 
 const TYPE_COLORS = [...CHART_COLORS, 'hsl(var(--muted-foreground))', 'hsl(var(--primary))'];
 const STATUS_SERIES = [
@@ -49,7 +49,7 @@ export default function AnalyticsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Analytics Overview"
+        title="Analytics overview"
         description={`${workspace?.name} · ${getDateRangeLabel(a.range)} · based on your posts and connected accounts`}
         actions={
           <AnalyticsFilters
@@ -70,13 +70,13 @@ export default function AnalyticsPage() {
           )}
 
           <StatGrid columns={6}>
-            <StatCard icon={FileText} label="Posts in range" value={String(a.filtered.length)} tone="primary" />
-            <StatCard icon={CheckCircle2} label="Published" value={String(status.published)} tone="success" />
-            <StatCard icon={Clock} label="Scheduled" value={String(status.scheduled)} tone="warning" />
-            <StatCard icon={AlertTriangle} label="Failed" value={String(status.failed)} tone={status.failed > 0 ? 'destructive' : 'default'} />
-            <StatCard icon={Users} label="Followers" value={followerTotal === null ? 'n/a' : formatMetric(followerTotal)}
+            <StatCard label="Posts in range" value={String(a.filtered.length)} tone="primary" />
+            <StatCard label="Published" value={String(status.published)} tone="success" />
+            <StatCard label="Scheduled" value={String(status.scheduled)} tone="warning" />
+            <StatCard label="Failed" value={String(status.failed)} tone={status.failed > 0 ? 'destructive' : 'default'} />
+            <StatCard label="Followers" value={followerTotal === null ? 'n/a' : formatMetric(followerTotal)}
               hint={followerTotal === null ? 'No synced count yet' : 'As of last sync'} tone="info" />
-            <StatCard icon={Link2} label="Connected accounts" value={String(connected)} />
+            <StatCard label="Connected accounts" value={String(connected)} />
           </StatGrid>
 
           {a.filtered.length === 0 ? (

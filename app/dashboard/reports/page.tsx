@@ -109,14 +109,14 @@ const NO_EMAIL_REASON = 'Email sending is not connected yet';
 
 const REPORT_SECTIONS: { id: ReportSection; label: string; icon: any; needs: string }[] = [
   { id: 'summary',       label: 'Summary',            icon: BookOpen,   needs: 'needs posts in the period' },
-  { id: 'status',        label: 'Post Status',        icon: BarChart3,  needs: 'needs posts in the period' },
-  { id: 'activity',      label: 'Posting Activity',   icon: TrendingUp, needs: 'needs posts in the period' },
-  { id: 'platforms',     label: 'Platform Breakdown', icon: Globe,      needs: 'needs posts in the period' },
-  { id: 'content_mix',   label: 'Content Types',      icon: Layers,     needs: 'needs posts in the period' },
-  { id: 'hashtags',      label: 'Top Hashtags',       icon: Hash,       needs: 'needs posts that use hashtags' },
-  { id: 'posting_times', label: 'Posting Times',      icon: Clock,      needs: 'needs published posts in the period' },
+  { id: 'status',        label: 'Post status',        icon: BarChart3,  needs: 'needs posts in the period' },
+  { id: 'activity',      label: 'Posting activity',   icon: TrendingUp, needs: 'needs posts in the period' },
+  { id: 'platforms',     label: 'Platform breakdown', icon: Globe,      needs: 'needs posts in the period' },
+  { id: 'content_mix',   label: 'Content types',      icon: Layers,     needs: 'needs posts in the period' },
+  { id: 'hashtags',      label: 'Top hashtags',       icon: Hash,       needs: 'needs posts that use hashtags' },
+  { id: 'posting_times', label: 'Posting times',      icon: Clock,      needs: 'needs published posts in the period' },
   { id: 'followers',     label: 'Followers',          icon: Users,      needs: 'needs a follower count from a connected account' },
-  { id: 'post_list',     label: 'Post List',          icon: Star,       needs: 'needs posts in the period' },
+  { id: 'post_list',     label: 'Post list',          icon: Star,       needs: 'needs posts in the period' },
 ];
 
 const REPORT_TYPES: { value: ReportType; label: string }[] = [
@@ -296,7 +296,7 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
       )}
 
       {has('status') && (
-        <SectionCard icon={BarChart3} title="Post Status">
+        <SectionCard icon={BarChart3} title="Post status">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {STATUSES.map((s) => (
               <div key={s} className="rounded-lg bg-secondary p-3">
@@ -309,7 +309,7 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
       )}
 
       {has('activity') && (
-        <SectionCard icon={TrendingUp} title="Posting Activity">
+        <SectionCard icon={TrendingUp} title="Posting activity">
           <ResponsiveContainer width="100%" height={180}>
             <AreaChart data={snap.by_day} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
@@ -323,7 +323,7 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
       )}
 
       {has('platforms') && (
-        <SectionCard icon={Globe} title="Platform Breakdown">
+        <SectionCard icon={Globe} title="Platform breakdown">
           <div className="space-y-2">
             {snap.by_platform.map((p) => (
               <div key={p.platform} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-secondary p-3">
@@ -339,7 +339,7 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
       )}
 
       {has('content_mix') && (
-        <SectionCard icon={Layers} title="Content Types">
+        <SectionCard icon={Layers} title="Content types">
           <div className="space-y-2">
             {snap.content_types.map((c) => (
               <div key={c.type} className="flex items-center gap-3">
@@ -355,7 +355,7 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
       )}
 
       {has('hashtags') && (
-        <SectionCard icon={Hash} title="Top Hashtags">
+        <SectionCard icon={Hash} title="Top hashtags">
           <div className="flex flex-wrap gap-2">
             {snap.hashtags.map((h) => (
               <Badge key={h.tag} className="border-0 bg-info-soft text-sm text-info">{h.tag} · {h.count}</Badge>
@@ -366,7 +366,7 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
       )}
 
       {has('posting_times') && (
-        <SectionCard icon={Clock} title="Posting Times">
+        <SectionCard icon={Clock} title="Posting times">
           {snap.posting.busiest && (
             <p className="mb-3 text-sm text-muted-foreground">
               Most posts went out on <strong>{DAY_NAMES[snap.posting.busiest.day]}</strong> around{' '}
@@ -404,7 +404,7 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
       )}
 
       {has('post_list') && (
-        <SectionCard icon={Star} title="Post List">
+        <SectionCard icon={Star} title="Post list">
           <div className="space-y-2">
             {snap.posts.slice(0, 10).map((p) => (
               <div key={p.id} className="flex items-center gap-3 rounded-lg bg-secondary p-3">
@@ -605,8 +605,8 @@ export default function ReportsPage() {
   };
 
   const tabs = [
-    { id: 'reports',   label: 'All Reports',    icon: FileBarChart },
-    ...(canManage ? [{ id: 'builder', label: 'Report Builder', icon: Settings }] : []),
+    { id: 'reports',   label: 'All reports',    icon: FileBarChart },
+    ...(canManage ? [{ id: 'builder', label: 'Report builder', icon: Settings }] : []),
     { id: 'scheduled', label: 'Scheduled',      icon: Clock },
   ];
 
@@ -761,7 +761,7 @@ export default function ReportsPage() {
               )}
               <Card>
                 <CardHeader className="border-b border-border px-5 py-4">
-                  <CardTitle>Report Settings</CardTitle>
+                  <CardTitle>Report settings</CardTitle>
                 </CardHeader>
                 <CardContent className="p-5 space-y-4">
                   <div>
@@ -790,12 +790,12 @@ export default function ReportsPage() {
                   </div>
                   <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
                     <div>
-                      <label className="text-sm font-medium text-foreground mb-1.5 block">Period Start</label>
+                      <label className="text-sm font-medium text-foreground mb-1.5 block">Period start</label>
                       <input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)}
                         className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
                     </div>
                     <div>
-                      <label className="text-sm font-medium text-foreground mb-1.5 block">Period End</label>
+                      <label className="text-sm font-medium text-foreground mb-1.5 block">Period end</label>
                       <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)}
                         className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
                     </div>
@@ -840,7 +840,7 @@ export default function ReportsPage() {
                 </CardHeader>
                 <CardContent className="p-5 space-y-3">
                   <div>
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">Agency Name</label>
+                    <label className="text-sm font-medium text-foreground mb-1.5 block">Agency name</label>
                     <Input value={branding.agency} onChange={(e) => setBranding({ ...branding, agency: e.target.value })}
                       placeholder="Your Agency Name" className="h-10" />
                   </div>
@@ -850,7 +850,7 @@ export default function ReportsPage() {
                       placeholder="https://yourlogo.com/logo.png" className="h-10" />
                   </div>
                   <div>
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">Brand Color</label>
+                    <label className="text-sm font-medium text-foreground mb-1.5 block">Brand color</label>
                     <div className="flex items-center gap-2">
                       <input type="color" value={branding.color} onChange={(e) => setBranding({ ...branding, color: e.target.value })}
                         className="h-10 w-10 cursor-pointer rounded-lg border border-input" />
@@ -884,7 +884,7 @@ export default function ReportsPage() {
             <div className="lg:col-span-3">
               <div className="lg:sticky lg:top-4">
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-base font-semibold text-foreground">Live Preview</p>
+                  <p className="text-base font-semibold text-foreground">Live preview</p>
                   <div className="flex gap-2">
                     <Button variant="outline" onClick={handlePrint}>
                       <Printer className="mr-1.5 h-4 w-4" /> Print / PDF
@@ -1007,7 +1007,7 @@ export default function ReportsPage() {
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-              <DialogTitle>Report Preview</DialogTitle>
+              <DialogTitle>Report preview</DialogTitle>
               <div className="flex gap-2">
                 <Button variant="outline" onClick={handlePrint}>
                   <Printer className="mr-1.5 h-4 w-4" /> Print / PDF

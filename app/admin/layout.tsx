@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Logo } from '@/components/ux/logo';
 import { Spinner } from '@/components/ux/spinner';
 import { MobileDrawer } from '@/components/shell/mobile-drawer';
-import { ShellNavLink, focusOnDark, iconButtonOnDark } from '@/components/shell/nav-link';
+import { ShellNavLink, iconButtonOnDark } from '@/components/shell/nav-link';
+import { Rail, RailLink } from '@/components/shell/rail';
 import { cn } from '@/lib/utils';
 
 const adminNav = [
@@ -55,7 +56,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-destructive/10">
             <ShieldAlert className="h-7 w-7 text-destructive" aria-hidden="true" />
           </div>
-          <h1 className="mb-2 text-2xl font-bold text-foreground">Access Denied</h1>
+          <h1 className="mb-2 text-2xl font-bold text-foreground">Access denied</h1>
           <p className="mb-6 text-muted-foreground">You don&apos;t have admin privileges to access this page.</p>
           <Button asChild>
             <Link href="/dashboard">Return to dashboard</Link>
@@ -72,87 +73,56 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   );
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-muted supports-[height:100dvh]:h-[100dvh]">
-      {/* Admin top bar */}
-      <header className="z-40 flex-shrink-0 overflow-hidden bg-sidebar text-sidebar-foreground scrollbar-thin [scrollbar-gutter:stable]">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-2 sm:px-4 xl:px-8">
-          <div className="xl:hidden">
-            <MobileDrawer
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-              title="Admin menu"
-              closeFrom={1280}
-              trigger={
-                <button type="button" className={iconButtonOnDark} aria-label="Open menu">
-                  <Menu className="h-5 w-5" aria-hidden="true" />
+    <div className="flex h-screen flex-col overflow-hidden bg-muted supports-[height:100dvh]:h-[100dvh] lg:flex-row">
+      <Rail
+        label="Admin navigation"
+        footer={<RailLink href="/dashboard" label="User dashboard" icon={ArrowLeft} active={false} />}
+      >
+        {adminNav.map((item) => <RailLink key={item.href} {...item} active={isActive(item.href)} />)}
+      </Rail>
+
+      {/* Top bar on phones and tablets */}
+      <header className="z-40 flex-shrink-0 overflow-hidden bg-sidebar text-sidebar-foreground lg:hidden">
+        <div className="flex h-14 items-center gap-3 px-2 sm:px-4">
+          <MobileDrawer
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            title="Admin menu"
+            closeFrom={1024}
+            trigger={
+              <button type="button" className={iconButtonOnDark} aria-label="Open menu">
+                <Menu className="h-5 w-5" aria-hidden="true" />
+              </button>
+            }
+          >
+            <div className="flex h-full flex-col text-sidebar-foreground">
+              <div className="flex h-14 flex-shrink-0 items-center gap-3 pl-5 pr-3">
+                <Logo href="/" tone="light" />
+                {adminTag}
+                <button type="button" onClick={closeMenu} className={cn(iconButtonOnDark, 'ml-auto')} aria-label="Close menu">
+                  <X className="h-5 w-5" aria-hidden="true" />
                 </button>
-              }
-            >
-              <div className="flex h-full flex-col text-sidebar-foreground">
-                <div className="flex h-14 flex-shrink-0 items-center gap-3 pl-5 pr-3">
-                  <Logo href="/" tone="light" />
-                  {adminTag}
-                  <button type="button" onClick={closeMenu} className={cn(iconButtonOnDark, 'ml-auto')} aria-label="Close menu">
-                    <X className="h-5 w-5" aria-hidden="true" />
-                  </button>
-                </div>
-                <nav aria-label="Admin navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3">
-                  {adminNav.map((item) => (
-                    <ShellNavLink key={item.href} {...item} active={isActive(item.href)} onNavigate={closeMenu} />
-                  ))}
-                </nav>
-                <div className="flex-shrink-0 border-t border-sidebar-border px-3 py-3">
-                  <ShellNavLink href="/dashboard" label="User Dashboard" icon={ArrowLeft} active={false} onNavigate={closeMenu} />
-                </div>
               </div>
-            </MobileDrawer>
-          </div>
+              <nav aria-label="Admin navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3">
+                {adminNav.map((item) => (
+                  <ShellNavLink key={item.href} {...item} active={isActive(item.href)} onNavigate={closeMenu} />
+                ))}
+              </nav>
+              <div className="flex-shrink-0 border-t border-sidebar-border px-3 py-3">
+                <ShellNavLink href="/dashboard" label="User dashboard" icon={ArrowLeft} active={false} onNavigate={closeMenu} />
+              </div>
+            </div>
+          </MobileDrawer>
 
           <Logo href="/" tone="light" />
           {adminTag}
-
-          {/* Admin nav */}
-          <nav aria-label="Admin navigation" className="ml-3 hidden items-center gap-1 xl:flex">
-            {adminNav.map((item) => {
-              const active = isActive(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(
-                    'flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm transition-colors',
-                    focusOnDark,
-                    active
-                      ? 'bg-sidebar-accent font-semibold text-sidebar-foreground'
-                      : 'font-medium text-sidebar-muted hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
-                  )}
-                >
-                  <item.icon className="h-4 w-4" aria-hidden="true" />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-
-          {/* Back to dashboard */}
-          <Link
-            href="/dashboard"
-            className={cn(
-              'ml-auto hidden items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-medium text-sidebar-muted transition-colors hover:text-sidebar-foreground sm:flex',
-              focusOnDark
-            )}
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            User Dashboard
-          </Link>
         </div>
       </header>
 
       <main
         id="main-content"
         tabIndex={-1}
-        className="page-scroller min-h-0 flex-1 overflow-y-auto scrollbar-thin focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+        className="page-scroller min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-thin focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
       >
         {children}
       </main>

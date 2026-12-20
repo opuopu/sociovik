@@ -16,8 +16,6 @@ import { StatCard } from '@/components/ux/stat-card';
 import { StatGrid } from '@/components/ux/stat-grid';
 import { Skeleton } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
-import { Users, Link2 } from 'lucide-react';
-
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const HOURS = Array.from({ length: 24 }, (_, i) => `${i}h`);
 
@@ -39,7 +37,7 @@ export default function AudienceAnalyticsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Audience Analytics"
+        title="Audience analytics"
         description="Followers on your connected accounts and when you publish"
         actions={
           <AnalyticsFilters
@@ -54,9 +52,9 @@ export default function AudienceAnalyticsPage() {
       {() => a.error ? <ErrorState message={a.error} onRetry={a.reload} /> : (
         <div className="space-y-6">
           <StatGrid columns={2}>
-            <StatCard icon={Users} tone="primary" label="Total followers" value={total === null ? 'n/a' : formatMetric(total)}
+            <StatCard tone="primary" label="Total followers" value={total === null ? 'n/a' : formatMetric(total)}
               hint="As of each account's last sync" />
-            <StatCard icon={Link2} tone="info" label="Accounts" value={followers.length} />
+            <StatCard tone="info" label="Accounts" value={followers.length} />
           </StatGrid>
 
           {followers.length === 0 ? (

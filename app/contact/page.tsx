@@ -77,7 +77,7 @@ export default function ContactPage() {
             {sent ? (
               <div className="flex h-full animate-fade-up flex-col items-start justify-center rounded-2xl bg-success-soft px-6 py-16 shadow-float sm:px-12">
                 <SuccessTick className="mb-6 h-14 w-14" />
-                <h2 className="mb-2 text-3xl font-bold">Message sent!</h2>
+                <h2 className="mb-2 text-3xl font-bold">Message sent</h2>
                 <p className="max-w-full break-words text-lg">We received your message and will reply to {form.email}.</p>
               </div>
             ) : (

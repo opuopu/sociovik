@@ -7,27 +7,23 @@ import { Footer } from '@/components/footer';
 import { Button } from '@/components/ui/button';
 import { Reveal } from '@/components/ux/reveal';
 import { ClosingCta, PageHero, Wrap, photoUrl } from '@/components/marketing/sections';
-import { Zap, Target, Heart, Globe, ArrowRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 
 const values = [
   {
-    icon: Zap,
-    title: 'Innovation First',
-    description: 'We push the boundaries of AI to deliver tools that give creators and marketers a real competitive edge.',
+    title: 'AI that saves real work',
+    description: 'We use AI where it helps creators and marketers most, from the first draft to the picture that goes with it.',
   },
   {
-    icon: Heart,
-    title: 'Creator-Centric',
+    title: 'Creators come first',
     description: 'Everything we build starts with one question: does this genuinely help our users grow their audience?',
   },
   {
-    icon: Target,
-    title: 'Results-Driven',
-    description: 'We measure success by the results our users achieve — engagement, reach, and real business growth.',
+    title: 'Judged by results',
+    description: 'We measure success by the engagement, reach and business growth our users achieve.',
   },
   {
-    icon: Globe,
-    title: 'Built for India & Beyond',
+    title: 'Built for India and beyond',
     description: 'Designed for creators and businesses everywhere, with support for the major social platforms.',
   },
 ];
@@ -40,10 +36,10 @@ export default function AboutPage() {
       <main id="main-content">
         {/* The photo sits half on the teal and half on the page. */}
         <PageHero
-          title="Empowering creators with the power of AI"
+          title="Social media tools for businesses of every size"
           aside={
             <p className="text-lg leading-relaxed text-sidebar-foreground">
-              SocioVik was founded with a simple belief: every creator and business, regardless of size, deserves access to enterprise-grade social media tools. We combine cutting-edge AI with an intuitive platform to make that possible.
+              SocioVik was founded with a simple belief: every creator and business, regardless of size, deserves good social media tools. Writing with AI, scheduling, publishing and analytics all sit in one workspace.
             </p>
           }
           overlap="deep"
@@ -68,14 +64,9 @@ export default function AboutPage() {
             <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-28 lg:col-span-4 lg:self-start">What drives us</h2>
             <div className="divide-y lg:col-span-8">
               {values.map((v) => (
-                <Reveal key={v.title} className="flex gap-5 py-8 first:pt-0 last:pb-0 sm:gap-8">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
-                    <v.icon className="h-6 w-6" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-bold">{v.title}</h3>
-                    <p className="mt-2 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">{v.description}</p>
-                  </div>
+                <Reveal key={v.title} className="grid gap-2 py-8 first:pt-0 last:pb-0 sm:grid-cols-[14rem_1fr] sm:gap-8">
+                  <h3 className="text-xl font-bold">{v.title}</h3>
+                  <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">{v.description}</p>
                 </Reveal>
               ))}
             </div>
@@ -83,8 +74,8 @@ export default function AboutPage() {
         </section>
 
         <ClosingCta
-          title="Ready to grow your social presence?"
-          text="Create a free account and try SocioVik today."
+          title="Try SocioVik on the free plan"
+          text="Create an account and get 150 tokens every day."
           actions={
             <Button size="lg" asChild>
               <Link href="/signup">Get started for free <ArrowRight className="ml-2 h-4 w-4" /></Link>

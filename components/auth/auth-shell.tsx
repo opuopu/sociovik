@@ -1,6 +1,6 @@
 import * as React from 'react';
 import Image from 'next/image';
-import { ApprovedChip, PromptCard, ScheduleChip } from '@/components/marketing/mockups';
+import { PromptCard, ScheduleChip } from '@/components/marketing/mockups';
 import { Logo } from '@/components/ux/logo';
 import { cn } from '@/lib/utils';
 
@@ -80,20 +80,12 @@ export function AuthShell({ children, title, description, footer, photo }: AuthS
         />
         <div className="absolute inset-0 bg-gradient-to-t from-sidebar via-sidebar/40 via-40% to-transparent to-70%" />
 
-        {/* Illustrations of the product, not real data. */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-          <div className="absolute right-[7%] top-[9%] animate-fade-up [animation-delay:200ms]">
-            <ScheduleChip className="animate-float" />
-          </div>
-          <div className="absolute left-[7%] top-[46%] animate-fade-up [animation-delay:350ms]">
-            <ApprovedChip />
-          </div>
-          <div className="absolute right-[7%] top-[54%] w-64 animate-fade-up [animation-delay:500ms]">
-            <PromptCard />
-          </div>
-        </div>
-
         <div className="stagger absolute inset-x-0 bottom-0 p-10 [--stagger-step:110ms] xl:p-14">
+          {/* Illustrations of the product, not real data. */}
+          <div aria-hidden="true" className="mb-8 ml-auto w-64 space-y-3 [@media(max-height:820px)]:hidden">
+            <PromptCard />
+            <ScheduleChip />
+          </div>
           <p className="max-w-lg text-3xl font-bold leading-tight text-white xl:text-4xl">{panel.headline}</p>
           <p className="mt-3 max-w-md text-base leading-relaxed text-sidebar-foreground">{panel.text}</p>
         </div>

@@ -68,7 +68,7 @@ export function Footer() {
           <div className="col-span-2 md:col-span-3 lg:col-span-1 lg:pr-12">
             <Logo href="/" tone="light" />
             <p className="mb-6 mt-5 max-w-sm text-sm leading-relaxed text-sidebar-muted">
-              AI-powered social media management for creators, marketers, and businesses. Generate, schedule, publish, and analyze — all in one place.
+              Social media management for creators, marketers and businesses. Create, schedule, publish and analyze in one place.
             </p>
             <div className="flex items-center gap-3">
               {socialLinks.map((s) => (

@@ -101,7 +101,7 @@ export default function CompetitorsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Competitor Analytics"
+        title="Competitor analytics"
         description="Competitor accounts you track. Their metrics are not available yet."
         actions={canManage && (
           <Button onClick={() => setAddOpen(true)}>
@@ -152,7 +152,7 @@ export default function CompetitorsPage() {
                       <p className="text-lg font-bold tabular-nums text-foreground">{comp.followers != null ? formatMetric(comp.followers) : 'n/a'}</p>
                       <p className="text-xs text-muted-foreground">Followers (entered by you)</p>
                     </div>
-                    {comp.notes && <p className="text-sm text-muted-foreground mt-3 italic">&quot;{comp.notes}&quot;</p>}
+                    {comp.notes && <p className="text-sm text-muted-foreground mt-3">&quot;{comp.notes}&quot;</p>}
                   </CardContent>
                 </Card>
               );
@@ -167,7 +167,7 @@ export default function CompetitorsPage() {
       {/* Add Competitor Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><Swords className="w-4 h-4 text-primary" />Add Competitor</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Swords className="w-4 h-4 text-primary" />Add competitor</DialogTitle></DialogHeader>
           {error && (
             <div className="flex items-center gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
               <AlertCircle className="w-4 h-4" />{error}
@@ -189,7 +189,7 @@ export default function CompetitorsPage() {
                 placeholder="@competitor_handle" className="h-10" />
             </div>
             <div>
-              <label className="text-sm font-medium text-foreground mb-1.5 block">Display Name</label>
+              <label className="text-sm font-medium text-foreground mb-1.5 block">Display name</label>
               <Input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })}
                 placeholder="Competitor Brand Name" className="h-10" />
             </div>

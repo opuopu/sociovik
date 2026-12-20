@@ -20,10 +20,7 @@ import { SkeletonList } from '@/components/ux/skeleton';
 import { PlanBadge } from '@/components/ux/plan-badge';
 import { useToast } from '@/hooks/use-toast';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import {
-  Users2, Search, RefreshCw, ShieldCheck, UserX,
-  Zap, MoreHorizontal
-} from 'lucide-react';
+import { Users2, Search, RefreshCw, ShieldCheck, UserX, MoreHorizontal } from 'lucide-react';
 
 interface UserProfile {
   id: string;
@@ -97,7 +94,7 @@ export default function AdminUsersPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Platform Users"
+        title="Platform users"
         description={`${users.length} registered users.`}
         actions={
           <Button variant="outline" onClick={loadUsers}>
@@ -107,10 +104,10 @@ export default function AdminUsersPage() {
       />
 
       <StatGrid columns={4} className="mb-6">
-        <StatCard label="Total Users" value={stats.total} tone="primary" icon={Users2} loading={loading} />
-        <StatCard label="Admins" value={stats.admins} tone="warning" icon={ShieldCheck} loading={loading} />
-        <StatCard label="Paid Plans" value={stats.paid} tone="success" icon={Zap} loading={loading} />
-        <StatCard label="Free Plan" value={stats.free} icon={UserX} loading={loading} />
+        <StatCard label="Total users" value={stats.total} tone="primary" loading={loading} />
+        <StatCard label="Admins" value={stats.admins} tone="warning" loading={loading} />
+        <StatCard label="Paid plans" value={stats.paid} tone="success" loading={loading} />
+        <StatCard label="Free plan" value={stats.free} loading={loading} />
       </StatGrid>
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -121,7 +118,7 @@ export default function AdminUsersPage() {
         <Select value={planFilter} onValueChange={setPlanFilter}>
           <SelectTrigger aria-label="Filter by plan" className="h-10 w-40 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Plans</SelectItem>
+            <SelectItem value="all">All plans</SelectItem>
             <SelectItem value="free">Free</SelectItem>
             <SelectItem value="essential">Essential</SelectItem>
             <SelectItem value="premium">Premium</SelectItem>
@@ -159,7 +156,7 @@ export default function AdminUsersPage() {
                     {/* Token bank */}
                     <div className="hidden text-right sm:block">
                       <p className="text-sm font-semibold text-foreground">{(u.token_bank ?? 0).toLocaleString('en-IN')}</p>
-                      <p className="text-xs text-muted-foreground">Token Bank</p>
+                      <p className="text-xs text-muted-foreground">Token bank</p>
                     </div>
 
                     <div className="sm:w-24"><PlanBadge plan={u.plan} /></div>

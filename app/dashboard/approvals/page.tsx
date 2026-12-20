@@ -51,8 +51,8 @@ interface ClientOption { id: string; company_name: string; }
 
 const STATUS_CONFIG: Record<ApprovalStatus, { variant: BadgeProps['variant']; label: string }> = {
   draft:          { variant: 'neutral', label: 'Draft' },
-  pending_review: { variant: 'warning', label: 'Pending Review' },
-  needs_changes:  { variant: 'info', label: 'Needs Changes' },
+  pending_review: { variant: 'warning', label: 'Pending review' },
+  needs_changes:  { variant: 'info', label: 'Needs changes' },
   approved:       { variant: 'success', label: 'Approved' },
   rejected:       { variant: 'destructive', label: 'Rejected' },
   scheduled:      { variant: 'default', label: 'Scheduled' },
@@ -222,7 +222,7 @@ export default function ApprovalsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Approval Workflow"
+        title="Approval workflow"
         description="Review and approve content before it goes live."
         actions={canCreate && (
           <Button onClick={() => setCreateOpen(true)}>
@@ -235,9 +235,9 @@ export default function ApprovalsPage() {
 
       {/* Summary cards */}
       <StatGrid columns={3} className="mb-6">
-        <StatCard label="Pending Review" value={statusCounts.pending_review} icon={Clock} tone="warning" loading={loading} />
-        <StatCard label="Needs Changes" value={statusCounts.needs_changes} icon={AlertCircle} tone="info" loading={loading} />
-        <StatCard label="Approved" value={statusCounts.approved} icon={ThumbsUp} tone="success" loading={loading} />
+        <StatCard label="Pending review" value={statusCounts.pending_review} tone="warning" loading={loading} />
+        <StatCard label="Needs changes" value={statusCounts.needs_changes} tone="info" loading={loading} />
+        <StatCard label="Approved" value={statusCounts.approved} tone="success" loading={loading} />
       </StatGrid>
 
       {/* Filters */}
@@ -249,7 +249,7 @@ export default function ApprovalsPage() {
         <Select value={filterStatus} onValueChange={setFilterStatus}>
           <SelectTrigger className="flex-1 sm:w-48 sm:flex-none" aria-label="Filter by status"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
+            <SelectItem value="all">All status</SelectItem>
             {(Object.keys(STATUS_CONFIG) as ApprovalStatus[]).map((s) => (
               <SelectItem key={s} value={s}>{STATUS_CONFIG[s].label}</SelectItem>
             ))}
@@ -316,7 +316,7 @@ export default function ApprovalsPage() {
       {/* Create Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader><DialogTitle>New Content for Approval</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>New content for approval</DialogTitle></DialogHeader>
           <div className="mt-2 space-y-4">
             <div>
               <label htmlFor="approval-title" className={LABEL}>Title *</label>

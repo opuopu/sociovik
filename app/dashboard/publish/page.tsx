@@ -61,11 +61,11 @@ export default function PublishPlannerPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Publish Hub"
+        title="Publish hub"
         description={`${workspace?.name ?? ''} · Content publishing workspace`}
         actions={
           <Button asChild>
-            <Link href="/dashboard/publish/compose"><Plus className="mr-1.5 h-4 w-4" />New Post</Link>
+            <Link href="/dashboard/publish/compose"><Plus className="mr-1.5 h-4 w-4" />New post</Link>
           </Button>
         }
       />
@@ -80,7 +80,7 @@ export default function PublishPlannerPage() {
               <p className="text-sm text-muted-foreground">Review and retry these posts to complete your schedule.</p>
             </div>
             <Button variant="outline" size="sm" asChild>
-              <Link href="/dashboard/publish/failed">Review Failed</Link>
+              <Link href="/dashboard/publish/failed">Review failed</Link>
             </Button>
           </div>
         )}

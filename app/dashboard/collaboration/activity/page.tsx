@@ -19,7 +19,7 @@ const ACTION_CONFIG: Record<string, { label: string; color: string; bg: string; 
   commented:         { label: 'Commented',          color: 'text-info',        bg: 'bg-info-soft',        icon: MessageSquare },
   approved:          { label: 'Approved',           color: 'text-success',     bg: 'bg-success-soft',     icon: CheckSquare },
   rejected:          { label: 'Rejected',           color: 'text-destructive', bg: 'bg-destructive-soft', icon: CheckSquare },
-  changes_requested: { label: 'Changes Requested',  color: 'text-warning',     bg: 'bg-warning-soft',     icon: MessageSquare },
+  changes_requested: { label: 'Changes requested',  color: 'text-warning',     bg: 'bg-warning-soft',     icon: MessageSquare },
   assigned:          { label: 'Assigned',           color: 'text-accent-foreground', bg: 'bg-accent',     icon: User },
   created:           { label: 'Created',            color: 'text-muted-foreground',  bg: 'bg-secondary',  icon: Plus },
   updated:           { label: 'Updated',            color: 'text-muted-foreground',  bg: 'bg-secondary',  icon: FileText },
@@ -83,7 +83,7 @@ export default function ActivityLogPage() {
     <PageContainer className="space-y-6 animate-fade-up">
       <PageHeader
         className="!mb-0"
-        title="Audit Log"
+        title="Audit log"
         description={`${total ?? activity.length} events recorded${activity.length < (total ?? 0) ? ` · ${activity.length} loaded` : ''}`}
         actions={
           <>
@@ -156,7 +156,7 @@ export default function ActivityLogPage() {
             </div>
           ))}
           {activity.length < (total ?? 0) && (
-            <Button variant="outline" className="w-full" onClick={() => load(false)}>Load More</Button>
+            <Button variant="outline" className="w-full" onClick={() => load(false)}>Load more</Button>
           )}
         </div>
       )}

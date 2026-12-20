@@ -10,7 +10,7 @@ import { Logo } from '@/components/ux/logo';
 import { Spinner } from '@/components/ux/spinner';
 import { startRouteProgress } from '@/components/ux/route-progress';
 import { cn } from '@/lib/utils';
-import { Check, ChevronRight, Zap, Globe, Sparkles, Calendar, Users } from 'lucide-react';
+import { Check, ChevronRight, Zap, Globe, PenLine, Calendar, Users } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { logger } from '@/lib/logger';
 
@@ -28,8 +28,8 @@ const STEPS = [
     icon: Users,
     options: [
       { value: 'agency', label: 'Agency / Marketing Team', icon: Users },
-      { value: 'creator', label: 'Content Creator', icon: Sparkles },
-      { value: 'business', label: 'Business Owner', icon: Globe },
+      { value: 'creator', label: 'Content creator', icon: PenLine },
+      { value: 'business', label: 'Business owner', icon: Globe },
     ],
   },
   {
@@ -60,9 +60,9 @@ const STEPS = [
   },
   {
     id: 'done',
-    title: 'You are all set!',
-    description: 'Your workspace is ready. Let us start creating amazing content.',
-    icon: Sparkles,
+    title: 'Your workspace is ready',
+    description: 'Start with your first post, or connect a social account.',
+    icon: Check,
   },
 ] as const;
 

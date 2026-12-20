@@ -22,11 +22,11 @@ import {
 } from 'lucide-react';
 
 const TYPE_CONFIG: Record<TemplateType, { label: string; icon: any; color: string; bg: string }> = {
-  post:     { label: 'Post Template',     icon: BookOpen,      color: 'text-info',   bg: 'bg-info-soft' },
-  caption:  { label: 'Caption Template',  icon: MessageSquare, color: 'text-success',  bg: 'bg-success-soft' },
-  hashtag:  { label: 'Hashtag Set',       icon: Hash,          color: 'text-accent-foreground', bg: 'bg-accent' },
+  post:     { label: 'Post template',     icon: BookOpen,      color: 'text-info',   bg: 'bg-info-soft' },
+  caption:  { label: 'Caption template',  icon: MessageSquare, color: 'text-success',  bg: 'bg-success-soft' },
+  hashtag:  { label: 'Hashtag set',       icon: Hash,          color: 'text-accent-foreground', bg: 'bg-accent' },
   cta:      { label: 'CTA Template',      icon: Zap,           color: 'text-warning', bg: 'bg-warning-soft' },
-  campaign: { label: 'Campaign Template', icon: BarChart3,     color: 'text-primary',   bg: 'bg-primary/10' },
+  campaign: { label: 'Campaign template', icon: BarChart3,     color: 'text-primary',   bg: 'bg-primary/10' },
 };
 
 const STARTER_TEMPLATES = [
@@ -225,7 +225,7 @@ export default function TemplatesPage() {
               icon={Layers}
               title="No templates yet"
               description="Save the posts you reuse, or start from a few ready-made ones."
-              actionLabel="Create First Template"
+              actionLabel="Create first template"
               onAction={openCreate}
             />
           ) : (

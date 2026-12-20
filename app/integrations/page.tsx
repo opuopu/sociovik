@@ -3,24 +3,21 @@
 import Link from 'next/link';
 import { Navbar } from '@/components/navbar';
 import { Footer } from '@/components/footer';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Reveal } from '@/components/ux/reveal';
 import { ClosingCta, HERO_OVERLAP, PageHero, Wrap } from '@/components/marketing/sections';
 import { PlatformMark, type PlatformKey } from '@/components/marketing/platforms';
 import { cn } from '@/lib/utils';
-import { ArrowRight, Check, ImageIcon, PenLine } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
 
 const aiFeatures = [
   {
     name: 'AI text generation',
-    icon: PenLine,
     description: 'Generate captions, post copy and ideas with AI, adapted to your tone and platform.',
-    features: ['Captions and post copy', 'Multiple tones', 'Platform optimization'],
+    features: ['Captions and post copy', 'Multiple tones', 'Fitted to each platform'],
   },
   {
     name: 'AI image and media generation',
-    icon: ImageIcon,
     description: 'Create visuals for your posts with AI image and media generation.',
     features: ['Image generation', 'Uses your token balance'],
   },
@@ -48,12 +45,12 @@ export default function IntegrationsPage() {
 
       <main id="main-content">
         <PageHero
-          title="Connect everything you need"
+          title="Connect your social accounts"
           lead="The AI tools and social platforms SocioVik works with."
           photo={{ id: '1519389950473-47ba0277781c', alt: 'Laptops, phones and notebooks on a shared table, seen from above', desktopOnly: true }}
           overlap
         >
-          <h2 className="mt-14 text-2xl font-bold sm:mt-20 sm:text-3xl">Social platforms</h2>
+          <h2 className="mt-14 text-2xl font-bold sm:mt-20 sm:text-3xl">Available now</h2>
         </PageHero>
 
         {/* The available platforms sit half on the teal. */}
@@ -62,10 +59,7 @@ export default function IntegrationsPage() {
             <ul className="stagger grid gap-5 [--stagger-step:90ms] sm:grid-cols-2 lg:grid-cols-4">
               {livePlatforms.map((platform) => (
                 <li key={platform.key} className="rounded-xl bg-card p-6 shadow-float">
-                  <div className="flex items-start justify-between gap-3">
-                    <PlatformMark platform={platform.key} size="lg" />
-                    <Badge variant="success">Available</Badge>
-                  </div>
+                  <PlatformMark platform={platform.key} size="lg" />
                   <h3 className="mt-6 text-lg font-semibold">{platform.name}</h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{platform.description}</p>
                 </li>
@@ -93,18 +87,12 @@ export default function IntegrationsPage() {
         <section className="bg-muted py-20 sm:py-24">
           <Wrap>
             <Reveal>
-              <h2 className="text-3xl font-bold sm:text-4xl">AI</h2>
+              <h2 className="text-3xl font-bold sm:text-4xl">AI tools</h2>
             </Reveal>
             <Reveal stagger className="mt-10 grid gap-6 [--stagger-step:100ms] lg:grid-cols-2">
                 {aiFeatures.map((provider) => (
                   <div key={provider.name} className="rounded-xl bg-card p-6 shadow-card sm:p-10">
-                    <div className="flex items-start justify-between gap-3">
-                      <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-accent-foreground">
-                        <provider.icon className="h-6 w-6" aria-hidden="true" />
-                      </span>
-                      <Badge variant="success">Available</Badge>
-                    </div>
-                    <h3 className="mt-6 text-xl font-bold">{provider.name}</h3>
+                    <h3 className="text-xl font-bold">{provider.name}</h3>
                     <p className="mt-2 leading-relaxed text-muted-foreground">{provider.description}</p>
                     <ul className="mt-6 space-y-2.5 text-sm font-medium">
                       {provider.features.map((f) => (
@@ -122,8 +110,8 @@ export default function IntegrationsPage() {
 
         <div className="pt-20 sm:pt-28">
           <ClosingCta
-            title="Ready to connect your accounts?"
-            text="Sign up for free and connect your first social account in minutes."
+            title="Connect your first account"
+            text="Sign up on the free plan, then link a social account to your workspace."
             actions={
               <Button size="lg" asChild>
                 <Link href="/signup">Get started free <ArrowRight className="ml-2 h-4 w-4" /></Link>

@@ -16,9 +16,7 @@ import { PageHeader } from '@/components/ux/page-header';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { EmptyState } from '@/components/ux/states';
 import { SkeletonCard, SkeletonList } from '@/components/ux/skeleton';
-import {
-  Save, Eye, EyeOff, FileText, Edit3, Check, Globe,
-} from 'lucide-react';
+import { Save, FileText, Edit3, Check, Globe } from 'lucide-react';
 
 interface CmsPage {
   id: string;
@@ -140,7 +138,7 @@ export default function AdminCMSPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Content Management"
+        title="Content management"
         description="Edit text for the Home, Pricing, Blog and Careers pages"
         actions={
           <Badge variant="outline" className="gap-1.5">
@@ -222,7 +220,7 @@ export default function AdminCMSPage() {
                 <CardContent className="space-y-5 p-5 sm:p-6">
                   {/* Page title */}
                   <div>
-                    <Label className="mb-1.5 block text-sm font-medium text-foreground">Page Title</Label>
+                    <Label className="mb-1.5 block text-sm font-medium text-foreground">Page title</Label>
                     <Input
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}

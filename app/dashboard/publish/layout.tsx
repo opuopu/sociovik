@@ -17,7 +17,7 @@ const TABS = [
 export default function PublishLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <SectionTabs label="Publish Hub sections" tabs={TABS} />
+      <SectionTabs label="Publish hub sections" tabs={TABS} />
       {children}
     </>
   );

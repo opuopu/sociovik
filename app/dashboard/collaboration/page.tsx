@@ -18,8 +18,8 @@ import { EmptyState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
 import { Card } from '@/components/ui/card';
 import {
-  Activity, ListChecks, CheckSquare, MessageSquare, Clock,
-  User, FileText, ArrowRight, Plus, TrendingUp, Link as LinkIcon,
+  Activity, ListChecks, CheckSquare, MessageSquare, User, FileText, ArrowRight, Plus,
+  Link as LinkIcon,
 } from 'lucide-react';
 
 const ACTION_CONFIG: Record<string, { color: string; bg: string; icon: any }> = {
@@ -133,13 +133,13 @@ export default function CollaborationPage() {
       {/* Summary cards */}
       <StatGrid columns={5}>
         {([
-          { label: 'Open Tasks',       value: counts.open,       icon: ListChecks,  tone: 'primary', href: '/dashboard/collaboration/tasks' },
-          { label: 'In Progress',      value: counts.inProgress, icon: TrendingUp,  tone: 'warning', href: '/dashboard/collaboration/tasks' },
-          { label: 'Pending Approvals',value: counts.approvals,      icon: CheckSquare, tone: 'info', href: '/dashboard/approvals' },
-          { label: 'Client Reviews',   value: counts.clientReviews,  icon: LinkIcon,    tone: 'default', href: '/dashboard/collaboration/approvals' },
-          { label: 'Activity Today',   value: counts.today, icon: Activity, tone: 'success', href: '/dashboard/collaboration/activity' },
-        ] as { label: string; value: number | null; icon: any; tone: StatCardTone; href: string }[]).map(c => (
-          <StatCard key={c.label} label={c.label} value={c.value ?? '–'} icon={c.icon} tone={c.tone} href={c.href} loading={loading} className="h-full" />
+          { label: 'Open tasks',       value: counts.open,  tone: 'primary', href: '/dashboard/collaboration/tasks' },
+          { label: 'In progress',      value: counts.inProgress,  tone: 'warning', href: '/dashboard/collaboration/tasks' },
+          { label: 'Pending approvals',value: counts.approvals, tone: 'info', href: '/dashboard/approvals' },
+          { label: 'Client reviews',   value: counts.clientReviews,    tone: 'default', href: '/dashboard/collaboration/approvals' },
+          { label: 'Activity today',   value: counts.today, tone: 'success', href: '/dashboard/collaboration/activity' },
+        ] as { label: string; value: number | null; tone: StatCardTone; href: string }[]).map(c => (
+          <StatCard key={c.label} label={c.label} value={c.value ?? '–'} tone={c.tone} href={c.href} loading={loading} className="h-full" />
         ))}
       </StatGrid>
 
@@ -147,7 +147,7 @@ export default function CollaborationPage() {
         {/* Pending client reviews */}
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/70">
-            <h2 className="text-lg font-semibold text-foreground">Pending Client Reviews</h2>
+            <h2 className="text-lg font-semibold text-foreground">Pending client reviews</h2>
             <Link href="/dashboard/collaboration/approvals" className="shrink-0 text-sm text-primary font-medium flex items-center gap-1 min-h-10 hover:underline">View all <ArrowRight className="w-4 h-4" /></Link>
           </div>
           <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList count={3} /></div>}>
@@ -173,7 +173,7 @@ export default function CollaborationPage() {
         {/* Open Tasks */}
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/70">
-            <h2 className="text-lg font-semibold text-foreground">Open Tasks</h2>
+            <h2 className="text-lg font-semibold text-foreground">Open tasks</h2>
             <Link href="/dashboard/collaboration/tasks" className="shrink-0 text-sm text-primary font-medium flex items-center gap-1 min-h-10 hover:underline">View all <ArrowRight className="w-4 h-4" /></Link>
           </div>
           <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList count={3} /></div>}>
@@ -200,7 +200,7 @@ export default function CollaborationPage() {
       {/* Activity Feed */}
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/70">
-          <h2 className="text-lg font-semibold text-foreground">Workspace Activity</h2>
+          <h2 className="text-lg font-semibold text-foreground">Workspace activity</h2>
           <Link href="/dashboard/collaboration/activity" className="shrink-0 text-sm text-primary font-medium flex items-center gap-1 min-h-10 hover:underline">Full log <ArrowRight className="w-4 h-4" /></Link>
         </div>
         <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading"><SkeletonList count={5} /></div>}>

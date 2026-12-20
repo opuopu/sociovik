@@ -7,7 +7,7 @@ import { Footer } from '@/components/footer';
 import { Reveal } from '@/components/ux/reveal';
 import { Button } from '@/components/ui/button';
 import { NextSteps, PageHero, Wrap, type NextStep } from '@/components/marketing/sections';
-import { Briefcase, Clock, LayoutGrid, MapPin, Plug, Users } from 'lucide-react';
+import { Clock, MapPin } from 'lucide-react';
 
 // Plain text only: non-strings are ignored and the value is rendered as a text node.
 function cmsText(v: unknown, max = 300): string | null {
@@ -30,9 +30,9 @@ function cmsPositions(v: unknown): Position[] {
 }
 
 const nextSteps: NextStep[] = [
-  { href: '/about', icon: Users, title: 'About us', text: 'What we believe and what drives us.' },
-  { href: '/#features', icon: LayoutGrid, title: 'Features', text: 'See what SocioVik does, from first prompt to published post.' },
-  { href: '/integrations', icon: Plug, title: 'Integrations', text: 'The AI tools and social platforms SocioVik works with.' },
+  { href: '/about', title: 'About us', text: 'What we believe and what drives us.' },
+  { href: '/#features', title: 'Features', text: 'See what SocioVik does, from first prompt to published post.' },
+  { href: '/integrations', title: 'Integrations', text: 'The AI tools and social platforms SocioVik works with.' },
 ];
 
 export function CareersView({ cms }: { cms: CmsContent }) {
@@ -56,9 +56,6 @@ export function CareersView({ cms }: { cms: CmsContent }) {
             <div className="lg:col-span-8">
               {openings.length === 0 ? (
                 <Reveal className="flex flex-col items-start gap-6 sm:flex-row sm:items-center">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
-                    <Briefcase className="h-8 w-8" aria-hidden="true" />
-                  </div>
                   <p className="flex-1 text-lg text-muted-foreground">There are no open positions listed at the moment.</p>
                   <Button variant="outline" size="lg" asChild>
                     <Link href="/contact">Contact us</Link>

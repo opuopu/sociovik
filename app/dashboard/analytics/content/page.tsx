@@ -54,7 +54,7 @@ export default function ContentAnalyticsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Content Analytics"
+        title="Content analytics"
         description="What you have posted, by type, platform and hashtag"
         actions={
           <AnalyticsFilters

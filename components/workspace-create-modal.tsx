@@ -232,7 +232,7 @@ export function CreateWorkspaceModal({ open, onOpenChange, onCreated }: Props) {
                   <button
                     key={c}
                     onClick={() => update({ brand_color: c })}
-                    className={`w-9 h-9 rounded-lg transition-transform duration-150 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${form.brand_color === c ? 'ring-2 ring-offset-2 ring-foreground scale-110' : ''}`}
+                    className={`w-9 h-9 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${form.brand_color === c ? 'ring-2 ring-offset-2 ring-foreground scale-110' : ''}`}
                     style={{ backgroundColor: c }}
                     title={c}
                   />

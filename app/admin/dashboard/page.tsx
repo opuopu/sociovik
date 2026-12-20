@@ -17,9 +17,7 @@ import { LoadingSwap } from '@/components/ux/loading-swap';
 import { SkeletonCard, SkeletonStatsRow } from '@/components/ux/skeleton';
 import { PlanBadge } from '@/components/ux/plan-badge';
 import {
-  Users, Zap, Activity, AlertCircle, CheckCircle, Settings,
-  BarChart3, RefreshCw,
-  CreditCard, ArrowUpRight, Globe, Calendar
+  Users, Zap, Activity, Settings, BarChart3, RefreshCw, CreditCard, ArrowUpRight, Calendar,
 } from 'lucide-react';
 
 const healthColors: Record<string, string> = {
@@ -99,7 +97,7 @@ export default function AdminDashboardPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Admin Dashboard"
+        title="Admin dashboard"
         description="SocioVik platform management"
         actions={
           <>
@@ -134,14 +132,14 @@ export default function AdminDashboardPage() {
         ) : (
         <StatGrid columns={6}>
           {([
-            { label: 'Total Users', value: stats.total_users ?? 0, sub: `${stats.paid_users ?? 0} paid`, icon: Users, tone: 'primary' },
-            { label: 'Generations', value: stats.total_generations ?? 0, sub: 'All time', icon: Activity, tone: 'success' },
-            { label: 'Tokens Used', value: Number(stats.total_tokens_used ?? 0).toLocaleString('en-IN'), sub: 'All time', icon: Zap, tone: 'info' },
-            { label: 'Published Posts', value: stats.total_published_posts ?? 0, sub: `${stats.total_failed_posts ?? 0} failed`, icon: Globe, tone: 'warning' },
-            { label: 'Active Providers', value: stats.active_providers ?? 0, sub: loadErrors.providers ? 'Total not loaded' : `${providers.length} total`, icon: CheckCircle, tone: 'primary' },
-            { label: 'Errors Today', value: stats.provider_errors_today ?? 0, sub: 'Last 24h', icon: AlertCircle, tone: (stats.provider_errors_today ?? 0) > 0 ? 'destructive' : 'default' },
-          ] as { label: string; value: React.ReactNode; sub: string; icon: typeof Users; tone: StatCardTone }[]).map((s) => (
-            <StatCard key={s.label} label={s.label} value={String(s.value)} hint={s.sub} icon={s.icon} tone={s.tone} />
+            { label: 'Total users', value: stats.total_users ?? 0, sub: `${stats.paid_users ?? 0} paid`, tone: 'primary' },
+            { label: 'Generations', value: stats.total_generations ?? 0, sub: 'All time', tone: 'success' },
+            { label: 'Tokens used', value: Number(stats.total_tokens_used ?? 0).toLocaleString('en-IN'), sub: 'All time', tone: 'info' },
+            { label: 'Published posts', value: stats.total_published_posts ?? 0, sub: `${stats.total_failed_posts ?? 0} failed`, tone: 'warning' },
+            { label: 'Active providers', value: stats.active_providers ?? 0, sub: loadErrors.providers ? 'Total not loaded' : `${providers.length} total`, tone: 'primary' },
+            { label: 'Errors today', value: stats.provider_errors_today ?? 0, sub: 'Last 24h', tone: (stats.provider_errors_today ?? 0) > 0 ? 'destructive' : 'default' },
+          ] as { label: string; value: React.ReactNode; sub: string; tone: StatCardTone }[]).map((s) => (
+            <StatCard key={s.label} label={s.label} value={String(s.value)} hint={s.sub} tone={s.tone} />
           ))}
         </StatGrid>
         )}
@@ -169,7 +167,7 @@ export default function AdminDashboardPage() {
         <div className="stagger grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
           {[
             { label: 'AI Settings', href: '/admin/ai-settings', icon: Zap },
-            { label: 'User Dashboard', href: '/dashboard', icon: BarChart3 },
+            { label: 'User dashboard', href: '/dashboard', icon: BarChart3 },
             { label: 'Billing', href: '/billing', icon: CreditCard },
             { label: 'Settings', href: '/settings', icon: Settings },
           ].map((nav) => (
@@ -189,7 +187,7 @@ export default function AdminDashboardPage() {
           {/* Provider Health */}
           <Card>
             <CardHeader className="flex min-h-[76px] flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle>Provider Health</CardTitle>
+              <CardTitle>Provider health</CardTitle>
               <Button asChild variant="ghost" className="-mr-3 gap-1 px-3 text-primary">
                 <Link href="/admin/ai-settings">Manage <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link>
               </Button>
@@ -225,7 +223,7 @@ export default function AdminDashboardPage() {
           {/* Recent Generation Logs */}
           <Card>
             <CardHeader className="flex min-h-[76px] flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle>Generation Logs</CardTitle>
+              <CardTitle>Generation logs</CardTitle>
               <Select value={logFilter} onValueChange={setLogFilter}>
                 <SelectTrigger aria-label="Filter logs" className="h-10 w-32 text-sm">
                   <SelectValue />
@@ -275,7 +273,7 @@ export default function AdminDashboardPage() {
           {/* Recent Users */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle>Recent Signups</CardTitle>
+              <CardTitle>Recent signups</CardTitle>
             </CardHeader>
             <CardContent>
               {loadErrors.users ? (
@@ -307,7 +305,7 @@ export default function AdminDashboardPage() {
           {/* Scheduler Jobs */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle>Scheduler Jobs</CardTitle>
+              <CardTitle>Scheduler jobs</CardTitle>
             </CardHeader>
             <CardContent>
               {loadErrors.jobs ? (

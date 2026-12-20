@@ -132,8 +132,7 @@ const config: Config = {
           to: { opacity: '0' },
         },
         pop: {
-          from: { opacity: '0', transform: 'scale(0.6)' },
-          '60%': { opacity: '1', transform: 'scale(1.08)' },
+          from: { opacity: '0', transform: 'scale(0.9)' },
         },
         'collapsible-down': {
           from: { height: '0', opacity: '0' },

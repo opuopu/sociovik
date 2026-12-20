@@ -159,7 +159,7 @@ export default function CollectionsPage() {
           icon={FolderOpen}
           title="No collections yet"
           description="Group your posts into collections for campaigns, themes, or clients."
-          actionLabel="Create First Collection"
+          actionLabel="Create first collection"
           onAction={() => setCreateOpen(true)}
         />
       ) : (
@@ -212,7 +212,7 @@ export default function CollectionsPage() {
                 <EmptyState
                   icon={FolderOpen}
                   title="No posts in this collection"
-                  actionLabel="Add Posts"
+                  actionLabel="Add posts"
                   onAction={() => setAddPostOpen(true)}
                   className="rounded-xl bg-secondary/60"
                 />
@@ -245,7 +245,7 @@ export default function CollectionsPage() {
       {/* Create dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>New Collection</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>New collection</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
               <label className="text-sm font-semibold text-foreground mb-1.5 block">Name *</label>
@@ -256,7 +256,7 @@ export default function CollectionsPage() {
               <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Optional description" className="h-10" />
             </div>
             <div>
-              <label className="text-sm font-semibold text-foreground mb-1.5 block">Cover Image URL</label>
+              <label className="text-sm font-semibold text-foreground mb-1.5 block">Cover image URL</label>
               <Input value={form.cover_image} onChange={(e) => setForm({ ...form, cover_image: e.target.value })} placeholder="https://…" className="h-10" />
             </div>
             <div className="flex gap-2">
@@ -272,7 +272,7 @@ export default function CollectionsPage() {
       {/* Add post dialog */}
       <Dialog open={addPostOpen} onOpenChange={setAddPostOpen}>
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader><DialogTitle>Add Post to Collection</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Add post to collection</DialogTitle></DialogHeader>
           <Input value={postSearch} onChange={(e) => setPostSearch(e.target.value)}
             placeholder="Search posts…" aria-label="Search posts" className="mb-3 h-10" />
           <div className="space-y-2 max-h-72 overflow-y-auto">

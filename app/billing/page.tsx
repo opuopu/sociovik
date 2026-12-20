@@ -218,7 +218,7 @@ export default function BillingPage() {
 
   return (
     <PageContainer className="animate-fade-up">
-      <PageHeader title="Billing & Subscription" description="Manage your plan, payments, and billing history." />
+      <PageHeader title="Billing & subscription" description="Manage your plan, payments, and billing history." />
 
       {/* Current plan */}
       <Card className="mb-6">

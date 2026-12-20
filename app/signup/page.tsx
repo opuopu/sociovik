@@ -82,7 +82,7 @@ export default function SignupPage() {
           <div className="mx-auto mb-5 flex h-14 w-14 animate-scale-in items-center justify-center rounded-full bg-success-soft">
             <CheckCircle className="h-7 w-7 text-success" aria-hidden="true" />
           </div>
-          <h1 className="mb-2 text-2xl font-bold text-foreground">Account created!</h1>
+          <h1 className="mb-2 text-2xl font-bold text-foreground">Account created</h1>
           <p className="mb-6 text-sm leading-relaxed text-muted-foreground">We sent a verification link to <strong className="break-all text-foreground">{email}</strong>. Check your inbox and click the link to verify your account.</p>
           <Link href={`/login${nextQuery}`} className="rounded-sm font-semibold text-primary underline-offset-4 hover:underline text-sm">
             Back to sign in

@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { useChartMotion } from '@/components/analytics/analytics-shared';
 import { ErrorState } from '@/components/ux/states';
-import { TrendingUp, Send, Eye, MousePointer, Star, Clock, RefreshCw, Megaphone } from 'lucide-react';
+import { Megaphone } from 'lucide-react';
 
 const COLORS = [1, 2, 3, 4, 5].map((n) => `hsl(var(--chart-${n}))`);
 
@@ -81,18 +81,18 @@ export default function ReviewAnalyticsPage() {
   const percent = (rate: string | null) => (rate === null ? 'n/a' : `${rate}%`);
   const hint = (figure: string | number | null) => (figure === null ? NOT_TRACKED : undefined);
   const KPIs = [
-    { label: 'Total Sent',   value: sent,        icon: Send,         tone: 'info' as const },
-    { label: 'Open Rate',    value: percent(openRate),    hint: hint(openRate),   icon: Eye,          tone: 'primary' as const },
-    { label: 'Click Rate',   value: percent(clickRate),   hint: hint(clickRate),  icon: MousePointer, tone: 'default' as const },
-    { label: 'Review Rate',  value: percent(reviewRate),  hint: hint(reviewRate), icon: Star,         tone: 'default' as const },
-    { label: 'Reviews',      value: reviewed ?? 'n/a',    hint: hint(reviewed),   icon: Star,         tone: 'success' as const },
-    { label: 'Pending',      value: pending ?? 'n/a',     hint: hint(pending),    icon: Clock,        tone: 'warning' as const },
+    { label: 'Total sent',   value: sent,         tone: 'info' as const },
+    { label: 'Open rate',    value: percent(openRate),    hint: hint(openRate),          tone: 'primary' as const },
+    { label: 'Click rate',   value: percent(clickRate),   hint: hint(clickRate), tone: 'default' as const },
+    { label: 'Review rate',  value: percent(reviewRate),  hint: hint(reviewRate),         tone: 'default' as const },
+    { label: 'Reviews',      value: reviewed ?? 'n/a',    hint: hint(reviewed),         tone: 'success' as const },
+    { label: 'Pending',      value: pending ?? 'n/a',     hint: hint(pending),        tone: 'warning' as const },
   ];
 
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Review Analytics"
+        title="Review analytics"
         description={
           <>
             Campaign performance and review collection metrics
@@ -109,14 +109,14 @@ export default function ReviewAnalyticsPage() {
       {/* KPI row */}
       <StatGrid columns={6} role="group" aria-label="Review figures">
         {KPIs.map(k => (
-          <StatCard key={k.label} label={k.label} value={k.value} hint={k.hint} icon={k.icon} tone={k.tone} loading={loading} />
+          <StatCard key={k.label} label={k.label} value={k.value} hint={k.hint} tone={k.tone} loading={loading} />
         ))}
       </StatGrid>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Campaign performance chart */}
         <Card className="lg:col-span-2">
-          <CardHeader><CardTitle>Campaign Performance</CardTitle></CardHeader>
+          <CardHeader><CardTitle>Campaign performance</CardTitle></CardHeader>
           <CardContent>
           <LoadingSwap loading={loading} skeleton={<Skeleton className="h-64 w-full" />}>
           {() => campaignData.length === 0 ? (
@@ -143,7 +143,7 @@ export default function ReviewAnalyticsPage() {
         {/* Funnel + Channel */}
         <div className="space-y-6">
           <Card>
-            <CardHeader><CardTitle>Conversion Funnel</CardTitle></CardHeader>
+            <CardHeader><CardTitle>Conversion funnel</CardTitle></CardHeader>
             <CardContent>
             {loading ? (
               <div className="space-y-4"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-full" /></div>
@@ -159,7 +159,7 @@ export default function ReviewAnalyticsPage() {
                     </div>
                     {d.value !== null && (
                       <div className="h-2.5 bg-muted rounded-full">
-                        <div className="h-full rounded-full transition-all duration-300" style={{ width: `${pct}%`, backgroundColor: d.color }} />
+                        <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: d.color }} />
                       </div>
                     )}
                   </div>
@@ -171,7 +171,7 @@ export default function ReviewAnalyticsPage() {
           </Card>
 
           <Card>
-            <CardHeader><CardTitle>By Channel</CardTitle></CardHeader>
+            <CardHeader><CardTitle>By channel</CardTitle></CardHeader>
             <CardContent>
             {loading ? (
               <Skeleton className="h-28 w-full" />

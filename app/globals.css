@@ -89,6 +89,22 @@
     --ring: 208 76% 75%;
   }
 
+  /* Teal that gets lighter towards the right. White text passes AA on all of it. */
+  .teal-fade {
+    background-color: hsl(var(--sidebar));
+    background-image: linear-gradient(100deg, hsl(196 97% 11.6%) 0%, hsl(197 62% 19%) 45%, hsl(196 36% 34%) 100%);
+  }
+
+  /* Soft teal panel with contour lines, behind product pictures. */
+  .contour-panel {
+    background-color: hsl(195 26% 88%);
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 500' preserveAspectRatio='xMidYMid slice' fill='none' stroke='%23ffffff' stroke-opacity='.75' stroke-width='1.5'%3E%3Cpath d='M-20 420C120 300 180 470 330 380S520 180 660 250 780 420 840 380M-20 380C110 250 190 430 325 340S520 130 665 205 790 370 840 335M-20 335C100 200 200 385 320 298S525 85 670 160 800 320 840 290M-20 285C90 150 210 335 315 255S530 40 675 115 810 270 840 245M-20 230C80 100 220 285 310 210S535-5 680 70 815 215 840 195M-20 170C70 50 230 230 305 165S540-45 685 25 820 160 840 145M-20 470C140 355 170 515 340 425S525 235 655 300 775 470 840 430M-20 520C150 410 165 560 350 470S530 290 650 350 770 520 840 480M-20 105C60 5 235 170 300 115S545-85 690-20 825 100 840 92'/%3E%3C/svg%3E"),
+      linear-gradient(120deg, hsl(200 13% 95%) 0%, hsl(194 28% 85%) 55%, hsl(196 26% 76%) 100%);
+    background-size: cover;
+    background-position: center;
+  }
+
   /* Direct children enter one after another. A child may choose its own animate-* class.
      Set --stagger-step on the parent to change the pace. */
   .stagger > * {
@@ -159,6 +175,24 @@
     animation: photo-settle 1.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
+  /* Hero headline: the words share one place and take turns. --i is the order, 5 words at 3s each. */
+  .word-swap {
+    display: inline-grid;
+    overflow: hidden;
+    vertical-align: bottom;
+  }
+  .word-swap > span {
+    grid-area: 1 / 1;
+    opacity: 0;
+    animation: word-swap 15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    animation-delay: calc(var(--i) * 3s);
+  }
+  /* Shown before the turn starts, and the only word when motion is reduced. */
+  .word-swap > span:first-child {
+    opacity: 1;
+    animation-name: word-swap-first;
+  }
+
   /* Sequences inside a Reveal. They play once it is shown; --i sets the order. */
   [data-reveal='shown'] :is(.seq-rise, .seq-pop, .seq-grow, .seq-fade) {
     animation: fade-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
@@ -204,11 +238,21 @@
   10% { opacity: 1; }
 }
 @keyframes photo-settle {
-  from { transform: scale(1.12); }
+  from { transform: scale(1.04); }
+}
+@keyframes word-swap {
+  0% { opacity: 0; transform: translateY(70%); }
+  4%, 18% { opacity: 1; transform: none; }
+  21%, 100% { opacity: 0; transform: translateY(-70%); }
+}
+@keyframes word-swap-first {
+  0%, 18% { opacity: 1; transform: none; }
+  21% { opacity: 0; transform: translateY(-70%); }
+  22%, 96% { opacity: 0; transform: translateY(70%); }
+  100% { opacity: 1; transform: none; }
 }
 @keyframes seq-pop {
-  from { opacity: 0; transform: scale(0.7); }
-  60% { opacity: 1; transform: scale(1.05); }
+  from { opacity: 0; transform: scale(0.94); }
 }
 @keyframes seq-fade {
   from { opacity: 0; }
@@ -225,25 +269,6 @@
 }
 
 /* Light depth on photos, driven by the scroll position. Other browsers show a still photo. */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: --photo) {
-    .photo-depth {
-      view-timeline-name: --photo;
-    }
-    .photo-depth-image {
-      animation-name: photo-depth;
-      animation-duration: auto;
-      animation-timing-function: linear;
-      animation-fill-mode: both;
-      animation-timeline: --photo;
-    }
-  }
-}
-@keyframes photo-depth {
-  from { transform: scale(1.12) translateY(-4%); }
-  to { transform: scale(1.12) translateY(4%); }
-}
-
 @layer utilities {
   .text-balance {
     text-wrap: balance;

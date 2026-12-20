@@ -7,14 +7,14 @@ import { supabase, PLAN_CONFIG } from '@/lib/supabase';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import Link from 'next/link';
 import {
   Zap, Calendar, Globe, ArrowUpRight, Plus, Clock,
-  BarChart3, Sparkles, ChevronRight, Send, RefreshCw, CheckSquare,
+  BarChart3, PenLine, ChevronRight, Send, RefreshCw, CheckSquare,
   CheckCircle, FolderOpen, Building, AlertCircle, type LucideIcon,
 } from 'lucide-react';
 import { PageContainer } from '@/components/ux/page-container';
+import { PlatformIcon } from '@/components/marketing/platforms';
 import { PageHeader } from '@/components/ux/page-header';
 import { SectionHeading } from '@/components/ux/section-heading';
 import { StatCard } from '@/components/ux/stat-card';
@@ -91,8 +91,6 @@ function ClientDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const firstName = profile?.full_name?.split(' ')[0] || user?.email?.split('@')[0] || 'there';
-
   const load = useCallback(async () => {
     if (!workspace || !user) return;
     setLoading(true);
@@ -150,10 +148,9 @@ function ClientDashboard() {
       <PageContainer className="animate-fade-up">
         <Card className="grid overflow-hidden md:grid-cols-5">
           <div className="p-6 sm:p-10 md:col-span-3">
-            <h1 className="text-2xl font-bold text-foreground">Hey, {firstName}</h1>
+            <h1 className="text-2xl font-bold text-foreground">Connect your first social account</h1>
             <p className="mb-6 mt-3 max-w-lg text-base leading-relaxed text-muted-foreground">
-              Welcome to SocioVik. This dashboard will display your scheduled content, approved posts and analytics.
-              Connect your first social account to begin.
+              Your scheduled content, approved posts and analytics will show here once an account is connected.
             </p>
             <Button size="lg" asChild>
               <Link href="/dashboard/accounts">
@@ -183,7 +180,7 @@ function ClientDashboard() {
 
   return (
     <PageContainer className="animate-fade-in">
-      <PageHeader title={`Hey, ${firstName}`} description="Here's your content overview." />
+      <PageHeader title="Dashboard" description="Posts waiting for you and the accounts they go to" />
 
       {/* The review task comes first, the numbers around it second */}
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -203,14 +200,14 @@ function ClientDashboard() {
             <p className="text-lg font-semibold text-foreground">No items are waiting for review</p>
           </Card>
         )}
-        <StatCard label="Approved Posts" value={approvedCount} icon={CheckCircle} tone="success" />
-        <StatCard label="Connected Accounts" value={accounts.length} icon={Globe} tone="primary" />
+        <StatCard label="Approved posts" value={approvedCount} tone="success" />
+        <StatCard label="Connected accounts" value={accounts.length} tone="primary" />
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Approval queue */}
         <section className="min-w-0 lg:col-span-2">
-          <SectionHeading title="Content Awaiting Your Review" action={<ViewAll href="/dashboard/approvals" />} />
+          <SectionHeading title="Content awaiting your review" action={<ViewAll href="/dashboard/approvals" />} />
           <Card className="overflow-hidden">
             {pendingApprovals.length === 0 ? (
               <EmptyState icon={CheckSquare} title="No content pending review" />
@@ -237,14 +234,12 @@ function ClientDashboard() {
 
         {/* Connected accounts */}
         <section className="min-w-0">
-          <SectionHeading title="Connected Accounts" />
+          <SectionHeading title="Connected accounts" />
           <Card className="overflow-hidden">
             <ul className="divide-y divide-border/70">
               {accounts.map((acct: any) => (
                 <li key={acct.id} className="flex items-center gap-3 px-5 py-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-                    <Globe className="h-5 w-5" aria-hidden="true" />
-                  </div>
+                  <PlatformIcon platform={acct.platform ?? ''} className="h-5 w-5 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-foreground">{acct.account_display_name || acct.account_username || 'Account'}</p>
                     <p className="text-xs capitalize text-muted-foreground">{acct.platform}</p>
@@ -339,46 +334,31 @@ export default function DashboardPage() {
   const tokenBank = profile?.token_bank ?? 0;
   const tokenPercent = planConfig && planConfig.tokenBank > 0 ? Math.round((tokenBank / planConfig.tokenBank) * 100) : 0;
 
-  const greeting = () => {
-    const h = new Date().getHours();
-    if (h < 12) return 'Good morning';
-    if (h < 17) return 'Good afternoon';
-    return 'Good evening';
-  };
-
-  const firstName = profile?.full_name?.split(' ')[0] || user?.email?.split('@')[0] || 'there';
-
   const statCards = [
     {
-      label: 'Token Bank',
+      label: 'Token bank',
       value: tokenBank.toLocaleString('en-IN'),
       sub: `${tokenPercent}% of ${planConfig.name} allowance`,
-      icon: Zap,
       tone: 'primary' as const,
-      badge: planConfig.name,
-      bar: tokenPercent,
     },
     {
-      label: 'Total Generations',
+      label: 'Total generations',
       value: noStats ? '—' : stats.totalGenerations.toLocaleString('en-IN'),
       sub: 'AI content pieces created',
-      icon: Sparkles,
       tone: 'default' as const,
       loading: loadingStats,
     },
     {
-      label: 'Scheduled Posts',
+      label: 'Scheduled posts',
       value: noStats ? '—' : stats.scheduledPosts.toLocaleString('en-IN'),
       sub: 'Queued in publishing',
-      icon: Calendar,
       tone: 'default' as const,
       loading: loadingStats,
     },
     {
-      label: 'Connected Accounts',
+      label: 'Connected accounts',
       value: noStats ? '—' : stats.socialAccounts.toLocaleString('en-IN'),
       sub: 'Active social profiles',
-      icon: Globe,
       tone: 'default' as const,
       loading: loadingStats,
     },
@@ -387,16 +367,16 @@ export default function DashboardPage() {
   const showAgencyStats = role !== 'content_creator';
 
   const quickActions = role === 'content_creator' ? [
-    { href: '/dashboard/generate', label: 'Generate AI Content', sub: 'Create content with AI', icon: Sparkles, variant: 'primary' as const },
-    { href: '/dashboard/drafts', label: 'My Drafts', sub: 'View saved drafts', icon: FolderOpen, variant: 'outline' as const },
-    { href: '/dashboard/approvals', label: 'Submit for Approval', sub: 'Send content to manager', icon: CheckSquare, variant: 'outline' as const },
-    { href: '/dashboard/schedule', label: 'View Calendar', sub: 'See publishing schedule', icon: Calendar, variant: 'outline' as const },
+    { href: '/dashboard/generate', label: 'Generate AI content', icon: PenLine, variant: 'primary' as const },
+    { href: '/dashboard/drafts', label: 'My drafts', icon: FolderOpen, variant: 'outline' as const },
+    { href: '/dashboard/approvals', label: 'Submit for approval', icon: CheckSquare, variant: 'outline' as const },
+    { href: '/dashboard/schedule', label: 'View calendar', icon: Calendar, variant: 'outline' as const },
   ] : [
-    { href: '/dashboard/generate', label: 'Generate AI Content', sub: 'Create content with AI', icon: Sparkles, variant: 'primary' as const },
-    { href: '/dashboard/publish', label: 'Publish to Social', sub: 'Post across all accounts', icon: Send, variant: 'outline' as const },
-    { href: '/dashboard/schedule', label: 'Schedule a Post', sub: 'Queue for later', icon: Calendar, variant: 'outline' as const },
-    { href: '/dashboard/accounts', label: 'Connect Account', sub: 'Add social profiles', icon: Globe, variant: 'outline' as const },
-    { href: '/dashboard/analytics', label: 'View Analytics', sub: 'Posts, platforms and followers', icon: BarChart3, variant: 'outline' as const },
+    { href: '/dashboard/generate', label: 'Generate AI content', icon: PenLine, variant: 'primary' as const },
+    { href: '/dashboard/publish', label: 'Publish to social', icon: Send, variant: 'outline' as const },
+    { href: '/dashboard/schedule', label: 'Schedule a post', icon: Calendar, variant: 'outline' as const },
+    { href: '/dashboard/accounts', label: 'Connect account', icon: Globe, variant: 'outline' as const },
+    { href: '/dashboard/analytics', label: 'View analytics', icon: BarChart3, variant: 'outline' as const },
   ];
 
   const primaryAction = quickActions.find((action) => action.variant === 'primary');
@@ -404,8 +384,8 @@ export default function DashboardPage() {
 
   const agencyStats = [
     { href: '/dashboard/clients', label: 'Clients', value: workspaceStats.clients, icon: Building },
-    { href: '/dashboard/projects', label: 'Active Projects', value: workspaceStats.projects, icon: FolderOpen },
-    { href: '/dashboard/approvals', label: 'Pending Approval', value: workspaceStats.pendingApprovals, icon: CheckSquare },
+    { href: '/dashboard/projects', label: 'Active projects', value: workspaceStats.projects, icon: FolderOpen },
+    { href: '/dashboard/approvals', label: 'Pending approval', value: workspaceStats.pendingApprovals, icon: CheckSquare },
   ];
 
   const showApprovalsNotice = showAgencyStats && !noStats && workspaceStats.pendingApprovals > 0;
@@ -415,8 +395,8 @@ export default function DashboardPage() {
   return (
     <PageContainer className="animate-fade-in">
       <PageHeader
-        title={`${greeting()}, ${firstName}`}
-        description={`${workspace ? `${workspace.name} — ` : ''}Your social media command centre.`}
+        title="Dashboard"
+        description={workspace?.name}
         actions={
           <>
             {primaryAction && (
@@ -467,7 +447,7 @@ export default function DashboardPage() {
               icon={Globe}
               tone="info"
               title="No social accounts connected"
-              action={<Button variant="outline" asChild><Link href="/dashboard/accounts">Connect Account</Link></Button>}
+              action={<Button variant="outline" asChild><Link href="/dashboard/accounts">Connect account</Link></Button>}
             >
               Connect one to start publishing and scheduling posts.
             </AttentionItem>
@@ -476,21 +456,13 @@ export default function DashboardPage() {
       )}
 
       {/* Quick actions: the way into the daily work of this role */}
-      <nav aria-label="Quick actions" className={`stagger mb-6 grid gap-3 sm:gap-4 ${otherActions.length === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 xl:grid-cols-4'}`}>
+      <nav aria-label="Quick actions" className="mb-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {otherActions.map((action) => (
-          <Link
-            key={action.href}
-            href={action.href}
-            className={`lift group flex gap-3 rounded-xl border border-border/70 bg-card p-4 shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${otherActions.length === 3 ? 'items-center' : 'flex-col sm:flex-row sm:items-center'}`}
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-              <action.icon className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-foreground">{action.label}</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">{action.sub}</span>
-            </span>
-          </Link>
+          <Button key={action.href} variant="outline" className="justify-start px-3 sm:px-4" asChild>
+            <Link href={action.href}>
+              <action.icon className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />{action.label}
+            </Link>
+          </Button>
         ))}
       </nav>
 
@@ -499,19 +471,11 @@ export default function DashboardPage() {
         {statCards.map((card) => (
           <StatCard
             key={card.label}
-            label={card.badge ? (
-              <span className="flex flex-wrap items-center gap-2">{card.label}<Badge variant="info">{card.badge}</Badge></span>
-            ) : card.label}
+            label={card.label}
             value={card.value}
-            icon={card.icon}
             tone={card.tone}
             loading={card.loading}
-            hint={card.bar !== undefined ? (
-              <>
-                <Progress value={Math.max(2, card.bar)} className="mb-2 mt-2 h-1.5" />
-                {card.sub}
-              </>
-            ) : card.sub}
+            hint={card.sub}
           />
         ))}
       </StatGrid>
@@ -519,16 +483,16 @@ export default function DashboardPage() {
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Recent generations */}
         <section className={`min-w-0 ${showAgencyStats ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
-          <SectionHeading title="Recent Generations" action={<ViewAll href="/dashboard/history" />} />
+          <SectionHeading title="Recent generations" action={<ViewAll href="/dashboard/history" />} />
           <Card className="overflow-hidden">
             <LoadingSwap loading={loadingStats} skeleton={<SkeletonList count={4} />}>
               {() => loadError && recentGenerations.length === 0 ? (
                 <ErrorState title="Could not load recent generations" message={loadError} onRetry={handleRefresh} />
               ) : recentGenerations.length === 0 ? (
                 <EmptyState
-                  icon={Sparkles}
+                  icon={PenLine}
                   title="No generations yet"
-                  description="Start creating AI-powered content for your clients and campaigns."
+                  description="Posts, captions and images you generate show up here."
                   actionLabel="Create your first post"
                   actionHref="/dashboard/generate"
                 />
@@ -543,7 +507,7 @@ export default function DashboardPage() {
                         className="group flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       >
                         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${pb.bg} ${pb.text}`} aria-hidden="true">
-                          {pb.label || <Sparkles className="h-4 w-4" />}
+                          {pb.label || <PenLine className="h-4 w-4" />}
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold capitalize text-foreground">
@@ -591,8 +555,8 @@ export default function DashboardPage() {
       {plan === 'free' && (
         <div className="on-dark mt-6 flex flex-col items-start justify-between gap-5 rounded-xl bg-sidebar p-6 text-sidebar-foreground sm:flex-row sm:items-center">
           <div className="min-w-0">
-            <p className="text-lg font-semibold">Unlock unlimited growth</p>
-            <p className="mt-1 text-sm leading-relaxed text-sidebar-foreground/80">Upgrade to {PLAN_CONFIG.essential.name} for {PLAN_CONFIG.essential.monthlyTokens.toLocaleString('en-IN')} tokens/month and advanced AI features.</p>
+            <p className="text-lg font-semibold">You are on the free plan</p>
+            <p className="mt-1 text-sm leading-relaxed text-sidebar-foreground/80">{PLAN_CONFIG.essential.name} gives you {PLAN_CONFIG.essential.monthlyTokens.toLocaleString('en-IN')} tokens a month.</p>
           </div>
           <Button variant="secondary" className="shrink-0" asChild>
             <Link href="/billing">Upgrade plan <ArrowUpRight className="ml-1.5 h-4 w-4" aria-hidden="true" /></Link>

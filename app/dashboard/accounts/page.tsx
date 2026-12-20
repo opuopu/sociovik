@@ -22,8 +22,8 @@ import { MotionList } from '@/components/ux/motion-list';
 import { Spinner } from '@/components/ux/spinner';
 import { EmptyState } from '@/components/ux/states';
 import {
-  Plus, Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink,
-  RefreshCw, Trash2, Globe, Users, Settings, Briefcase
+  Plus, Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink, RefreshCw, Trash2, Globe,
+  Users, Briefcase,
 } from 'lucide-react';
 
 interface SocialAccount {
@@ -253,7 +253,7 @@ export default function AccountsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Social Accounts"
+        title="Social accounts"
         description="Connect and manage all your social media accounts"
         actions={
           <>
@@ -268,16 +268,16 @@ export default function AccountsPage() {
       />
 
       <StatGrid columns={4} className="mb-6">
-        <StatCard label="Connected accounts" value={accounts.filter((a) => a.is_active).length} icon={Globe} tone="primary" />
-        <StatCard label="Total followers" value={totalFollowers.toLocaleString('en-IN')} icon={Users} tone="info" />
-        <StatCard label="Platforms" value={connectedPlatforms.size} icon={CheckCircle} tone="success" />
-        <StatCard label="Brands" value={brands.length} icon={Briefcase} />
+        <StatCard label="Connected accounts" value={accounts.filter((a) => a.is_active).length} tone="primary" />
+        <StatCard label="Total followers" value={totalFollowers.toLocaleString('en-IN')} tone="info" />
+        <StatCard label="Platforms" value={connectedPlatforms.size} tone="success" />
+        <StatCard label="Brands" value={brands.length} />
       </StatGrid>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
-          <TabsTrigger value="accounts">Connected Accounts</TabsTrigger>
-          <TabsTrigger value="platforms">Add Platform</TabsTrigger>
+          <TabsTrigger value="accounts">Connected accounts</TabsTrigger>
+          <TabsTrigger value="platforms">Add platform</TabsTrigger>
           <TabsTrigger value="brands">Brands</TabsTrigger>
         </TabsList>
 
@@ -428,7 +428,7 @@ export default function AccountsPage() {
                   key={platform}
                   onClick={() => handlePlatformClick(platform)}
                   disabled={!!connectingPlatform}
-                  className={`relative flex flex-col items-center gap-2.5 p-4 min-h-[8rem] rounded-xl border transition-all text-center disabled:opacity-70 ${
+                  className={`relative flex flex-col items-center gap-2.5 p-4 min-h-[8rem] rounded-xl border transition-colors text-center disabled:opacity-70 ${
                     isConnected
                       ? 'border-success/30 bg-success-soft'
                       : 'border-border/70 bg-card lift'
@@ -559,7 +559,7 @@ export default function AccountsPage() {
                     key={platform}
                     onClick={() => handlePlatformClick(platform)}
                     disabled={!!connectingPlatform}
-                    className={`relative flex flex-col items-center gap-2 p-3 rounded-xl border transition-all ${
+                    className={`relative flex flex-col items-center gap-2 p-3 rounded-xl border transition-colors ${
                       isConnected ? 'border-success/30 bg-success-soft' : 'border-border/70 hover:border-primary/40 hover:bg-accent'
                     } ${connectingPlatform && !isConnecting ? 'opacity-50' : ''}`}
                   >

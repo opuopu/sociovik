@@ -283,8 +283,8 @@ export function PricingView({ cms }: { cms: CmsContent }) {
         {/* CTA */}
         <div className="pt-20 sm:pt-28">
           <ClosingCta
-            title="Ready to grow your social presence?"
-            text="Create an account and try SocioVik on the free plan."
+            title="Start on the free plan"
+            text="Create an account and upgrade when you need more tokens."
             actions={
               <>
                 <Button asChild size="lg">

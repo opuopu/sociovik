@@ -1,5 +1,5 @@
 import {
-  BarChart3, FolderOpen, Layers, LayoutDashboard, MessageSquare, Send, Sparkles,
+  BarChart3, FolderOpen, Layers, LayoutDashboard, MessageSquare, Send, PenLine,
   type LucideIcon,
 } from 'lucide-react';
 import type { WorkspaceRole } from '@/lib/workspace-context';
@@ -38,7 +38,7 @@ const PUBLISHING: NavGroup = {
   icon: Send,
   items: [
     { href: '/dashboard/schedule',  label: 'Calendar' },
-    { href: '/dashboard/publish',   label: 'Publish Hub' },
+    { href: '/dashboard/publish',   label: 'Publish hub' },
     { href: '/dashboard/approvals', label: 'Approvals', also: '/dashboard/collaboration/approvals' },
   ],
 };
@@ -47,8 +47,8 @@ const ENGAGEMENT: NavGroup = {
   label: 'Engagement',
   icon: MessageSquare,
   items: [
-    { href: '/dashboard/inbox',   label: 'Unified Inbox' },
-    { href: '/dashboard/reviews', label: 'Review Center' },
+    { href: '/dashboard/inbox',   label: 'Unified inbox' },
+    { href: '/dashboard/reviews', label: 'Review center' },
   ],
 };
 
@@ -71,8 +71,8 @@ const NAV_MASTER_ADMIN: NavGroup[] = [
       { href: '/dashboard/projects', label: 'Projects' },
       { href: '/dashboard/schedule', label: 'Calendar' },
       { href: '/dashboard/library',  label: 'Content' },
-      { href: '/dashboard/accounts', label: 'Social Accounts' },
-      { href: '/dashboard/publish',  label: 'Publish Hub' },
+      { href: '/dashboard/accounts', label: 'Social accounts' },
+      { href: '/dashboard/publish',  label: 'Publish hub' },
     ],
   },
   INSIGHTS,
@@ -84,7 +84,7 @@ const NAV_ADMIN: NavGroup[] = [
     label: 'Workspace',
     icon: FolderOpen,
     items: [
-      { href: '/dashboard/accounts',            label: 'Social Accounts' },
+      { href: '/dashboard/accounts',            label: 'Social accounts' },
       { href: '/dashboard/clients',             label: 'Clients' },
       { href: '/dashboard/team',                label: 'Team' },
       { href: '/dashboard/projects',            label: 'Projects' },
@@ -94,11 +94,11 @@ const NAV_ADMIN: NavGroup[] = [
   },
   {
     label: 'AI Engine',
-    icon: Sparkles,
+    icon: PenLine,
     items: [
       { href: '/dashboard/generate', label: 'AI Studio' },
       { href: '/dashboard/library',  label: 'Content' },
-      { href: '/dashboard/media',    label: 'Media Library' },
+      { href: '/dashboard/media',    label: 'Media library' },
     ],
   },
   PUBLISHING,
@@ -112,7 +112,7 @@ const NAV_MANAGER: NavGroup[] = [
     label: 'Workspace',
     icon: FolderOpen,
     items: [
-      { href: '/dashboard/accounts',            label: 'Social Accounts' },
+      { href: '/dashboard/accounts',            label: 'Social accounts' },
       { href: '/dashboard/clients',             label: 'Clients' },
       { href: '/dashboard/projects',            label: 'Projects' },
       { href: '/dashboard/collaboration/tasks', label: 'Tasks' },
@@ -121,7 +121,7 @@ const NAV_MANAGER: NavGroup[] = [
   },
   {
     label: 'AI Engine',
-    icon: Sparkles,
+    icon: PenLine,
     items: [
       { href: '/dashboard/generate', label: 'AI Studio' },
       { href: '/dashboard/library',  label: 'Content' },
@@ -136,7 +136,7 @@ const NAV_CONTENT_CREATOR: NavGroup[] = [
   DASHBOARD,
   {
     label: 'AI Engine',
-    icon: Sparkles,
+    icon: PenLine,
     items: [
       { href: '/dashboard/generate', label: 'AI Studio' },
       { href: '/dashboard/library',  label: 'Content' },
@@ -150,8 +150,8 @@ const NAV_CONTENT_CREATOR: NavGroup[] = [
     items: [
       { href: '/dashboard/projects',                label: 'Projects' },
       { href: '/dashboard/schedule',                label: 'Calendar' },
-      { href: '/dashboard/media',                   label: 'Media Library' },
-      { href: '/dashboard/collaboration/approvals', label: 'Client Links' },
+      { href: '/dashboard/media',                   label: 'Media library' },
+      { href: '/dashboard/collaboration/approvals', label: 'Client links' },
       { href: '/dashboard/inbox',                   label: 'Inbox' },
     ],
   },
@@ -160,7 +160,7 @@ const NAV_CONTENT_CREATOR: NavGroup[] = [
 const NAV_CLIENT: NavGroup[] = [
   DASHBOARD,
   {
-    label: 'My Content',
+    label: 'My content',
     icon: FolderOpen,
     items: [
       { href: '/dashboard/accounts',  label: 'Accounts' },
@@ -188,6 +188,7 @@ export function getTopBarLinks(role: WorkspaceRole | null) {
   return {
     notifications:     role !== null && role !== 'master_admin' && role !== 'client',
     billing:           role !== null && role !== 'client',
+    createPost:        role !== null && role !== 'client',
     workspaceSettings: role === 'admin' || role === 'master_admin',
   };
 }

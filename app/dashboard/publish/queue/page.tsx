@@ -227,7 +227,7 @@ export default function QueuePage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Publishing Queues"
+        title="Publishing queues"
         description="Manage auto-publishing queues and slot assignments"
         actions={
           <Button onClick={() => setCreateOpen(true)}>
@@ -245,7 +245,7 @@ export default function QueuePage() {
           icon={AlignLeft}
           title="No queues yet"
           description="Create publishing queues to auto-schedule posts at optimal times."
-          actionLabel="Create First Queue"
+          actionLabel="Create first queue"
           onAction={() => setCreateOpen(true)}
         />
       ) : (
@@ -309,7 +309,7 @@ export default function QueuePage() {
                   icon={AlignLeft}
                   title="Queue is empty"
                   description="Add a post and it takes the next free slot."
-                  actionLabel="Add First Post"
+                  actionLabel="Add first post"
                   onAction={() => setAddItemOpen(true)}
                   className="rounded-xl bg-secondary/60"
                 />
@@ -365,11 +365,11 @@ export default function QueuePage() {
       {/* Create Queue Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><AlignLeft className="h-4 w-4 text-primary" />Create Queue</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><AlignLeft className="h-4 w-4 text-primary" />Create queue</DialogTitle></DialogHeader>
           <div className="space-y-4">
             {/* Presets */}
             <div>
-              <label className="text-sm font-semibold text-foreground mb-2 block">Quick Presets</label>
+              <label className="text-sm font-semibold text-foreground mb-2 block">Quick presets</label>
               <div className="grid grid-cols-2 gap-2">
                 {QUEUE_PRESETS.map((preset) => (
                   <button key={preset.name} onClick={() => handleApplyPreset(preset)}
@@ -429,7 +429,7 @@ export default function QueuePage() {
       {/* Add Item Dialog */}
       <Dialog open={addItemOpen} onOpenChange={setAddItemOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Add Post to Queue</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Add post to queue</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
               <label className="text-sm font-semibold text-foreground mb-1.5 block">Account *</label>

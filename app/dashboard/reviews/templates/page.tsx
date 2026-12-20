@@ -17,7 +17,7 @@ import { EmptyState } from '@/components/ux/states';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { FileText, Plus, Trash2, Edit3, Copy, RefreshCw, Mail, MessageSquare, Phone, Star } from 'lucide-react';
+import { FileText, Plus, Trash2, Edit3, Copy, Mail, MessageSquare, Phone } from 'lucide-react';
 
 const CHANNEL_CONFIG: Record<string, { label: string; icon: any; color: string; bg: string }> = {
   email:    { label: 'Email',    icon: Mail,          color: 'text-info',  bg: 'bg-info-soft' },
@@ -129,7 +129,7 @@ export default function ReviewTemplatesPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Review Templates"
+        title="Review templates"
         description="Email, WhatsApp, and SMS review request templates"
         actions={
           <>
@@ -155,7 +155,7 @@ export default function ReviewTemplatesPage() {
       {() => templates.length === 0 ? (
         <Card>
           <EmptyState icon={FileText} title="No templates yet" description="Write a message once and reuse it in every campaign."
-            actionLabel="Create Template" onAction={openCreate} />
+            actionLabel="Create template" onAction={openCreate} />
         </Card>
       ) : (
         <MotionList className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -202,7 +202,7 @@ export default function ReviewTemplatesPage() {
               </div>
             </div>
             {form.channel === 'email' && (
-              <div><label className="text-sm font-medium text-foreground mb-1.5 block">Email Subject</label>
+              <div><label className="text-sm font-medium text-foreground mb-1.5 block">Email subject</label>
                 <Input value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })} placeholder="How was your experience?" className="h-11" /></div>
             )}
             <div>

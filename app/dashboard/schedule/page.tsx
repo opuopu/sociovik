@@ -356,11 +356,11 @@ export default function CalendarPage() {
   return (
     <PageContainer className="animate-fade-in">
       <PageHeader
-        title="Content Calendar"
+        title="Content calendar"
         description={loading ? 'Loading posts…' : loadError ? undefined : `${filtered.length} posts`}
         actions={
           <Button asChild>
-            <Link href="/dashboard/publish/compose"><Plus className="mr-2 h-4 w-4" aria-hidden="true" />New Post</Link>
+            <Link href="/dashboard/publish/compose"><Plus className="mr-2 h-4 w-4" aria-hidden="true" />New post</Link>
           </Button>
         }
       />
