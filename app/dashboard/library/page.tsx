@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { Library, Search, Copy, Trash2, Heart, Check, Sparkles, LayoutGrid, List } from 'lucide-react';
+import { Library, Search, Copy, Trash2, Heart, Check, PenLine, LayoutGrid, List } from 'lucide-react';
 import Link from 'next/link';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
@@ -107,11 +107,11 @@ export default function LibraryPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Content Library"
+        title="Content library"
         description="Your saved AI-generated content pieces"
         actions={
           <Button asChild>
-            <Link href="/dashboard/generate"><Sparkles className="mr-1.5 h-4 w-4" />Generate more</Link>
+            <Link href="/dashboard/generate"><PenLine className="mr-1.5 h-4 w-4" />Generate more</Link>
           </Button>
         }
       />

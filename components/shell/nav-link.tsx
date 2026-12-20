@@ -41,7 +41,7 @@ export function ShellNavLink({ href, label, icon: Icon, active, onNavigate }: Sh
       )}
     >
       {active && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] animate-scale-in rounded-full bg-brand group-data-[slide=ready]/slide:hidden" />}
-      {Icon && <Icon aria-hidden="true" className="h-[18px] w-[18px] flex-shrink-0 transition-transform duration-200 ease-out-soft group-hover/link:scale-110" />}
+      {Icon && <Icon aria-hidden="true" className="h-[18px] w-[18px] flex-shrink-0" />}
       <span className="truncate">{label}</span>
     </Link>
   );

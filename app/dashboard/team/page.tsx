@@ -327,7 +327,7 @@ function TeamPageInner() {
       {canManage && (invitations.error || invitations.invitations.length > 0) && (
         <Card className="mt-6">
           <CardHeader className="border-b border-border/70 px-4 py-4 sm:px-6">
-            <CardTitle>Pending Invitations</CardTitle>
+            <CardTitle>Pending invitations</CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {invitations.error ? (
@@ -385,7 +385,7 @@ function TeamPageInner() {
       <Dialog open={inviteOpen} onOpenChange={closeInvite}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Invite Team Member</DialogTitle>
+            <DialogTitle>Invite team member</DialogTitle>
           </DialogHeader>
           {inviteLink ? (
             <div className="mt-2 space-y-4">
@@ -411,7 +411,7 @@ function TeamPageInner() {
           ) : (
             <div className="mt-2 space-y-4">
               <div>
-                <label htmlFor="invite-email" className={LABEL}>Email Address</label>
+                <label htmlFor="invite-email" className={LABEL}>Email address</label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                   <Input

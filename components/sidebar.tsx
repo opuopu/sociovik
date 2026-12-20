@@ -13,6 +13,7 @@ import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import { PlanBadge } from '@/components/ux/plan-badge';
 import { MobileDrawer } from './shell/mobile-drawer';
 import { findActive, getNavGroups, type NavGroup } from './shell/nav';
+import { Rail, RailGroup } from './shell/rail';
 import { ShellNavLink, focusOnDark, focusOnLight, iconButtonOnDark } from './shell/nav-link';
 import { TopBar } from './shell/top-bar';
 import { WorkspaceSwitcher } from './workspace-switcher';
@@ -83,12 +84,8 @@ function NavSection({ group, activeHref, open, onToggle, onNavigate }: NavSectio
   );
 }
 
-interface SidebarContentProps {
-  /** Set in the mobile drawer only: shows the close button and closes on navigation. */
-  onClose?: () => void;
-}
-
-function SidebarContent({ onClose }: SidebarContentProps) {
+/** The full menu, shown in the drawer on phones and tablets. */
+function DrawerContent({ onClose }: { onClose: () => void }) {
   const pathname  = usePathname();
   const { profile } = useAuth();
   const { role } = useWorkspace();
@@ -117,11 +114,9 @@ function SidebarContent({ onClose }: SidebarContentProps) {
       {/* Logo */}
       <div className="flex h-14 flex-shrink-0 items-center justify-between pl-5 pr-3">
         <Logo href="/" tone="light" />
-        {onClose && (
-          <button type="button" onClick={onClose} className={iconButtonOnDark} aria-label="Close menu">
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
-        )}
+        <button type="button" onClick={onClose} className={iconButtonOnDark} aria-label="Close menu">
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
       </div>
 
       <div className="flex-shrink-0 px-3 pb-4 pt-2">
@@ -152,7 +147,7 @@ function SidebarContent({ onClose }: SidebarContentProps) {
       {role !== 'client' && (
         <div className="flex-shrink-0 border-t border-sidebar-border px-5 py-4">
           <div className="mb-2.5 flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold">Token Bank</span>
+            <span className="text-xs font-semibold">Token bank</span>
             <PlanBadge plan={plan} />
           </div>
           <div className="mb-2 h-1.5 w-full overflow-hidden rounded-full bg-sidebar-foreground/20">
@@ -171,18 +166,22 @@ function SidebarContent({ onClose }: SidebarContentProps) {
   );
 }
 
-/** App navigation: dark sidebar plus the white top bar. Render it directly beside <main>. */
+/** App navigation: narrow dark menu plus the white top bar. Render it directly beside <main>. */
 export function Sidebar() {
   const pathname = usePathname();
+  const { role } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => { setMobileOpen(false); }, [pathname]);
 
+  const navGroups = getNavGroups(role);
+  const active = findActive(navGroups, pathname);
+
   return (
     <>
-      <aside className="hidden w-64 flex-shrink-0 lg:block">
-        <SidebarContent />
-      </aside>
+      <Rail label="Dashboard navigation">
+        {navGroups.map((group) => <RailGroup key={group.label} group={group} activeHref={active?.href} />)}
+      </Rail>
 
       <TopBar
         menu={
@@ -204,7 +203,7 @@ export function Sidebar() {
               </button>
             }
           >
-            <SidebarContent onClose={() => setMobileOpen(false)} />
+            <DrawerContent onClose={() => setMobileOpen(false)} />
           </MobileDrawer>
         }
       />

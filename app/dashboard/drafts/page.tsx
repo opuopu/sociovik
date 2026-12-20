@@ -222,7 +222,7 @@ export default function DraftsPage() {
               </Button>
             )}
             <Button asChild>
-              <Link href="/dashboard/publish/compose"><Edit3 className="mr-1.5 h-4 w-4" />New Draft</Link>
+              <Link href="/dashboard/publish/compose"><Edit3 className="mr-1.5 h-4 w-4" />New draft</Link>
             </Button>
           </>
         }
@@ -326,7 +326,7 @@ export default function DraftsPage() {
                       className={actionClass()}><ArrowUpRight className="h-4 w-4" /></Link>
                     <ContentAction label="Send to Publish" tone="success" icon={<Send className="h-4 w-4" />}
                       onClick={() => handleMoveToPublish(draft)} disabled={busyId === draft.id} />
-                    <ContentAction label="Request Approval" icon={<CheckCircle className="h-4 w-4" />}
+                    <ContentAction label="Request approval" icon={<CheckCircle className="h-4 w-4" />}
                       onClick={() => handleRequestApproval(draft)} disabled={busyId === draft.id} />
                     <ContentAction label="Duplicate" icon={<Copy className="h-4 w-4" />} onClick={() => handleDuplicate(draft)} />
                     <ContentAction label="Delete" tone="destructive" icon={<Trash2 className="h-4 w-4" />} onClick={() => handleDelete(draft.id)} className="ml-auto" />

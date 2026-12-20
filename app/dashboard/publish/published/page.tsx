@@ -57,7 +57,7 @@ export default function PublishedPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Published Posts"
+        title="Published posts"
         description={loading ? 'Loading posts…' : loadError ? undefined : `${posts.length} post${posts.length !== 1 ? 's' : ''} published`}
         actions={
           <Button variant="outline" onClick={load} pending={refreshing}>

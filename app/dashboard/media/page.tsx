@@ -19,8 +19,8 @@ import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { Spinner } from '@/components/ux/spinner';
 import { EmptyState } from '@/components/ux/states';
 import {
-  Image, Upload, Search, RefreshCw, Grid, List, Tag, Film,
-  FileText, Music, File, Link as LinkIcon, Trash2, X, AlertCircle
+  Image, Upload, Search, RefreshCw, Grid, List, Film, FileText, Music, File, Link as LinkIcon,
+  Trash2, X, AlertCircle,
 } from 'lucide-react';
 
 type FileType = 'image' | 'video' | 'document' | 'audio' | 'other';
@@ -186,7 +186,7 @@ export default function MediaPage() {
         onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; handleFiles(files); }}
       />
       <PageHeader
-        title="Media Library"
+        title="Media library"
         description={
           <>
             {items.length} assets in your workspace.
@@ -232,10 +232,10 @@ export default function MediaPage() {
       )}
 
       <StatGrid columns={4} className="mb-6">
-        <StatCard label="Images" value={typeCounts.image} icon={Image} tone="info" />
-        <StatCard label="Videos" value={typeCounts.video} icon={Film} tone="primary" />
-        <StatCard label="Documents" value={typeCounts.document} icon={FileText} tone="warning" />
-        <StatCard label="AI Generated" value={typeCounts.ai} icon={Tag} tone="success" />
+        <StatCard label="Images" value={typeCounts.image} tone="info" />
+        <StatCard label="Videos" value={typeCounts.video} tone="primary" />
+        <StatCard label="Documents" value={typeCounts.document} tone="warning" />
+        <StatCard label="AI Generated" value={typeCounts.ai} tone="success" />
       </StatGrid>
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -246,7 +246,7 @@ export default function MediaPage() {
         <Select value={filterType} onValueChange={setFilterType}>
           <SelectTrigger className="h-10 w-36 text-sm" aria-label="Filter by type"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value="all">All types</SelectItem>
             <SelectItem value="image">Images</SelectItem>
             <SelectItem value="video">Video</SelectItem>
             <SelectItem value="document">Documents</SelectItem>
@@ -346,7 +346,7 @@ export default function MediaPage() {
       {/* Add Asset Dialog */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Add Media by URL</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Add media by URL</DialogTitle></DialogHeader>
           <div className="mt-2 space-y-4">
             <div>
               <label className="mb-1.5 block text-sm font-semibold text-foreground">Asset Name *</label>
@@ -371,7 +371,7 @@ export default function MediaPage() {
                 </Select>
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-semibold text-foreground">Alt Text</label>
+                <label className="mb-1.5 block text-sm font-semibold text-foreground">Alt text</label>
                 <Input value={form.alt_text} onChange={(e) => setForm({ ...form, alt_text: e.target.value })} placeholder="Descriptive text" className="h-10" />
               </div>
             </div>

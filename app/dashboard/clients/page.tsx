@@ -20,8 +20,7 @@ import { EmptyState } from '@/components/ux/states';
 import { SkeletonGrid } from '@/components/ux/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  Building, Plus, Search, MoreHorizontal, Globe, Mail, User,
-  ArrowRight, Edit2, Archive, RefreshCw
+  Building, Plus, Search, MoreHorizontal, Globe, Mail, User, Edit2, Archive, RefreshCw,
 } from 'lucide-react';
 
 interface Client {
@@ -285,16 +284,16 @@ function ClientsPageInner() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="client-contact-name" className="text-sm font-semibold text-foreground mb-1.5 block">Contact Name</label>
+                <label htmlFor="client-contact-name" className="text-sm font-semibold text-foreground mb-1.5 block">Contact name</label>
                 <Input id="client-contact-name" value={form.contact_name} onChange={(e) => setForm({ ...form, contact_name: e.target.value })} placeholder="John Smith" className="h-10" />
               </div>
               <div>
-                <label htmlFor="client-contact-email" className="text-sm font-semibold text-foreground mb-1.5 block">Contact Email</label>
+                <label htmlFor="client-contact-email" className="text-sm font-semibold text-foreground mb-1.5 block">Contact email</label>
                 <Input id="client-contact-email" type="email" value={form.contact_email} onChange={(e) => setForm({ ...form, contact_email: e.target.value })} placeholder="john@example.com" className="h-10" />
               </div>
             </div>
             <div>
-              <label htmlFor="client-brand-voice" className="text-sm font-semibold text-foreground mb-1.5 block">Brand Voice</label>
+              <label htmlFor="client-brand-voice" className="text-sm font-semibold text-foreground mb-1.5 block">Brand voice</label>
               <Textarea id="client-brand-voice" value={form.brand_voice} onChange={(e) => setForm({ ...form, brand_voice: e.target.value })} placeholder="Professional, friendly, informative..." rows={2} className="resize-none text-sm" />
             </div>
             <div>

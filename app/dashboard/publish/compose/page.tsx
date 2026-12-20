@@ -532,7 +532,7 @@ export default function ComposePage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Compose Post"
+        title="Compose post"
         description="Create and schedule content across all platforms"
       />
 
@@ -543,7 +543,7 @@ export default function ComposePage() {
           <Panel
             step={1}
             done={selectedAccounts.length > 0}
-            title="Select Accounts"
+            title="Select accounts"
             aside={selectedAccounts.length > 0 && <Badge variant="info">{selectedAccounts.length} selected</Badge>}
           >
             <LoadingSwap loading={!dataLoaded && (workspaceLoading || !!workspace)}
@@ -774,10 +774,10 @@ export default function ComposePage() {
             <div className="space-y-5">
               <div role="group" aria-label="When to publish" className="group/slide relative isolate grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {[
-                  { id: 'now',      label: 'Publish Now', icon: Zap },
+                  { id: 'now',      label: 'Publish now', icon: Zap },
                   { id: 'schedule', label: 'Schedule',    icon: Calendar },
-                  { id: 'queue',    label: 'Add to Queue', icon: AlignLeft },
-                  { id: 'draft',    label: 'Save Draft',  icon: Save },
+                  { id: 'queue',    label: 'Add to queue', icon: AlignLeft },
+                  { id: 'draft',    label: 'Save draft',  icon: Save },
                 ].map((m) => (
                   <button key={m.id} onClick={() => setScheduleMode(m.id as any)} aria-pressed={scheduleMode === m.id}
                     className={`flex min-h-[4.5rem] flex-col items-center justify-center gap-2 rounded-lg border p-3 text-sm font-semibold transition-colors ${FOCUS} ${scheduleMode === m.id ? 'border-primary bg-primary/10 text-foreground group-data-[slide=ready]/slide:border-transparent group-data-[slide=ready]/slide:bg-transparent' : 'border-input text-muted-foreground hover:border-accent-foreground/30 hover:bg-muted hover:text-foreground'}`}>
@@ -791,7 +791,7 @@ export default function ComposePage() {
               {scheduleMode === 'schedule' && (
                 <div className="animate-fade-in space-y-4">
                   <div>
-                    <label htmlFor="compose-schedule-at" className="mb-2 block text-sm font-semibold text-foreground">Date & Time</label>
+                    <label htmlFor="compose-schedule-at" className="mb-2 block text-sm font-semibold text-foreground">Date & time</label>
                     <input id="compose-schedule-at" type="datetime-local" value={scheduledAt} min={toLocalInputValue(new Date())} onChange={(e) => setScheduledAt(e.target.value)}
                       className={`h-11 w-full rounded-lg border border-input bg-background px-3 text-base text-foreground sm:text-sm ${FOCUS}`} />
                   </div>
@@ -808,7 +808,7 @@ export default function ComposePage() {
 
               {scheduleMode === 'queue' && (
                 <div className="animate-fade-in">
-                  <p id="compose-queue-label" className="mb-2 text-sm font-semibold text-foreground">Select Queue</p>
+                  <p id="compose-queue-label" className="mb-2 text-sm font-semibold text-foreground">Select queue</p>
                   {queues.length === 0 ? (
                     <Notice tone="warning">
                       No queues yet. <Link href="/dashboard/publish/queue" className="font-semibold underline">Create a queue</Link>
@@ -843,11 +843,11 @@ export default function ComposePage() {
               {scheduleMode === 'now' ? (
                 <><Send className="mr-2 h-5 w-5" aria-hidden="true" />{selectedAccounts.length > 0 ? `Publish to ${selectedAccounts.length} Account${selectedAccounts.length !== 1 ? 's' : ''}` : 'Publish'}</>
               ) : scheduleMode === 'schedule' ? (
-                <><Calendar className="mr-2 h-5 w-5" aria-hidden="true" />Schedule Post</>
+                <><Calendar className="mr-2 h-5 w-5" aria-hidden="true" />Schedule post</>
               ) : scheduleMode === 'queue' ? (
-                <><AlignLeft className="mr-2 h-5 w-5" aria-hidden="true" />Add to Queue</>
+                <><AlignLeft className="mr-2 h-5 w-5" aria-hidden="true" />Add to queue</>
               ) : (
-                <><Save className="mr-2 h-5 w-5" aria-hidden="true" />Save as Draft</>
+                <><Save className="mr-2 h-5 w-5" aria-hidden="true" />Save as draft</>
               )}
             </Button>
           </div>
@@ -954,9 +954,9 @@ export default function ComposePage() {
       {/* Templates drawer */}
       <Dialog open={showTemplates} onOpenChange={setShowTemplates}>
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader><DialogTitle>Post Templates</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Post templates</DialogTitle></DialogHeader>
           {templates.length === 0 ? (
-            <EmptyState icon={Layers} title="No templates yet" actionLabel="Create Templates" actionHref="/dashboard/publish/templates" />
+            <EmptyState icon={Layers} title="No templates yet" actionLabel="Create templates" actionHref="/dashboard/publish/templates" />
           ) : (
             <ul className="max-h-[55dvh] divide-y divide-border/70 overflow-y-auto">
               {templates.map((tmpl) => (

@@ -60,16 +60,16 @@ export function WorkspaceSwitcher({ tone = 'default' }: WorkspaceSwitcherProps) 
           <button
             type="button"
             className={cn(
-              'group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
+              'group flex w-full items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors',
               onDark
-                ? cn('bg-sidebar-accent text-sidebar-foreground hover:bg-sidebar-accent/80', focusOnDark)
-                : cn('max-w-[260px] border border-border bg-background text-foreground hover:bg-muted', focusOnLight)
+                ? cn('bg-sidebar-accent py-2 text-sidebar-foreground hover:bg-sidebar-accent/80', focusOnDark)
+                : cn('h-10 max-w-[260px] border border-border bg-background pl-1 text-foreground hover:bg-muted', focusOnLight)
             )}
             aria-label="Switch workspace"
           >
             <WorkspaceMark name={workspace.name} logoUrl={workspace.logo_url} color={workspace.brand_color} />
             <span className="min-w-0 flex-1 truncate text-sm font-semibold">{workspace.name}</span>
-            <PlanBadge plan={plan} className="flex-shrink-0" />
+            {onDark && <PlanBadge plan={plan} className="flex-shrink-0" />}
             <ChevronDown
               aria-hidden="true"
               className={cn(
@@ -114,14 +114,14 @@ export function WorkspaceSwitcher({ tone = 'default' }: WorkspaceSwitcherProps) 
           {/* Actions */}
           <DropdownMenuItem onSelect={() => setCreateOpen(true)} className={menuItem}>
             <span className={actionIcon}><Plus className="h-4 w-4" aria-hidden="true" /></span>
-            <span className="text-sm font-medium">Create Workspace</span>
+            <span className="text-sm font-medium">Create workspace</span>
           </DropdownMenuItem>
 
           {canAdmin && (
             <DropdownMenuItem asChild className={menuItem}>
               <Link href="/dashboard/workspace">
                 <span className={actionIcon}><Settings className="h-4 w-4" aria-hidden="true" /></span>
-                <span className="text-sm font-medium">Workspace Settings</span>
+                <span className="text-sm font-medium">Workspace settings</span>
               </Link>
             </DropdownMenuItem>
           )}
@@ -130,7 +130,7 @@ export function WorkspaceSwitcher({ tone = 'default' }: WorkspaceSwitcherProps) 
             <DropdownMenuItem asChild className={menuItem}>
               <Link href="/dashboard/team">
                 <span className={actionIcon}><UserPlus className="h-4 w-4" aria-hidden="true" /></span>
-                <span className="text-sm font-medium">Invite Members</span>
+                <span className="text-sm font-medium">Invite members</span>
               </Link>
             </DropdownMenuItem>
           )}

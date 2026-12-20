@@ -18,15 +18,12 @@ import { SkeletonGrid } from '@/components/ux/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
-import {
-  ListChecks, Plus, Trash2, Edit3, CheckSquare, Circle,
-  Calendar, User, Flag, Clock, Tag, Search,
-} from 'lucide-react';
+import { ListChecks, Plus, Trash2, Calendar, Search } from 'lucide-react';
 
 const STATUS_COLS: { id: string; label: string; color: string; bg: string; border: string }[] = [
-  { id: 'todo',        label: 'To Do',      color: 'text-muted-foreground', bg: 'bg-secondary',    border: 'border-transparent' },
-  { id: 'in_progress', label: 'In Progress',color: 'text-warning',          bg: 'bg-warning-soft', border: 'border-transparent' },
-  { id: 'review',      label: 'In Review',  color: 'text-info',             bg: 'bg-info-soft',    border: 'border-transparent' },
+  { id: 'todo',        label: 'To do',      color: 'text-muted-foreground', bg: 'bg-secondary',    border: 'border-transparent' },
+  { id: 'in_progress', label: 'In progress',color: 'text-warning',          bg: 'bg-warning-soft', border: 'border-transparent' },
+  { id: 'review',      label: 'In review',  color: 'text-info',             bg: 'bg-info-soft',    border: 'border-transparent' },
   { id: 'done',        label: 'Done',       color: 'text-success',          bg: 'bg-success-soft', border: 'border-transparent' },
 ];
 
@@ -300,7 +297,7 @@ export default function TasksPage() {
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
-          <DialogHeader><DialogTitle>New Task</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>New task</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div><label htmlFor="task-title" className="text-sm font-semibold text-foreground mb-1.5 block">Title *</label>
               <Input id="task-title" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Task title" className="h-10" /></div>
@@ -329,7 +326,7 @@ export default function TasksPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div><label htmlFor="task-due-date" className="text-sm font-semibold text-foreground mb-1.5 block">Due Date</label>
+            <div><label htmlFor="task-due-date" className="text-sm font-semibold text-foreground mb-1.5 block">Due date</label>
               <Input id="task-due-date" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} className="h-10" /></div>
             <div><label htmlFor="task-tags" className="text-sm font-semibold text-foreground mb-1.5 block">Tags</label>
               <Input id="task-tags" value={form.tags} onChange={e => setForm({ ...form, tags: e.target.value })} placeholder="design, urgent, client-a" className="h-10 text-sm" /></div>

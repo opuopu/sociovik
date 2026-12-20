@@ -177,17 +177,17 @@ export default function WorkspaceSettingsPage() {
   }
 
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
-    { id: 'profile',  label: 'Workspace Profile', icon: Building },
+    { id: 'profile',  label: 'Workspace profile', icon: Building },
     { id: 'branding', label: 'Branding',           icon: Palette },
     { id: 'billing',  label: 'Billing',            icon: CreditCard },
-    { id: 'danger',   label: 'Danger Zone',        icon: AlertTriangle },
+    { id: 'danger',   label: 'Danger zone',        icon: AlertTriangle },
   ];
 
   const SaveBtn = ({ onClick }: { onClick: () => void }) =>
     isOwner ? (
       <Button className="w-full sm:w-auto sm:min-w-[10rem]" pending={saving} onClick={onClick} disabled={saving}>
         {saved ? <><Check className="mr-2 h-4 w-4 animate-pop" />Saved</>
-          : <><Save className="mr-2 h-4 w-4" />Save Changes</>
+          : <><Save className="mr-2 h-4 w-4" />Save changes</>
         }
       </Button>
     ) : null;
@@ -195,7 +195,7 @@ export default function WorkspaceSettingsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Workspace Settings"
+        title="Workspace settings"
         description={<>{workspace.name} — manage your workspace configuration.</>}
         actions={canDo('manage_members') && (
           <Button asChild variant="outline">
@@ -239,7 +239,7 @@ export default function WorkspaceSettingsPage() {
             <div className="space-y-8">
               <Card>
                 <CardHeader className="pb-4">
-                  <CardTitle>Workspace Profile</CardTitle>
+                  <CardTitle>Workspace profile</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-5">
                   <div>
@@ -286,7 +286,7 @@ export default function WorkspaceSettingsPage() {
 
               {/* Read-only details */}
               <section className="px-1">
-                  <h2 className="mb-1 text-lg font-semibold text-foreground">Workspace Details</h2>
+                  <h2 className="mb-1 text-lg font-semibold text-foreground">Workspace details</h2>
                   <dl className="divide-y divide-border/70">
                     {[
                       { label: 'Workspace ID', value: workspace.id, mono: true },
@@ -336,12 +336,12 @@ export default function WorkspaceSettingsPage() {
                 </div>
 
                 <div>
-                  <p className={LABEL}>Brand Color</p>
+                  <p className={LABEL}>Brand color</p>
                   <div className="flex flex-wrap items-center gap-3">
                     {BRAND_COLORS.map((c) => (
                       <button key={c} type="button" aria-label={`Use color ${c}`} aria-pressed={branding.brand_color === c}
                         onClick={() => isOwner && setBranding({ ...branding, brand_color: c })}
-                        className={`h-10 w-10 rounded-lg transition-transform hover:scale-105 ${branding.brand_color === c ? 'ring-2 ring-foreground ring-offset-2' : ''} ${!isOwner ? 'cursor-not-allowed opacity-50' : ''}`}
+                        className={`h-10 w-10 rounded-lg ${branding.brand_color === c ? 'ring-2 ring-foreground ring-offset-2' : ''} ${!isOwner ? 'cursor-not-allowed opacity-50' : ''}`}
                         style={{ backgroundColor: c }} disabled={!isOwner} />
                     ))}
                     <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -361,7 +361,7 @@ export default function WorkspaceSettingsPage() {
           {tab === 'billing' && (
             <Card>
               <CardHeader className="pb-4">
-                <CardTitle>Billing & Plan</CardTitle>
+                <CardTitle>Billing & plan</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -390,7 +390,7 @@ export default function WorkspaceSettingsPage() {
               </CardHeader>
               <CardContent className="space-y-8">
                 <div>
-                  <p className="font-semibold text-foreground">Leave Workspace</p>
+                  <p className="font-semibold text-foreground">Leave workspace</p>
                   {workspace.owner_id === user?.id ? (
                     <p className="mt-1 text-sm text-muted-foreground">You own this workspace, so you cannot leave it. You can delete it below.</p>
                   ) : (
@@ -423,7 +423,7 @@ export default function WorkspaceSettingsPage() {
 
                 {workspace.owner_id === user?.id && (
                   <div className="border-t border-border/70 pt-6">
-                    <p className="font-semibold text-destructive">Delete Workspace</p>
+                    <p className="font-semibold text-destructive">Delete workspace</p>
                     <p className="mb-4 mt-1 max-w-[70ch] text-sm leading-relaxed text-foreground">
                       Permanently delete this workspace with its members, clients, projects and reports. This action cannot be undone.
                       Type <strong>{workspace.name}</strong> to confirm.

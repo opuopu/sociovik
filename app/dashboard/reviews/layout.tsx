@@ -11,7 +11,7 @@ const TABS = [
 export default function ReviewsLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <SectionTabs label="Review Center sections" tabs={TABS} />
+      <SectionTabs label="Review center sections" tabs={TABS} />
       {children}
     </>
   );

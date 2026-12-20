@@ -100,7 +100,7 @@ export default function ScheduledPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Scheduled Posts"
+        title="Scheduled posts"
         description={`${posts.length} post${posts.length !== 1 ? 's' : ''} scheduled`}
         actions={
           <>
@@ -110,7 +110,7 @@ export default function ScheduledPage() {
               </Button>
             )}
             <Button asChild>
-              <Link href="/dashboard/publish/compose"><Send className="mr-1.5 h-4 w-4" />Schedule New</Link>
+              <Link href="/dashboard/publish/compose"><Send className="mr-1.5 h-4 w-4" />Schedule new</Link>
             </Button>
           </>
         }

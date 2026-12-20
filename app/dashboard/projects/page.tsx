@@ -255,12 +255,12 @@ function ProjectsPageInner() {
                 </Select>
               </div>
               <div>
-                <label htmlFor="project-due-date" className="text-sm font-semibold text-foreground mb-1.5 block">Due Date</label>
+                <label htmlFor="project-due-date" className="text-sm font-semibold text-foreground mb-1.5 block">Due date</label>
                 <Input id="project-due-date" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} className="h-10" />
               </div>
             </div>
             <div>
-              <label className="text-sm font-semibold text-foreground mb-2 block">Project Color</label>
+              <label className="text-sm font-semibold text-foreground mb-2 block">Project color</label>
               <div className="flex gap-2 flex-wrap">
                 {PROJECT_COLORS.map((c) => (
                   <button key={c} aria-label={`Colour ${c}`} aria-pressed={form.color === c} onClick={() => setForm({ ...form, color: c })} className={`w-10 h-10 rounded-full transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${form.color === c ? 'ring-2 ring-offset-2 ring-foreground scale-110' : 'hover:scale-105'}`} style={{ backgroundColor: c }} />

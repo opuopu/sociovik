@@ -18,9 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { sendReviewCampaign, useEmailConnected } from '@/lib/email';
-import {
-  Megaphone, Plus, Trash2, Send, RefreshCw, MessageSquare, Mail, Phone, Calendar,
-} from 'lucide-react';
+import { Megaphone, Plus, Trash2, Send, MessageSquare, Mail, Phone, Calendar } from 'lucide-react';
 
 const CHANNEL_CONFIG: Record<string, { label: string; icon: any; color: string; bg: string }> = {
   email:     { label: 'Email',     icon: Mail,         color: 'text-info',  bg: 'bg-info-soft' },
@@ -167,7 +165,7 @@ export default function CampaignsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Review Campaigns"
+        title="Review campaigns"
         description={`${campaigns.length} campaigns · ${customerCount} customers`}
         actions={canManage && (
           <Button onClick={() => setCreateOpen(true)}>
@@ -283,7 +281,7 @@ export default function CampaignsPage() {
       {/* Create Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-primary" />New Campaign</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Megaphone className="w-4 h-4 text-primary" />New campaign</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div><label className="text-sm font-medium text-foreground mb-1.5 block">Campaign Name *</label>
               <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Q3 Review Drive" className="h-11" /></div>
@@ -304,7 +302,7 @@ export default function CampaignsPage() {
               </div>
             )}
             <div>
-              <label htmlFor="campaign-review-url" className="text-sm font-medium text-foreground mb-1.5 block">Review Link</label>
+              <label htmlFor="campaign-review-url" className="text-sm font-medium text-foreground mb-1.5 block">Review link</label>
               <Input id="campaign-review-url" type="url" value={form.review_url} onChange={e => setForm({ ...form, review_url: e.target.value })}
                 placeholder="https://g.page/r/your-business/review" className="h-11" />
               <p className="text-xs text-muted-foreground mt-1">The page where customers leave a review. It is needed to send the campaign.</p>

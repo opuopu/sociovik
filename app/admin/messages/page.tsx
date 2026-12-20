@@ -85,7 +85,7 @@ export default function AdminMessagesPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Contact Messages"
+        title="Contact messages"
         description={
           <>
             Messages sent from the contact page.

@@ -121,7 +121,7 @@ export default function HistoryPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Generation History"
+        title="Generation history"
         description="All your AI-generated content"
         actions={
           <Button variant="outline" onClick={() => fetchGenerations(true)}>
@@ -196,7 +196,7 @@ export default function HistoryPage() {
                   ) : undefined
                 }
               >
-                <p className="mb-2 line-clamp-1 text-xs italic text-muted-foreground">&quot;{gen.prompt}&quot;</p>
+                <p className="mb-2 line-clamp-1 text-xs text-muted-foreground">&quot;{gen.prompt}&quot;</p>
                 {mediaUrl(gen) ? (
                   <GeneratedMedia url={mediaUrl(gen)!} type={gen.studio_type} />
                 ) : (

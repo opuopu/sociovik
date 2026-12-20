@@ -4,21 +4,46 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Bell, ChevronDown, CreditCard, LogOut, Settings, ShieldCheck, SlidersHorizontal,
+  Bell, ChevronDown, CreditCard, LogOut, Plus, Settings, ShieldCheck, SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { ROLE_LABELS } from '@/lib/permissions';
+import { PLAN_CONFIG } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Logo } from '@/components/ux/logo';
+import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { getTopBarLinks } from './nav';
 import { focusOnLight } from './nav-link';
+
+/** Tokens left, with a small bar. Opens the billing page. */
+function TokenMeter({ tokens, total }: { tokens: number; total: number }) {
+  const percent = total > 0 ? Math.min(100, Math.max(3, Math.round((tokens / total) * 100))) : 0;
+  return (
+    <Link
+      href="/billing"
+      className={cn('hidden h-10 items-center gap-3 rounded-lg px-3 text-xs transition-colors hover:bg-muted lg:flex', focusOnLight)}
+    >
+      <span className="whitespace-nowrap text-muted-foreground">
+        <span className="font-semibold tabular-nums text-foreground">{tokens.toLocaleString('en-IN')}</span>
+        {' '}of {total.toLocaleString('en-IN')} tokens
+      </span>
+      <span aria-hidden="true" className="h-1.5 w-16 overflow-hidden rounded-full bg-border">
+        <span className="block h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${percent}%` }} />
+      </span>
+    </Link>
+  );
+}
+
+/** These pages have their own button for a new post. */
+const HAS_NEW_POST = /^\/dashboard\/(publish|schedule|drafts)(\/|$)/;
 
 interface TopBarProps {
   /** The menu button and its drawer, shown on phones and tablets. */
@@ -44,17 +69,31 @@ export function TopBar({ menu }: TopBarProps) {
     { href: '/billing',             label: 'Billing',            icon: CreditCard,        visible: show.billing },
     { href: '/settings',            label: 'Settings',           icon: Settings,          visible: true },
     { href: '/dashboard/workspace', label: 'Workspace settings', icon: SlidersHorizontal, visible: show.workspaceSettings },
-    { href: '/admin/workspaces',    label: 'Admin Panel',        icon: ShieldCheck,       visible: !!profile?.is_admin },
+    { href: '/admin/workspaces',    label: 'Admin panel',        icon: ShieldCheck,       visible: !!profile?.is_admin },
   ];
 
   return (
-    <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 overflow-hidden border-b border-border bg-background px-2 sm:px-4 lg:left-64 lg:px-8 scrollbar-thin [scrollbar-gutter:stable] [&~main]:mt-14">
+    <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 overflow-hidden border-b border-border bg-background px-2 sm:px-4 lg:left-24 lg:px-8 scrollbar-thin [scrollbar-gutter:stable] [&~main]:mt-14">
       <div className="flex items-center gap-1 lg:hidden">
         {menu}
         <Logo href="/" />
       </div>
+      <div className="hidden min-w-0 lg:block">
+        <WorkspaceSwitcher />
+      </div>
 
       <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        {show.billing && (
+          <TokenMeter tokens={profile?.token_bank ?? 0} total={(PLAN_CONFIG[profile?.plan ?? 'free'] ?? PLAN_CONFIG.free).tokenBank} />
+        )}
+        {show.createPost && !HAS_NEW_POST.test(pathname) && (
+          <Button size="sm" className="px-2.5 sm:px-3.5" asChild>
+            <Link href="/dashboard/publish/compose" aria-label="Create post">
+              <Plus className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Create post</span>
+            </Link>
+          </Button>
+        )}
         {show.notifications && (
           <Link
             href="/dashboard/notifications"

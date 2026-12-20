@@ -17,10 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useToast } from '@/hooks/use-toast';
 import { parseCustomerCsv } from '@/lib/csv-import';
 import { toCsv } from '@/lib/real-analytics';
-import {
-  Users, Plus, Trash2, Upload, Search, Tag, Phone, Mail,
-  Download, RefreshCw, Edit3, X, Check, Star,
-} from 'lucide-react';
+import { Users, Plus, Trash2, Upload, Search, Phone, Download, Star } from 'lucide-react';
 
 interface Customer { id: string; name: string; email: string | null; phone: string | null; source: string; tags: string[]; review_count: number; created_at: string; }
 
@@ -164,7 +161,7 @@ export default function CustomersPage() {
             )}
             <Button variant="outline" className="min-h-10" onClick={handleExport}><Download className="w-4 h-4 mr-1.5" />Export</Button>
             <Button variant="outline" className="min-h-10" onClick={() => setImportOpen(true)}><Upload className="w-4 h-4 mr-1.5" />Import CSV</Button>
-            <Button className="min-h-10" onClick={() => setCreateOpen(true)}><Plus className="w-4 h-4 mr-1.5" />Add Customer</Button>
+            <Button className="min-h-10" onClick={() => setCreateOpen(true)}><Plus className="w-4 h-4 mr-1.5" />Add customer</Button>
           </>
         }
       />
@@ -227,7 +224,7 @@ export default function CustomersPage() {
       {/* Add Customer Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Add Customer</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Add customer</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div><label className="text-sm font-medium text-foreground mb-1.5 block">Name *</label>
               <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Customer name" className="h-11" /></div>

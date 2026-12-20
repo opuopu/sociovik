@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { CalendarClock, Check, Mail, Sparkles, Star } from 'lucide-react';
+import { CalendarClock, Check, Mail, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PlatformMark, type PlatformKey } from './platforms';
 
@@ -57,10 +57,7 @@ export function PromptCard({ className }: { className?: string }) {
   return (
     <Panel className={cn('p-4', className)}>
       <p className="rounded-lg bg-muted px-3 py-2 text-sm font-medium">Announce our weekend brunch</p>
-      <div className="mt-3 flex gap-2.5">
-        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 animate-pop text-primary [animation-delay:800ms]" />
-        <p className="animate-fade-up text-sm [animation-delay:950ms] leading-relaxed text-muted-foreground">{CAPTION}</p>
-      </div>
+      <p className="mt-3 animate-fade-up px-3 text-sm [animation-delay:950ms] leading-relaxed text-muted-foreground">{CAPTION}</p>
     </Panel>
   );
 }
@@ -99,7 +96,7 @@ export function PostCard({ className, published }: { className?: string; publish
         {published && <Chip style={order(4)} className="seq-pop ml-auto bg-success-soft text-success">Published</Chip>}
       </div>
       <div className="overflow-hidden">
-        <BrunchArt className="photo-settle aspect-[4/3] w-full" />
+        <BrunchArt className="aspect-[4/3] w-full" />
       </div>
       <p className="px-3 pb-3 pt-2.5 text-xs leading-relaxed text-muted-foreground">{CAPTION}</p>
     </Panel>

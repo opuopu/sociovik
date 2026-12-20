@@ -19,7 +19,7 @@ Deno.test('nobody can invite a master admin', () => {
 
 Deno.test('an unknown role sees only the dashboard link', () => {
   assert.deepEqual(hrefs(null), ['/dashboard']);
-  assert.deepEqual(getTopBarLinks(null), { notifications: false, billing: false, workspaceSettings: false });
+  assert.deepEqual(getTopBarLinks(null), { notifications: false, billing: false, createPost: false, workspaceSettings: false });
 });
 
 Deno.test('the unknown-role menu holds nothing that a known role lacks', () => {
@@ -40,12 +40,12 @@ Deno.test('platform pages are in the master admin menu only', () => {
 });
 
 Deno.test('top bar links follow the role', () => {
-  const show = (notifications, billing, workspaceSettings) => ({ notifications, billing, workspaceSettings });
-  assert.deepEqual(getTopBarLinks('master_admin'), show(false, true, true));
-  assert.deepEqual(getTopBarLinks('admin'), show(true, true, true));
-  assert.deepEqual(getTopBarLinks('manager'), show(true, true, false));
-  assert.deepEqual(getTopBarLinks('content_creator'), show(true, true, false));
-  assert.deepEqual(getTopBarLinks('client'), show(false, false, false));
+  const show = (notifications, billing, createPost, workspaceSettings) => ({ notifications, billing, createPost, workspaceSettings });
+  assert.deepEqual(getTopBarLinks('master_admin'), show(false, true, true, true));
+  assert.deepEqual(getTopBarLinks('admin'), show(true, true, true, true));
+  assert.deepEqual(getTopBarLinks('manager'), show(true, true, true, false));
+  assert.deepEqual(getTopBarLinks('content_creator'), show(true, true, true, false));
+  assert.deepEqual(getTopBarLinks('client'), show(false, false, false, false));
 });
 
 // Guards decide only at 'ready'. At every other step the provider reports `loading`.

@@ -93,7 +93,7 @@ export default function AdminAISettingsPage() {
         <LoadingSwap loading={loading} skeleton={<Card role="status" aria-label="Loading"><SkeletonList count={6} /></Card>}>
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
-            <TabsTrigger value="usage">Usage Stats</TabsTrigger>
+            <TabsTrigger value="usage">Usage stats</TabsTrigger>
             <TabsTrigger value="logs">
               Error Logs
               {logsError && <span className="ml-1.5 text-xs font-medium text-destructive">not loaded</span>}
@@ -137,7 +137,7 @@ export default function AdminAISettingsPage() {
                           <span className="text-sm text-muted-foreground">{pct}% of usage</span>
                         </div>
                         <div className="mb-4 h-2 w-full rounded-full bg-secondary">
-                          <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+                          <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
                         </div>
                         <div className="grid grid-cols-2 gap-4 text-xs text-muted-foreground sm:grid-cols-4">
                           <div>

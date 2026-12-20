@@ -16,7 +16,7 @@ const faqs = [
     questions: [
       {
         q: 'What is SocioVik?',
-        a: 'SocioVik is an AI-powered social media management platform that helps creators, marketers, and businesses generate content, schedule posts, and track performance on their connected social accounts.',
+        a: 'SocioVik is a social media management platform with built-in AI that helps creators, marketers, and businesses generate content, schedule posts, and track performance on their connected social accounts.',
       },
       {
         q: 'Is there a free plan?',

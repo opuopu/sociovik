@@ -25,10 +25,10 @@ import {
 } from 'lucide-react';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; variant: BadgeProps['variant']; icon: LucideIcon }> = {
-  pending:           { label: 'Pending Review',    color: 'text-warning',     variant: 'warning',     icon: Clock },
+  pending:           { label: 'Pending review',    color: 'text-warning',     variant: 'warning',     icon: Clock },
   approved:          { label: 'Approved',          color: 'text-success',     variant: 'success',     icon: Check },
   rejected:          { label: 'Rejected',          color: 'text-destructive', variant: 'destructive', icon: X },
-  changes_requested: { label: 'Changes Requested', color: 'text-info',        variant: 'info',        icon: MessageSquare },
+  changes_requested: { label: 'Changes requested', color: 'text-info',        variant: 'info',        icon: MessageSquare },
 };
 
 const ENTITY_ICONS: Record<string, LucideIcon> = { post: FileText, draft: PenLine, campaign: Megaphone, asset: ImageIcon };
@@ -242,10 +242,10 @@ export default function ClientReviewLinksPage() {
       {/* Create Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
-          <DialogHeader><DialogTitle>New Review Link</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>New review link</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div><label htmlFor="link-type" className={LABEL}>Content Type</label>
+              <div><label htmlFor="link-type" className={LABEL}>Content type</label>
                 <Select value={form.entity_type} onValueChange={v => setForm({ ...form, entity_type: v })}>
                   <SelectTrigger id="link-type" className="capitalize"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -253,15 +253,15 @@ export default function ClientReviewLinksPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div><label htmlFor="link-due" className={LABEL}>Due Date</label>
+              <div><label htmlFor="link-due" className={LABEL}>Due date</label>
                 <Input id="link-due" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} /></div>
             </div>
             <div><label htmlFor="link-title" className={LABEL}>Title *</label>
               <Input id="link-title" value={form.entity_title} onChange={e => setForm({ ...form, entity_title: e.target.value })} placeholder="Content title or description" /></div>
-            <div><label htmlFor="link-notes" className={LABEL}>Notes for Reviewer</label>
+            <div><label htmlFor="link-notes" className={LABEL}>Notes for reviewer</label>
               <Textarea id="link-notes" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Any context or instructions for the reviewer…" className="resize-none" /></div>
             <div className="rounded-xl bg-accent p-4 text-sm leading-relaxed text-accent-foreground">
-              <p className="mb-1 font-semibold">Share Link</p>
+              <p className="mb-1 font-semibold">Share link</p>
               <p>An admin or manager can copy the link after it is created. Clients can approve, reject, or request changes without logging in.</p>
             </div>
             <div className="flex gap-3">

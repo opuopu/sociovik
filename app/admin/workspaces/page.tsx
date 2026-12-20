@@ -15,9 +15,7 @@ import { SkeletonList } from '@/components/ux/skeleton';
 import { MotionList } from '@/components/ux/motion-list';
 import { PlanBadge } from '@/components/ux/plan-badge';
 import { useToast } from '@/hooks/use-toast';
-import {
-  Layers, Search, RefreshCw, Globe, Building, Clock, Trash2
-} from 'lucide-react';
+import { Layers, Search, RefreshCw, Globe, Clock, Trash2 } from 'lucide-react';
 
 interface Workspace {
   id: string;
@@ -89,7 +87,7 @@ export default function AdminWorkspacesPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="All Workspaces"
+        title="All workspaces"
         description={loadError ? 'Every workspace on the platform.' : `${workspaces.length} workspaces on the platform.`}
         actions={
           <Button variant="outline" onClick={loadWorkspaces}>
@@ -99,10 +97,10 @@ export default function AdminWorkspacesPage() {
       />
 
       <StatGrid columns={4} className="mb-6">
-        <StatCard label="Total Workspaces" value={loadError ? '–' : workspaces.length} tone="primary" icon={Layers} loading={loading} />
-        <StatCard label="Free Workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'free').length} icon={Building} loading={loading} />
-        <StatCard label="Essential Workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'essential').length} tone="info" icon={Building} loading={loading} />
-        <StatCard label="Premium+ Workspaces" value={loadError ? '–' : workspaces.filter((w) => ['premium','ultimate'].includes(w.plan)).length} tone="success" icon={Building} loading={loading} />
+        <StatCard label="Total workspaces" value={loadError ? '–' : workspaces.length} tone="primary" loading={loading} />
+        <StatCard label="Free workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'free').length} loading={loading} />
+        <StatCard label="Essential workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'essential').length} tone="info" loading={loading} />
+        <StatCard label="Premium+ Workspaces" value={loadError ? '–' : workspaces.filter((w) => ['premium','ultimate'].includes(w.plan)).length} tone="success" loading={loading} />
       </StatGrid>
 
       <div className="mb-6">

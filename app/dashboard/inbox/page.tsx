@@ -503,7 +503,7 @@ export default function InboxPage() {
       {/* Quick Replies Dialog */}
       <Dialog open={savedRepliesOpen} onOpenChange={setSavedRepliesOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><Bookmark className="h-4 w-4 text-primary" />Quick Replies</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Bookmark className="h-4 w-4 text-primary" />Quick replies</DialogTitle></DialogHeader>
           <div className="space-y-2">
             {QUICK_REPLIES.map((r, i) => (
               <button key={i} onClick={() => { setReply(r); setSavedRepliesOpen(false); }}
@@ -518,7 +518,7 @@ export default function InboxPage() {
       {/* New Conversation Dialog */}
       <Dialog open={newConvOpen} onOpenChange={setNewConvOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-sm">
-          <DialogHeader><DialogTitle>New Conversation</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>New conversation</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
               <label htmlFor="inbox-platform" className="mb-1.5 block text-sm font-semibold text-foreground">Platform</label>
@@ -536,7 +536,7 @@ export default function InboxPage() {
               <Select value={newConvForm.message_type} onValueChange={v => setNewConvForm({ ...newConvForm, message_type: v })}>
                 <SelectTrigger id="inbox-type" className="h-10 text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="message">Direct Message</SelectItem>
+                  <SelectItem value="message">Direct message</SelectItem>
                   <SelectItem value="comment">Comment</SelectItem>
                   <SelectItem value="mention">Mention</SelectItem>
                   <SelectItem value="review">Review</SelectItem>
