@@ -87,7 +87,7 @@ export function AccountPicker({ workspaceId, accountIds, groupIds, onChange, dis
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground" aria-live="polite">
-          {accountIds.length} accounts and {groupIds.length} groups selected
+          {accountIds.length} {accountIds.length === 1 ? 'account' : 'accounts'} and {groupIds.length} {groupIds.length === 1 ? 'group' : 'groups'} selected
         </p>
         <Button type="button" variant="outline" size="sm" onClick={selectAllShown} disabled={disabled || shownAccounts.length === 0}>
           {allShown ? 'Clear all shown' : 'Select all shown'}
@@ -102,7 +102,7 @@ export function AccountPicker({ workspaceId, accountIds, groupIds, onChange, dis
             {shownGroups.map((g) => (
               <Row key={g.id} id={`grp-${g.id}`} checked={groupIds.includes(g.id)} disabled={disabled}
                 onChange={(on) => onChange(accountIds, toggle(groupIds, g.id, on))}
-                title={g.name} detail={`${g.accounts.length} accounts`} />
+                title={g.name} detail={`${g.accounts.length} ${g.accounts.length === 1 ? 'account' : 'accounts'}`} />
             ))}
           </div>
         )}

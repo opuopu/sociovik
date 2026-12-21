@@ -229,7 +229,7 @@ export function PerformanceReportView({ data, allRows }: PerformanceReportViewPr
       </header>
 
       {(!custom || has('summary')) && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
           {isPost ? (
             <>
               <div className="rounded-lg bg-secondary p-3">

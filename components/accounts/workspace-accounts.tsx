@@ -306,10 +306,10 @@ export function WorkspaceAccounts({
         <AvatarFallback className="bg-muted text-muted-foreground"><PlatformIcon platform={a.platform} className="h-5 w-5" /></AvatarFallback>
       </Avatar>
       <div className="min-w-0">
-        <p className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium text-foreground">{accountName(a)}</span>
           {!a.is_shared && <Badge variant="neutral" className="shrink-0 gap-1"><Lock className="h-3 w-3" aria-hidden="true" />Private</Badge>}
-        </p>
+        </div>
         {a.username && <p className="truncate text-sm text-muted-foreground">@{a.username.replace(/^@+/, '')}</p>}
       </div>
     </div>
@@ -335,7 +335,7 @@ export function WorkspaceAccounts({
         </Button>
       )}
       {a.is_mine && a.is_shared && (
-        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => open('private', [a])} aria-label={`Make ${accountName(a)} private`}>
+        <Button variant="outline" size="sm" onClick={() => open('private', [a])} aria-label={`Make ${accountName(a)} private`}>
           Make private
         </Button>
       )}
@@ -388,14 +388,14 @@ export function WorkspaceAccounts({
       )}
 
       {/* Filters */}
-      <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_repeat(3,11rem)]">
-        <div className="relative sm:col-span-2 lg:col-span-1">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <div className="relative w-full lg:w-auto lg:min-w-[16rem] lg:flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search by name or username"
             aria-label="Search accounts" className="h-10 pl-9" />
         </div>
         <Select value={platform} onValueChange={(v) => change(() => setPlatform(v))}>
-          <SelectTrigger aria-label="Filter by platform" className="h-10"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Filter by platform" className="h-10 w-full sm:w-40"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>All platforms</SelectItem>
             {Object.keys(PLATFORM_META).map((p) => <SelectItem key={p} value={p}>{platformLabel(p)}</SelectItem>)}
@@ -403,7 +403,7 @@ export function WorkspaceAccounts({
         </Select>
         {groups.length > 0 && (
           <Select value={groupId} onValueChange={(v) => change(() => setGroupId(v))}>
-            <SelectTrigger aria-label="Filter by group" className="h-10"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Filter by group" className="h-10 w-full sm:w-40"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>All groups</SelectItem>
               {groups.map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
@@ -411,7 +411,7 @@ export function WorkspaceAccounts({
           </Select>
         )}
         <Select value={needsReconnect ? 'reconnect' : ALL} onValueChange={(v) => change(() => setNeedsReconnect(v === 'reconnect'))}>
-          <SelectTrigger aria-label="Filter by status" className="h-10"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Filter by status" className="h-10 w-full sm:w-40"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>Any status</SelectItem>
             <SelectItem value="reconnect">Needs reconnection</SelectItem>
@@ -419,7 +419,7 @@ export function WorkspaceAccounts({
         </Select>
         {isAdmin && members.length > 0 && (
           <Select value={memberId} onValueChange={(v) => change(() => setMemberId(v))}>
-            <SelectTrigger aria-label="Filter by assigned person" className="h-10"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Filter by assigned person" className="h-10 w-full sm:w-40"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>Anyone</SelectItem>
               {members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
@@ -498,8 +498,8 @@ export function WorkspaceAccounts({
                   <TableHead>Platform</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Groups</TableHead>
-                  {isAdmin && <TableHead>Assigned people</TableHead>}
-                  <TableHead>Last connected by</TableHead>
+                  {isAdmin && <TableHead>Assigned</TableHead>}
+                  <TableHead>Connected by</TableHead>
                   <TableHead className="text-right">Followers</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
@@ -544,7 +544,7 @@ export function WorkspaceAccounts({
                       {statusBadge(a)}
                       {a.followers ? <span>{a.followers.toLocaleString('en-IN')} followers</span> : null}
                     </div>
-                    <div className="mt-2 text-sm">{groupChips(a)}</div>
+                    <div className="mt-2 text-sm">{a.group_ids.length > 0 && groupChips(a)}</div>
                     {isAdmin && a.is_shared && (
                       <p className="mt-2 text-sm text-muted-foreground">Assigned to {plural(a.member_count ?? 0, 'person', 'people')}</p>
                     )}
