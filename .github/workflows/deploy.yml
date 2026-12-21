@@ -67,6 +67,8 @@ jobs:
             NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
             NEXT_PUBLIC_RAZORPAY_KEY_ID=${{ vars.NEXT_PUBLIC_RAZORPAY_KEY_ID }}
             NEXT_PUBLIC_PAYMENTS_ENABLED=${{ vars.NEXT_PUBLIC_PAYMENTS_ENABLED }}
+            NEXT_PUBLIC_TAWK_PROPERTY_ID=${{ vars.NEXT_PUBLIC_TAWK_PROPERTY_ID }}
+            NEXT_PUBLIC_TAWK_WIDGET_ID=${{ vars.NEXT_PUBLIC_TAWK_WIDGET_ID }}
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}

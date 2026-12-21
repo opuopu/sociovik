@@ -35,6 +35,8 @@ import { PlatformIcon } from '@/components/marketing/platforms';
 import { Collapse } from '@/components/ux/collapse';
 import { GroupPicker } from '@/components/publish/group-picker';
 import { AccountPicker } from '@/components/publish/account-picker';
+import { EmojiPicker, insertAtCursor } from '@/components/publish/emoji-picker';
+import { autosaveKey, clearSnapshot, composerInstanceKey, loadSnapshot, saveSnapshot, type ComposeSnapshot } from '@/components/publish/compose-autosave';
 import { useNeedsApproval } from '@/components/publish/use-approval';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
@@ -43,7 +45,7 @@ import {
   Send, ChevronDown, Image as ImageIcon, Link as LinkIcon,
   Hash, Layers, Zap, Check, CheckCircle, Heart, MessageCircle, Share2, Repeat2, ThumbsUp,
   Plus, X, Calendar, AlignLeft,
-  AlertCircle, Save, Upload,
+  AlertCircle, Save, Upload, FileUp,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -180,7 +182,15 @@ interface LibraryItem {
 }
 
 // ── Main Composer ─────────────────────────────────────────────────────────────
+// Mounted again for every user and workspace, so text typed in one workspace can never be saved
+// under another one, and a Restore bar of one workspace is gone when the workspace changes.
 export default function ComposePage() {
+  const { user } = useAuth();
+  const { workspace } = useWorkspace();
+  return <Composer key={composerInstanceKey(user?.id, workspace?.id)} />;
+}
+
+function Composer() {
   const { user } = useAuth();
   const { workspace, role, canDo, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
@@ -253,6 +263,67 @@ export default function ComposePage() {
   }, [workspace]);
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
+
+  // ── Autosave of the unsent text ──
+  // Kept in this browser only, per user and workspace. Uploaded files are not kept. Nothing is saved
+  // while a saved post or an AI draft is opened from a link, and not before the person has chosen
+  // Restore or Discard on an earlier entry.
+  const storeKey = user && workspace ? autosaveKey(user.id, workspace.id) : null;
+  const [pendingRestore, setPendingRestore] = useState<ComposeSnapshot | null>(null);
+  const [autosaveOn, setAutosaveOn] = useState(false);
+  const restoreChecked = useRef(false);
+  useEffect(() => {
+    if (!storeKey || !dataLoaded || restoreChecked.current) return;
+    restoreChecked.current = true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('post') || params.get('draft')) return;
+    const saved = loadSnapshot(storeKey);
+    if (saved) setPendingRestore(saved); else setAutosaveOn(true);
+  }, [storeKey, dataLoaded]);
+
+  useEffect(() => {
+    if (!storeKey || !autosaveOn || editingPost) return;
+    const timer = window.setTimeout(() => {
+      saveSnapshot(storeKey, { content, hashtags, linkUrl, accountIds: selectedAccounts, scheduleMode, scheduledAt, savedAt: Date.now() });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [storeKey, autosaveOn, editingPost, content, hashtags, linkUrl, selectedAccounts, scheduleMode, scheduledAt]);
+
+  const restoreAutosave = () => {
+    if (!pendingRestore) return;
+    const snap = pendingRestore;
+    setContent(snap.content);
+    setHashtags(snap.hashtags);
+    setLinkUrl(snap.linkUrl);
+    if (snap.linkUrl) setShowAdvanced(true);
+    const still = snap.accountIds.filter((id) => accounts.some((a) => a.id === id));
+    setSelectedAccounts(still);
+    const first = accounts.find((a) => still.includes(a.id));
+    if (first) setPreviewPlatform(first.platform);
+    setScheduleMode(snap.scheduleMode);
+    setScheduledAt(snap.scheduledAt);
+    setPendingRestore(null);
+    setAutosaveOn(true);
+  };
+  const discardAutosave = () => {
+    if (storeKey) clearSnapshot(storeKey);
+    setPendingRestore(null);
+    setAutosaveOn(true);
+  };
+
+  const insertEmoji = (emoji: string) => {
+    const ta = textareaRef.current;
+    const start = ta?.selectionStart ?? content.length;
+    const end = ta?.selectionEnd ?? content.length;
+    const next = insertAtCursor(content, emoji, start, end);
+    setContent(next.text);
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.cursor, next.cursor);
+    });
+  };
 
   useEffect(() => {
     if (!user || !workspace) return;
@@ -601,6 +672,7 @@ export default function ComposePage() {
       setHashtags('');
       setLinkUrl('');
       setScheduledAt('');
+      if (storeKey) clearSnapshot(storeKey);
     }
   };
 
@@ -649,7 +721,24 @@ export default function ComposePage() {
       <PageHeader
         title="Compose post"
         description="Create and schedule content across all platforms"
+        actions={
+          <Button variant="outline" asChild>
+            <Link href="/dashboard/publish/import"><FileUp className="mr-2 h-4 w-4" aria-hidden="true" />Import from CSV</Link>
+          </Button>
+        }
       />
+
+      {pendingRestore && (
+        <div role="region" aria-label="Unsent post found" className="mb-6 flex flex-col gap-3 rounded-lg bg-info-soft p-4 text-sm text-info sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 break-words">
+            You have an unsent post from {new Date(pendingRestore.savedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: “{pendingRestore.content.trim().slice(0, 80) || pendingRestore.hashtags.slice(0, 80) || pendingRestore.linkUrl.slice(0, 80)}”
+          </p>
+          <div className="flex shrink-0 gap-2">
+            <Button size="sm" className="h-10" onClick={restoreAutosave}>Restore</Button>
+            <Button size="sm" variant="outline" className="h-10" onClick={discardAutosave}>Discard</Button>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
         {/* ── Left: Editor ── */}
@@ -715,7 +804,10 @@ export default function ComposePage() {
             <div className="space-y-5">
               <div>
                 <div className="mb-2 flex items-center justify-between gap-3">
-                  <label htmlFor="compose-content" className="text-sm font-semibold text-foreground">Content *</label>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <label htmlFor="compose-content" className="text-sm font-semibold text-foreground">Content *</label>
+                    <EmojiPicker onPick={insertEmoji} />
+                  </div>
                   <span id="compose-content-count" className={`text-xs font-medium tabular-nums ${overLimit ? 'text-destructive' : 'text-muted-foreground'}`}>
                     {mainUsage && countedPlatform
                       ? `${PLATFORM_PUBLISH_CONFIG[countedPlatform]?.label ?? countedPlatform}: ${mainUsage.length}/${mainUsage.limit}`
@@ -838,7 +930,7 @@ export default function ComposePage() {
                     <Progress value={uploadPercent} className="h-2" aria-hidden="true" />
                   </div>
                 )}
-                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Uploads are also saved to your library.</p>
+                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Uploads are also saved to your library. Files you add here are not part of the automatic text save: add them again if you leave this page.</p>
               </div>
               {mediaErrors.length > 0 && (
                 <ul role="alert" className="space-y-1 break-words rounded-lg bg-destructive-soft p-3 text-sm text-destructive">

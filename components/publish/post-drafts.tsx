@@ -10,6 +10,10 @@ import { PLATFORM_PUBLISH_CONFIG, type PublishingPost } from '@/lib/publish';
 import { approvalLabel, canSendForApproval } from '@/lib/compose-plan';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { ErrorState } from '@/components/ux/states';
 import { Spinner } from '@/components/ux/spinner';
@@ -32,6 +36,7 @@ export function PostDrafts() {
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<PublishingPost | null>(null);
 
   const read = useCallback(async (offset: number) => {
     if (!user || !workspace) return;
@@ -86,7 +91,6 @@ export function PostDrafts() {
 
   const remove = async (post: PublishingPost) => {
     if (busyId || !user) return;
-    if (!window.confirm('Delete this post draft?')) return;
     setBusyId(post.id);
     const { data, error: err } = await supabase.from('publishing_posts').delete()
       .eq('id', post.id).eq('user_id', user.id).eq('status', 'draft').select('id');
@@ -96,6 +100,7 @@ export function PostDrafts() {
       return;
     }
     setPosts((prev) => prev.filter((p) => p.id !== post.id));
+    setToDelete(null);
     toast({ title: 'Draft deleted' });
   };
 
@@ -133,7 +138,7 @@ export function PostDrafts() {
                       <Button size="sm" className="h-10" onClick={() => sendForApproval(post)} disabled={busyId === post.id}>Send for approval</Button>
                     )}
                     <Button variant="outline" size="sm" className="h-10 border-destructive/40 text-destructive hover:bg-destructive-soft hover:text-destructive"
-                      onClick={() => remove(post)} disabled={busyId === post.id}>Delete</Button>
+                      onClick={() => setToDelete(post)} disabled={busyId === post.id}>Delete</Button>
                   </>
                 }
               >
@@ -152,6 +157,25 @@ export function PostDrafts() {
           )}
         </div>
       )}
+
+      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o && !busyId) setToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this post draft?</AlertDialogTitle>
+            <AlertDialogDescription>The draft is removed. This cannot be undone.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={!!busyId}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); if (toDelete) remove(toDelete); }}
+              disabled={!!busyId}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {busyId ? 'Deleting' : 'Delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

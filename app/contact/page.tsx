@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { HERO_OVERLAP, PageHero, Wrap, photoUrl } from '@/components/marketing/sections';
+import { SupportChat } from '@/components/support/support-chat';
 import { SuccessTick } from '@/components/ux/success-tick';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
@@ -158,6 +159,7 @@ export default function ContactPage() {
             )}
           </div>
         </Wrap>
+        <SupportChat className="px-4 pt-6 sm:px-6" />
       </main>
 
       <Footer />

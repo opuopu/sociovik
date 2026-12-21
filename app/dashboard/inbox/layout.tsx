@@ -3,19 +3,19 @@
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { RouteGuard } from '@/components/route-guard';
+import { kindFromParam } from '@/lib/inbox';
 import { SectionTabs } from '@/components/shell/section-tabs';
 
-// The type is a value of inbox_conversations.message_type; the page filters by it.
+// The type is the kind filter of the page (kind of list_inbox_conversations).
 const TABS = [
   { type: 'all',     href: '/dashboard/inbox',              label: 'All' },
   { type: 'message', href: '/dashboard/inbox?type=message', label: 'Messages' },
   { type: 'comment', href: '/dashboard/inbox?type=comment', label: 'Comments' },
   { type: 'mention', href: '/dashboard/inbox?type=mention', label: 'Mentions' },
-  { type: 'review',  href: '/dashboard/inbox?type=review',  label: 'Reviews' },
 ];
 
 function InboxTabs() {
-  const current = useSearchParams().get('type') ?? 'all';
+  const current = kindFromParam(useSearchParams().get('type')) || 'all';
   return (
     <SectionTabs
       label="Inbox sections"

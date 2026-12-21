@@ -24,6 +24,11 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Skeleton, SkeletonList } from '@/components/ux/skeleton';
 import { CountUp } from '@/components/ux/count-up';
 import { LoadingSwap } from '@/components/ux/loading-swap';
+import { DashboardFigures } from '@/components/dashboard/dashboard-figures';
+import { DashboardPartsMenu, useDashboardParts } from '@/components/dashboard/dashboard-parts';
+import { DASHBOARD_PARTS, FIGURE_PARTS } from '@/lib/dashboard-stats';
+
+const ALL_PARTS = DASHBOARD_PARTS.map((p) => p.key);
 
 interface DashboardStats {
   totalGenerations: number;
@@ -85,6 +90,7 @@ function ViewAll({ href }: { href: string }) {
 function ClientDashboard() {
   const { user, profile } = useAuth();
   const { workspace, canDo } = useWorkspace();
+  const parts = useDashboardParts(FIGURE_PARTS);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [accountTotal, setAccountTotal] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState<any[]>([]);
@@ -189,7 +195,11 @@ function ClientDashboard() {
 
   return (
     <PageContainer className="animate-fade-in">
-      <PageHeader title="Dashboard" description="Posts waiting for you and the accounts they go to" />
+      <PageHeader
+        title="Dashboard"
+        description="Posts waiting for you and the accounts they go to"
+        actions={canDo('view_analytics') && <DashboardPartsMenu {...parts} />}
+      />
 
       {/* The review task comes first, the numbers around it second */}
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -263,6 +273,8 @@ function ClientDashboard() {
           </Card>
         </section>
       </div>
+
+      {canDo('view_analytics') && <DashboardFigures shows={parts.shows} className="mt-8" />}
     </PageContainer>
   );
 }
@@ -272,6 +284,8 @@ function ClientDashboard() {
 export default function DashboardPage() {
   const { user, profile } = useAuth();
   const { role, workspace, canDo } = useWorkspace();
+  const parts = useDashboardParts(ALL_PARTS);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [stats, setStats] = useState<DashboardStats>({
     totalGenerations: 0, scheduledPosts: 0, socialAccounts: 0, tokensUsedThisMonth: 0,
   });
@@ -286,7 +300,9 @@ export default function DashboardPage() {
     // An earlier error stays on screen until a load succeeds, so a retry never shows empty data.
     const [genRes, schedRes, acctRes] = await Promise.all([
       supabase.from('ai_generations').select('id, platform, generation_type, content_type, created_at', { count: 'exact' }).eq('user_id', user.id).order('created_at', { ascending: false }).limit(6),
-      supabase.from('publishing_posts').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'scheduled'),
+      workspace
+        ? supabase.from('publishing_posts').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('workspace_id', workspace.id).eq('status', 'scheduled')
+        : Promise.resolve({ count: 0, error: null }),
       workspace ? listWorkspaceAccounts(workspace.id, {}, 1, 0) : Promise.resolve({ total: 0, error: null }),
     ]);
     const firstErr = genRes.error?.message ?? schedRes.error?.message ?? acctRes.error;
@@ -337,6 +353,7 @@ export default function DashboardPage() {
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    setRefreshKey((n) => n + 1);
     await loadStats();
     setRefreshing(false);
   };
@@ -362,9 +379,9 @@ export default function DashboardPage() {
       loading: loadingStats,
     },
     {
-      label: 'Scheduled posts',
+      label: 'My scheduled posts',
       value: noStats ? '—' : stats.scheduledPosts.toLocaleString('en-IN'),
-      sub: 'Queued in publishing',
+      sub: 'Written by you, not sent yet',
       tone: 'default' as const,
       loading: loadingStats,
     },
@@ -424,6 +441,7 @@ export default function DashboardPage() {
                 </Link>
               </Button>
             )}
+            <DashboardPartsMenu {...parts} />
             <Button variant="outline" size="icon" onClick={handleRefresh} pending={refreshing} aria-label="Refresh" title="Refresh">
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -473,8 +491,10 @@ export default function DashboardPage() {
         </section>
       )}
 
+      <DashboardFigures shows={parts.shows} refreshKey={refreshKey} className="mb-8" />
+
       {/* Quick actions: the way into the daily work of this role */}
-      <nav aria-label="Quick actions" className="mb-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      {parts.shows('links') && <nav aria-label="Quick actions" className="mb-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {otherActions.map((action) => (
           <Button key={action.href} variant="outline" className="justify-start px-3 sm:px-4" asChild>
             <Link href={action.href}>
@@ -482,10 +502,10 @@ export default function DashboardPage() {
             </Link>
           </Button>
         ))}
-      </nav>
+      </nav>}
 
       {/* Stats grid */}
-      <StatGrid columns={4}>
+      {parts.shows('tokens') && <StatGrid columns={4}>
         {statCards.map((card) => (
           <StatCard
             key={card.label}
@@ -496,11 +516,11 @@ export default function DashboardPage() {
             hint={card.sub}
           />
         ))}
-      </StatGrid>
+      </StatGrid>}
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Recent generations */}
-        <section className={`min-w-0 ${showAgencyStats ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
+        {parts.shows('generations') && <section className={`min-w-0 ${parts.shows('workspace') ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
           <SectionHeading title="Recent generations" action={<ViewAll href="/dashboard/history" />} />
           <Card className="overflow-hidden">
             <LoadingSwap loading={loadingStats} skeleton={<SkeletonList count={4} />}>
@@ -546,11 +566,11 @@ export default function DashboardPage() {
               )}
             </LoadingSwap>
           </Card>
-        </section>
+        </section>}
 
         {/* Workspace numbers: admins and managers only */}
-        {showAgencyStats && (
-          <section className="min-w-0">
+        {parts.shows('workspace') && (
+          <section className={`min-w-0 ${parts.shows('generations') ? '' : 'lg:col-span-3'}`}>
             <SectionHeading title="Workspace" />
             <Card className="divide-y divide-border/70 overflow-hidden">
               {agencyStats.map((item) => (

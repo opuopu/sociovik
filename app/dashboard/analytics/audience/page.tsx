@@ -38,7 +38,7 @@ export default function AudienceAnalyticsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Audience analytics"
-        description="Followers on your connected accounts and when you publish"
+        description="Followers on the accounts you can use and when posts go out"
         actions={
           <AnalyticsFilters
             platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
@@ -52,7 +52,7 @@ export default function AudienceAnalyticsPage() {
       {() => a.error ? <ErrorState message={a.error} onRetry={a.reload} /> : (
         <div className="space-y-6">
           <StatGrid columns={2}>
-            <StatCard tone="primary" label="Total followers" value={total === null ? 'n/a' : formatMetric(total)}
+            <StatCard tone="primary" label="Total followers" value={total === null ? <span className="text-base font-medium tracking-normal text-muted-foreground">No data yet</span> : formatMetric(total)}
               hint="As of each account's last sync" />
             <StatCard tone="info" label="Accounts" value={followers.length} />
           </StatGrid>
@@ -104,7 +104,7 @@ export default function AudienceAnalyticsPage() {
                           </p>
                         </div>
                         {f.followers === null
-                              ? <span className="text-sm text-muted-foreground">No count from this network yet</span>
+                              ? <span className="text-sm text-muted-foreground">No data yet</span>
                               : <span className="text-sm font-bold text-foreground tabular-nums">{formatMetric(f.followers)}</span>}
                       </div>
                     ))}
@@ -116,8 +116,8 @@ export default function AudienceAnalyticsPage() {
 
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle>When you publish</CardTitle>
-              <p className="text-sm text-muted-foreground">Published posts by weekday and hour in the selected range. This shows your posting habits, not when your audience is active.</p>
+              <CardTitle>When posts go out</CardTitle>
+              <p className="text-sm text-muted-foreground">Published posts by weekday and hour in the selected range. This shows posting habits, not when the audience is active.</p>
             </CardHeader>
             <CardContent>
               {heat.total === 0 ? (

@@ -50,7 +50,7 @@ export default function AnalyticsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Analytics overview"
-        description={`${workspace?.name} · ${getDateRangeLabel(a.range)} · based on your posts and connected accounts`}
+        description={`${workspace?.name} · ${getDateRangeLabel(a.range)} · posts on the accounts you can use`}
         actions={
           <AnalyticsFilters
             platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
@@ -65,7 +65,7 @@ export default function AnalyticsPage() {
         <div className="space-y-6">
           {a.truncated && (
             <p className="rounded-lg bg-warning-soft px-4 py-3 text-sm text-warning">
-              Only your 5,000 most recent posts are included.
+              Only the 5,000 most recent posts are included.
             </p>
           )}
 
@@ -74,8 +74,8 @@ export default function AnalyticsPage() {
             <StatCard label="Published" value={String(status.published)} tone="success" />
             <StatCard label="Scheduled" value={String(status.scheduled)} tone="warning" />
             <StatCard label="Failed" value={String(status.failed)} tone={status.failed > 0 ? 'destructive' : 'default'} />
-            <StatCard label="Followers" value={followerTotal === null ? 'n/a' : formatMetric(followerTotal)}
-              hint={followerTotal === null ? 'No synced count yet' : 'As of last sync'} tone="info" />
+            <StatCard label="Followers" value={followerTotal === null ? <span className="text-base font-medium tracking-normal text-muted-foreground">No data yet</span> : formatMetric(followerTotal)}
+              hint={followerTotal === null ? undefined : 'As of last sync'} tone="info" />
             <StatCard label="Connected accounts" value={String(connected)} />
           </StatGrid>
 
@@ -83,7 +83,7 @@ export default function AnalyticsPage() {
             <EmptyState title="No posts in this range" text="Change the date range or platform, or publish a post to see it here." />
           ) : (
             <>
-              <EngagementCard posts={a.filtered} metrics={a.metrics} failed={a.metricsFailed} platform={a.platform} />
+              <EngagementCard posts={a.filtered} metrics={a.metrics} failed={false} platform={a.platform} />
 
               <Card>
                 <CardHeader className="pb-2"><CardTitle>Posts over time</CardTitle></CardHeader>
@@ -173,7 +173,7 @@ export default function AnalyticsPage() {
                     {slot && (
                       <p className="text-sm text-muted-foreground mt-4 flex items-start gap-2">
                         <Calendar className="w-4 h-4 mt-0.5 text-muted-foreground flex-shrink-0" />
-                        You publish most on {DAY_NAMES[slot.day]}s around {formatHour(slot.hour)} ({slot.count} {slot.count === 1 ? 'post' : 'posts'}). This is posting volume, not audience response.
+                        Most posts go out on {DAY_NAMES[slot.day]}s around {formatHour(slot.hour)} ({slot.count} {slot.count === 1 ? 'post' : 'posts'}). This is posting volume, not audience response.
                       </p>
                     )}
                   </CardContent>
@@ -197,7 +197,7 @@ export default function AnalyticsPage() {
                               </p>
                             </div>
                             {f.followers === null
-                              ? <span className="text-sm text-muted-foreground">No count from this network yet</span>
+                              ? <span className="text-sm text-muted-foreground">No data yet</span>
                               : <span className="text-sm font-bold text-foreground tabular-nums">{formatMetric(f.followers)}</span>}
                           </div>
                         ))}

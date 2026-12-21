@@ -7,7 +7,17 @@ import { metricsSupported, parseDateInput, toCsv, toDateInput } from './real-ana
 
 export type ReportKind = 'post' | 'profile';
 export type ReportFormat = 'tabular' | 'custom';
-export type PeriodKind = 'monthly' | 'quarterly' | 'yearly' | 'custom';
+export type PeriodKind = 'relative' | 'monthly' | 'quarterly' | 'yearly' | 'custom';
+export type RelativePeriod = 'last_7_days' | 'last_30_days' | 'last_week' | 'last_month' | 'last_quarter' | 'last_year' | 'this_month';
+export const RELATIVE_PERIODS: { id: RelativePeriod; label: string }[] = [
+  { id: 'last_7_days', label: 'Last 7 days' },
+  { id: 'last_30_days', label: 'Last 30 days' },
+  { id: 'last_week', label: 'Last week (Monday to Sunday)' },
+  { id: 'last_month', label: 'Last month' },
+  { id: 'last_quarter', label: 'Last quarter' },
+  { id: 'last_year', label: 'Last year' },
+  { id: 'this_month', label: 'This month so far' },
+];
 export type MetricName = 'likes' | 'comments' | 'shares' | 'views';
 export const METRIC_NAMES: MetricName[] = ['likes', 'comments', 'shares', 'views'];
 
@@ -53,6 +63,7 @@ export interface GroupLike { id: string; name: string; accounts: { id: string }[
 
 export interface PeriodInput {
   kind: PeriodKind;
+  relative?: RelativePeriod;
   month?: string; // 'YYYY-MM'
   quarter?: number; // 1-4
   year?: number;
@@ -91,7 +102,25 @@ function makePeriod(first: Date, lastIncl: Date, label: string): Period {
 }
 
 // Returns null when the input is incomplete or the dates are not in order.
-export function resolvePeriod(i: PeriodInput): Period | null {
+export function resolvePeriod(i: PeriodInput, now = new Date()): Period | null {
+  if (i.kind === 'relative') {
+    const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    if (i.relative === 'last_7_days') return makePeriod(new Date(y, m, d - 6), new Date(y, m, d), 'Last 7 days');
+    if (i.relative === 'last_30_days') return makePeriod(new Date(y, m, d - 29), new Date(y, m, d), 'Last 30 days');
+    if (i.relative === 'last_week') {
+      const monday = d - ((now.getDay() + 6) % 7);
+      const first = new Date(y, m, monday - 7), last = new Date(y, m, monday - 1);
+      return makePeriod(first, last, `${toDateInput(first)} to ${toDateInput(last)}`);
+    }
+    if (i.relative === 'last_month') return resolvePeriod({ kind: 'monthly', month: toDateInput(new Date(y, m - 1, 1)).slice(0, 7) });
+    if (i.relative === 'last_quarter') {
+      const q = new Date(y, Math.floor(m / 3) * 3 - 3, 1);
+      return resolvePeriod({ kind: 'quarterly', quarter: q.getMonth() / 3 + 1, year: q.getFullYear() });
+    }
+    if (i.relative === 'last_year') return resolvePeriod({ kind: 'yearly', year: y - 1 });
+    if (i.relative === 'this_month') return makePeriod(new Date(y, m, 1), new Date(y, m, d), `${MONTHS[m]} ${y}, so far`);
+    return null;
+  }
   if (i.kind === 'monthly') {
     const m = /^(\d{4})-(\d{2})$/.exec(i.month ?? '');
     if (!m) return null;
@@ -508,6 +537,17 @@ export interface PerformanceBranding { logo: string; color: string; name: string
 export const CUSTOM_SECTIONS = ['summary', 'engagement_over_time', 'platforms', 'top_posts', 'accounts', 'table'] as const;
 export type CustomSection = (typeof CUSTOM_SECTIONS)[number];
 
+// The settings of the report builder, as saved in a template and with a report.
+export interface ReportSettings {
+  kind: ReportKind;
+  format: ReportFormat;
+  columns: string[];
+  sections: CustomSection[];
+  accounts: AccountSelection;
+  period: RelativePeriod;
+  branding: PerformanceBranding;
+}
+
 // Chart figures, worked out from all rows before the saved rows are cut to 1000.
 export interface ReportCharts {
   over_time: Point[];
@@ -536,6 +576,9 @@ export interface PerformanceReportData {
   rows: (PostRow | ProfileRow)[];
   rows_total: number;
   rows_truncated: boolean;
+  // Lets a clone open the builder in the same way. Older reports do not have them.
+  settings?: ReportSettings;
+  period_input?: PeriodInput;
 }
 
 export interface BuildDataInput {

@@ -40,7 +40,11 @@ const sections = [
     content: 'SocioVik integrates with third-party services including Razorpay (payments), Supabase (database), and AI model providers. These services have their own privacy policies, and we encourage you to review them.',
   },
   {
-    title: '10. Contact',
+    title: '10. Support Chat',
+    content: 'The live chat in the dashboard and on the contact page is provided by tawk.to. Where the chat is available, tawk.to receives your messages and technical data such as your IP address, browser and the page you are on, and stores cookies in your browser. If you are signed in, we also send your name and email address so our support team knows who they are talking to.',
+  },
+  {
+    title: '11. Contact',
     content: 'If you have questions about this Privacy Policy or how we handle your data, please contact us at privacy@sociovik.com.',
   },
 ];

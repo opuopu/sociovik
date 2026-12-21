@@ -16,6 +16,9 @@ INSERT INTO public.workspace_members (workspace_id, user_id, role, status) VALUE
 INSERT INTO public.social_accounts (id, user_id, platform, account_username, external_id, is_active, connection_status) VALUES
  ('00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-00000000000c', 'facebook', 'c', '1', true, 'connected'),
  ('00000000-0000-4000-8000-0000000000d2', '00000000-0000-4000-8000-00000000000b', 'facebook', 'b', '2', true, 'connected');
+-- The creator's account is shared, and only the creator and the owner have the analytics right (ADR-007).
+UPDATE public.workspace_members SET permissions = ARRAY['analytics'] WHERE user_id = '00000000-0000-4000-8000-00000000000c';
+UPDATE public.social_accounts SET workspace_id = '00000000-0000-4000-8000-0000000000f1' WHERE id = '00000000-0000-4000-8000-0000000000d1';
 -- e1: creator's post in the workspace. e2: creator's post outside it. e3: attacker's post that points at
 -- the creator's account. e4: too old. e5: not published. e6: no id from the network.
 INSERT INTO public.publishing_posts (id, user_id, workspace_id, social_account_id, platform, content, status, published_at, external_post_id) VALUES
@@ -69,7 +72,7 @@ BEGIN
     PERFORM pg_temp.attempt(t || ': author reads workspace post', c, 'allowed', format('SELECT 1 FROM %I WHERE post_id=%L', t, e1));
     PERFORM pg_temp.attempt(t || ': author reads other post', c, 'allowed', format('SELECT 1 FROM %I WHERE post_id=%L', t, e2));
     PERFORM pg_temp.attempt(t || ': workspace owner reads workspace post', o, 'allowed', format('SELECT 1 FROM %I WHERE post_id=%L', t, e1));
-    PERFORM pg_temp.attempt(t || ': member reads workspace post', m, 'allowed', format('SELECT 1 FROM %I WHERE post_id=%L', t, e1));
+    PERFORM pg_temp.attempt(t || ': member without the analytics option reads nothing', m, 'denied', format('SELECT 1 FROM %I WHERE post_id=%L', t, e1));
     PERFORM pg_temp.attempt(t || ': member cannot read post outside it', m, 'denied', format('SELECT 1 FROM %I WHERE post_id=%L', t, e2));
     PERFORM pg_temp.attempt(t || ': outsider reads nothing', a, 'denied', format('SELECT 1 FROM %I WHERE post_id IN (%L,%L)', t, e1, e2));
     PERFORM pg_temp.attempt(t || ': anon reads nothing', '', 'denied', format('SELECT 1 FROM %I', t));

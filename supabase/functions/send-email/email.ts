@@ -22,20 +22,20 @@ export function oneLine(value: unknown, max: number): string {
   return String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
-function link(url: string, label: string, button = false): string {
+export function link(url: string, label: string, button = false): string {
   const style = button
     ? "display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px"
     : "color:#2563eb;word-break:break-all";
   return `<a href="${escapeHtml(url)}" style="${style}">${escapeHtml(label)}</a>`;
 }
 
-function layout(innerHtml: string, footerHtml: string): string {
+export function layout(innerHtml: string, footerHtml: string): string {
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#f9fafb;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#111827">` +
     `<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:28px">${innerHtml}</div>` +
     `<p style="max-width:560px;margin:16px auto 0;font-size:12px;color:#6b7280;text-align:center">${footerHtml}</p></body></html>`;
 }
 
-function unsubscribeFooter(workspaceName: string, unsubscribeUrl: string): { html: string; text: string } {
+export function unsubscribeFooter(workspaceName: string, unsubscribeUrl: string): { html: string; text: string } {
   return {
     html: `Sent by ${escapeHtml(workspaceName)} with SocioVik. ${link(unsubscribeUrl, "Unsubscribe")}`,
     text: `Sent by ${workspaceName} with SocioVik.\nUnsubscribe: ${unsubscribeUrl}`,

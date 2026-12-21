@@ -1,214 +1,157 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { useWorkspace } from '@/lib/workspace-context';
-import { supabase } from '@/lib/supabase';
-import { toSameOriginPath } from '@/lib/collaboration';
+import { groupByDay, notificationPath, type AppNotification } from '@/lib/notifications';
 import { useToast } from '@/hooks/use-toast';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { NotificationItem, itemButton } from '@/components/notifications/notification-item';
+import {
+  announceChange, countUnread, markAllRead, markRead, onNotificationsChanged, readNotifications, removeNotification,
+} from '@/components/notifications/notification-data';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { LoadingSwap } from '@/components/ux/loading-swap';
-import { MotionList } from '@/components/ux/motion-list';
 import { startRouteProgress } from '@/components/ux/route-progress';
 import { Segmented, segmentItem } from '@/components/ux/segmented';
-import { EmptyState } from '@/components/ux/states';
+import { EmptyState, ErrorState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
-import {
-  Bell, Check, CheckCheck, Trash2, RefreshCw,
-  ThumbsUp, AlertCircle, Send, Users, Zap, Database, CreditCard, Tag
-} from 'lucide-react';
+import { Bell, Check, CheckCheck, RefreshCw, Trash2 } from 'lucide-react';
 
-type NotificationType =
-  | 'approval_request' | 'approval_approved' | 'approval_rejected' | 'approval_changes'
-  | 'publish_success' | 'publish_failed' | 'task_assigned' | 'mentioned'
-  | 'subscription_alert' | 'storage_alert' | 'ai_credit_alert'
-  | 'member_joined' | 'member_removed' | 'general';
-
-interface Notification {
-  id: string;
-  type: NotificationType;
-  title: string;
-  message: string | null;
-  is_read: boolean;
-  action_url: string | null;
-  created_at: string;
-}
-
-const TYPE_ICONS: Partial<Record<NotificationType, any>> = {
-  approval_request: ThumbsUp,
-  approval_approved: ThumbsUp,
-  approval_rejected: AlertCircle,
-  publish_success: Send,
-  publish_failed: AlertCircle,
-  task_assigned: Tag,
-  mentioned: Tag,
-  member_joined: Users,
-  member_removed: Users,
-  ai_credit_alert: Zap,
-  storage_alert: Database,
-  subscription_alert: CreditCard,
-  general: Bell,
-};
-
-const TYPE_COLORS: Partial<Record<NotificationType, { bg: string; text: string; icon: string }>> = {
-  approval_request:  { bg: 'bg-warning-soft',     text: 'text-warning',     icon: 'text-warning' },
-  approval_approved: { bg: 'bg-success-soft',     text: 'text-success',     icon: 'text-success' },
-  approval_rejected: { bg: 'bg-destructive-soft', text: 'text-destructive', icon: 'text-destructive' },
-  publish_success:   { bg: 'bg-info-soft',        text: 'text-info',        icon: 'text-info' },
-  publish_failed:    { bg: 'bg-destructive-soft', text: 'text-destructive', icon: 'text-destructive' },
-  ai_credit_alert:   { bg: 'bg-warning-soft',     text: 'text-warning',     icon: 'text-warning' },
-  general:           { bg: 'bg-secondary',        text: 'text-muted-foreground', icon: 'text-muted-foreground' },
-};
+const PAGE = 50;
 
 export default function NotificationsPage() {
   const { user } = useAuth();
+  const userId = user?.id;
   const router = useRouter();
   const { toast } = useToast();
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [items, setItems] = useState<AppNotification[]>([]);
+  const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const shown = useRef(PAGE); // how many rows a refresh reads again
+  const run = useRef(0);
 
-  const loadNotifications = async () => {
-    if (!user) return;
-    const query = supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(50);
-    const { data, error } = await query;
-    if (error) toast({ title: 'Failed to load notifications', description: error.message, variant: 'destructive' });
-    else setNotifications(data ?? []);
+  const load = useCallback(async () => {
+    if (!userId) return;
+    const mine = ++run.current;
+    const [count, list] = await Promise.all([
+      countUnread(userId),
+      readNotifications(userId, { limit: shown.current, unreadOnly: filter === 'unread' }),
+    ]);
+    if (mine !== run.current) return; // a newer load has started
+    if (count !== null) setUnread(count);
+    setError(list.error);
+    if (!list.error) {
+      setItems(list.items);
+      setHasMore(list.items.length === shown.current);
+    }
     setLoading(false);
+  }, [userId, filter]);
+
+  useEffect(() => {
+    shown.current = PAGE;
+    setLoading(true);
+    load();
+    return onNotificationsChanged(load);
+  }, [load]);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    shown.current += PAGE;
+    await load();
+    setLoadingMore(false);
   };
 
-  useEffect(() => { loadNotifications(); }, [user]);
-
-  const markRead = async (id: string) => {
-    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('id', id);
-    if (error) {
-      toast({ title: 'Failed to mark as read', description: error.message, variant: 'destructive' });
-      return;
-    }
-    setNotifications((prev) => prev.map((n) => n.id === id ? { ...n, is_read: true } : n));
+  const change = async (work: Promise<string | null>, failed: string) => {
+    const err = await work;
+    if (err) toast({ title: failed, description: err, variant: 'destructive' });
+    announceChange(); // this page and the bell read again
   };
+  const read = (id: string) => change(markRead(id), 'Could not mark as read');
 
-  const openNotification = (notif: Notification) => {
-    if (!notif.is_read) markRead(notif.id);
-    const path = toSameOriginPath(notif.action_url);
-    if (path && !path.startsWith('/dashboard/notifications')) startRouteProgress();
-    if (path) router.push(path);
+  const open = (item: AppNotification) => {
+    if (item.is_read === false) read(item.id);
+    const path = notificationPath(item.action_url);
+    if (!path) return;
+    startRouteProgress();
+    router.push(path);
   };
-
-  const markAllRead = async () => {
-    if (!user) return;
-    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
-    if (error) {
-      toast({ title: 'Failed to mark all as read', description: error.message, variant: 'destructive' });
-      return;
-    }
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-  };
-
-  const deleteNotification = async (id: string) => {
-    const { error } = await supabase.from('notifications').delete().eq('id', id);
-    if (error) {
-      toast({ title: 'Failed to delete notification', description: error.message, variant: 'destructive' });
-      return;
-    }
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-  };
-
-  const displayed = filter === 'unread' ? notifications.filter((n) => !n.is_read) : notifications;
-  const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Notifications"
-        description={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount !== 1 ? 's' : ''}` : 'All caught up'}
+        description={unread > 0 ? `${unread} unread notification${unread !== 1 ? 's' : ''}` : 'All caught up'}
         actions={
           <>
-            {unreadCount > 0 && (
-              <Button variant="outline" onClick={markAllRead}>
-                <CheckCheck className="w-4 h-4 mr-1.5" /> Mark all read
+            {unread > 0 && userId && (
+              <Button variant="outline" onClick={() => change(markAllRead(userId, items[0]?.created_at), 'Could not mark all as read')}>
+                <CheckCheck className="mr-1.5 h-4 w-4" aria-hidden="true" /> Mark all read
               </Button>
             )}
-            <Button variant="outline" size="icon" onClick={loadNotifications} aria-label="Refresh notifications">
-              <RefreshCw className="w-4 h-4" />
+            <Button variant="outline" size="icon" onClick={announceChange} aria-label="Refresh notifications">
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
             </Button>
           </>
         }
       />
 
-      {/* Filter tabs */}
       <Segmented label="Filter notifications" className="mb-6">
         {(['all', 'unread'] as const).map((f) => (
-          <button
-            key={f}
-            onClick={() => setFilter(f)}
-            aria-pressed={filter === f}
-            className={segmentItem(filter === f, 'capitalize')}
-          >
-            {f} {f === 'unread' && unreadCount > 0 && <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">{unreadCount}</span>}
+          <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f} className={segmentItem(filter === f, 'capitalize')}>
+            {f} {f === 'unread' && unread > 0 && <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">{unread}</span>}
           </button>
         ))}
       </Segmented>
 
-      <Card className="overflow-hidden">
-        <CardContent className="p-0">
-          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading notifications"><SkeletonList /></div>}>
-          {displayed.length === 0 ? (
-            <EmptyState
-              icon={Bell}
-              title={filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
-              description="Notifications for approvals, publishing, and team activity appear here."
-            />
-          ) : (
-            <MotionList className="divide-y divide-border/70">
-              {displayed.map((notif) => {
-                const TypeIcon = TYPE_ICONS[notif.type] ?? Bell;
-                const colors = TYPE_COLORS[notif.type] ?? TYPE_COLORS.general!;
-                return (
-                  <div
-                    key={notif.id}
-                    className={`flex items-start gap-3 sm:gap-4 px-4 sm:px-5 py-4 transition-colors hover:bg-muted ${!notif.is_read ? 'bg-accent/40' : ''}`}
-                  >
-                    <div className={`w-10 h-10 ${colors.bg} rounded-lg flex items-center justify-center flex-shrink-0`}>
-                      <TypeIcon className={`w-5 h-5 ${colors.icon}`} aria-hidden="true" />
-                    </div>
-                    <button type="button" onClick={() => openNotification(notif)} className="flex-1 min-w-0 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                      <div className="flex items-start gap-2">
-                        <p className={`text-sm font-semibold ${notif.is_read ? 'text-muted-foreground' : 'text-foreground'} min-w-0 flex-1 break-words`}>{notif.title}</p>
-                        {!notif.is_read && <div className="w-2.5 h-2.5 bg-primary rounded-full flex-shrink-0 mt-1.5" aria-label="Unread" />}
-                      </div>
-                      {notif.message && <p className="max-w-[70ch] break-words text-sm text-muted-foreground mt-0.5">{notif.message}</p>}
-                      <p className="text-xs text-muted-foreground mt-1">
-                        {new Date(notif.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                      </p>
-                    </button>
-                    <div className="flex items-center flex-shrink-0">
-                      {!notif.is_read && (
-                        <button onClick={() => markRead(notif.id)} className="flex h-10 w-10 items-center justify-center text-muted-foreground hover:text-primary hover:bg-accent rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Mark read" aria-label="Mark read">
-                          <Check className="w-4 h-4" />
-                        </button>
-                      )}
-                      <button onClick={() => deleteNotification(notif.id)} className="flex h-10 w-10 items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive-soft rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Delete" aria-label="Delete notification">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </MotionList>
-          )}
-          </LoadingSwap>
-        </CardContent>
-      </Card>
+      <LoadingSwap loading={loading} skeleton={<Card><CardContent className="p-0"><div role="status" aria-label="Loading notifications"><SkeletonList /></div></CardContent></Card>}>
+        {error ? (
+          <ErrorState title="Could not load notifications" message={error} onRetry={load} />
+        ) : items.length === 0 ? (
+          <Card>
+            <CardContent className="p-0">
+              <EmptyState icon={Bell} title={filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
+                description="News about your posts, approvals, accounts and tasks appears here." />
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-6">
+            {groupByDay(items).map((group) => (
+              <section key={group.label} aria-label={group.label}>
+                <h2 className="mb-2 text-sm font-semibold text-foreground">{group.label}</h2>
+                <Card className="overflow-hidden">
+                  <CardContent className="divide-y divide-border/70 p-0">
+                    {group.items.map((item) => (
+                      <NotificationItem key={item.id} item={item} onOpen={() => open(item)}
+                        actions={
+                          <>
+                            {item.is_read === false && (
+                              <button type="button" onClick={() => read(item.id)} className={itemButton} title="Mark as read" aria-label={`Mark as read: ${item.title}`}>
+                                <Check className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            )}
+                            <button type="button" onClick={() => change(removeNotification(item.id), 'Could not delete the notification')}
+                              className={`${itemButton} hover:bg-destructive-soft hover:text-destructive`} title="Delete" aria-label={`Delete: ${item.title}`}>
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </>
+                        }
+                      />
+                    ))}
+                  </CardContent>
+                </Card>
+              </section>
+            ))}
+            {hasMore && <Button variant="outline" onClick={loadMore} pending={loadingMore}>Load more</Button>}
+          </div>
+        )}
+      </LoadingSwap>
     </PageContainer>
   );
 }

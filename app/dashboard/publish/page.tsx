@@ -19,44 +19,41 @@ import { Clock, Plus, AlertTriangle, Zap } from 'lucide-react';
 export default function PublishPlannerPage() {
   const { user } = useAuth();
   const { workspace } = useWorkspace();
-  const [posts, setPosts] = useState<PublishingPost[]>([]);
+  const [counts, setCounts] = useState({ draft: 0, scheduled: 0, queued: 0, published: 0, failed: 0 });
+  const [todayPosts, setTodayPosts] = useState<PublishingPost[]>([]);
+  const [upcoming, setUpcoming] = useState<PublishingPost[]>([]);
   const [loading, setLoading] = useState(true);
-  const [queueCount, setQueueCount] = useState(0);
 
   useEffect(() => {
+    let stale = false;
     const load = async () => {
       if (!user) return;
-      const { data } = await supabase
-        .from('publishing_posts')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(200);
-      setPosts(data ?? []);
-      if (workspace) {
-        const { count } = await supabase
-          .from('post_queue_items')
-          .select('id', { count: 'exact', head: true })
-          .eq('workspace_id', workspace.id)
-          .eq('status', 'queued');
-        setQueueCount(count ?? 0);
-      }
+      const own = (status: string) => supabase.from('publishing_posts')
+        .select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', status);
+      const now = new Date();
+      const day = (add: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + add).toISOString();
+      const [draft, scheduled, published, failed, queued, today, next] = await Promise.all([
+        own('draft'), own('scheduled'), own('published'), own('failed'),
+        workspace
+          ? supabase.from('post_queue_items').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'queued')
+          : { count: 0 },
+        supabase.from('publishing_posts').select('*').eq('user_id', user.id)
+          .gte('scheduled_at', day(0)).lt('scheduled_at', day(1)).order('scheduled_at'),
+        supabase.from('publishing_posts').select('*').eq('user_id', user.id).eq('status', 'scheduled')
+          .gt('scheduled_at', now.toISOString()).order('scheduled_at').limit(5),
+      ]);
+      if (stale) return;
+      setCounts({
+        draft: draft.count ?? 0, scheduled: scheduled.count ?? 0, queued: queued.count ?? 0,
+        published: published.count ?? 0, failed: failed.count ?? 0,
+      });
+      setTodayPosts(today.data ?? []);
+      setUpcoming(next.data ?? []);
       setLoading(false);
     };
     load();
+    return () => { stale = true; };
   }, [user, workspace]);
-
-  const counts = {
-    draft:     posts.filter((p) => p.status === 'draft').length,
-    scheduled: posts.filter((p) => p.status === 'scheduled').length,
-    queued:    queueCount,
-    published: posts.filter((p) => p.status === 'published').length,
-    failed:    posts.filter((p) => p.status === 'failed').length,
-  };
-
-  const today = new Date().toISOString().split('T')[0];
-  const todayPosts = posts.filter((p) => p.scheduled_at?.startsWith(today));
-  const upcoming   = posts.filter((p) => p.status === 'scheduled' && p.scheduled_at && p.scheduled_at > new Date().toISOString()).slice(0, 5);
 
   return (
     <PageContainer className="animate-fade-up">
@@ -64,9 +61,12 @@ export default function PublishPlannerPage() {
         title="Publish hub"
         description={`${workspace?.name ?? ''} · Content publishing workspace`}
         actions={
-          <Button asChild>
-            <Link href="/dashboard/publish/compose"><Plus className="mr-1.5 h-4 w-4" />New post</Link>
-          </Button>
+          <>
+            <Button variant="outline" asChild><Link href="/dashboard/publish/posts">All posts</Link></Button>
+            <Button asChild>
+              <Link href="/dashboard/publish/compose"><Plus className="mr-1.5 h-4 w-4" />New post</Link>
+            </Button>
+          </>
         }
       />
 

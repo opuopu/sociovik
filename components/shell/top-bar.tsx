@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Bell, ChevronDown, CreditCard, LogOut, Plus, Settings, ShieldCheck, SlidersHorizontal,
+  ChevronDown, CreditCard, LogOut, Plus, Settings, ShieldCheck, SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
@@ -18,6 +18,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { NotificationBell } from '@/components/notifications/notification-bell';
 import { Logo } from '@/components/ux/logo';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import { getTopBarLinks } from './nav';
@@ -58,7 +59,10 @@ export function TopBar({ menu }: TopBarProps) {
   const pathname = usePathname();
   const { user, profile, signOut } = useAuth();
   const { role, isOwner, workspace, loading, canDo } = useWorkspace();
-  const show = getTopBarLinks(role, { isOwner, noWorkspace: !loading && !workspace, canCreate: canDo('create_content') });
+  const show = getTopBarLinks(role, {
+    isOwner, noWorkspace: !loading && !workspace, canCreate: canDo('create_content'),
+    getsNews: canDo('create_content') || canDo('approve_content') || canDo('connect_accounts'),
+  });
   const onNotifications = pathname.startsWith('/dashboard/notifications');
 
   const initials = profile?.full_name
@@ -94,22 +98,8 @@ export function TopBar({ menu }: TopBarProps) {
             </Link>
           </Button>
         )}
-        {show.notifications && (
-          <Link
-            href="/dashboard/notifications"
-            aria-label="Notifications"
-            title="Notifications"
-            aria-current={onNotifications ? 'page' : undefined}
-            className={cn(
-              'inline-flex h-10 w-10 items-center justify-center rounded-full transition-[color,background-color,transform] duration-150 active:scale-95',
-              focusOnLight,
-              onNotifications
-                ? 'bg-accent text-accent-foreground'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-            )}
-          >
-            <Bell className="h-5 w-5" aria-hidden="true" />
-          </Link>
+        {show.notifications && user && (
+          <NotificationBell key={user.id} userId={user.id} active={onNotifications} className={focusOnLight} />
         )}
 
         <DropdownMenu>

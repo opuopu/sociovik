@@ -28,7 +28,9 @@ import { useToast } from '@/hooks/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PerformanceReportBuilder } from '@/components/reports/performance-report-builder';
 import { PerformanceReportView } from '@/components/reports/performance-report-view';
+import { ReportTemplateList, listTemplates, type ReportTemplate } from '@/components/reports/report-templates';
 import { csvFor, isPerformanceData } from '@/lib/performance-report';
+import { CLOSED_PERIOD_TEXT, copyName, parseReportLink, parseSettings, startFromReport, type BuilderStart } from '@/lib/report-templates';
 import {
   AreaChart, Area, BarChart, Bar,
   XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
@@ -36,7 +38,7 @@ import {
 import {
   FileBarChart, Plus, Download, Clock, CheckCircle2, AlertCircle, Trash2, Eye,
   Printer, Settings, TrendingUp, Users, BarChart3, Globe, Star,
-  Bell, BookOpen, Layers, Save, Hash, Info, Check, LineChart,
+  Bell, BookOpen, Layers, Save, Hash, Info, Check, LineChart, Copy, LayoutTemplate,
 } from 'lucide-react';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -57,6 +59,7 @@ interface Report {
   period_start: string | null;
   period_end: string | null;
   created_at: string;
+  created_by: string | null;
   data: Record<string, unknown> | null;
 }
 
@@ -68,6 +71,7 @@ interface ScheduledReport {
   next_run_at: string | null;
   last_sent_at: string | null;
   is_active: boolean;
+  report_config?: unknown;
 }
 
 interface ReportPost {
@@ -108,6 +112,8 @@ interface ReportSnapshot {
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const MAX_REPORT_POSTS = 1000;
+const NO_TEMPLATE = 'none';
+const EMPTY_SCHEDULE = { name: '', frequency: 'monthly' as ReportFrequency, recipients: '', templateId: NO_TEMPLATE };
 const NO_EMAIL_REASON = 'Email sending is not connected yet';
 
 const REPORT_SECTIONS: { id: ReportSection; label: string; icon: any; needs: string }[] = [
@@ -435,14 +441,18 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
 
 export default function ReportsPage() {
   const { user } = useAuth();
-  const { workspace, canDo, role } = useWorkspace();
+  const { workspace, workspaces, switchWorkspace, canDo, role, isOwner, loading: workspaceLoading } = useWorkspace();
   const analytics = useRealAnalytics();
   const { toast } = useToast();
 
-  const [tabState, setTab] = useState<'performance' | 'reports' | 'builder' | 'scheduled'>('performance');
-  // Clients do not get performance reports; they see the saved reports only.
+  const [tabState, setTab] = useState<'performance' | 'templates' | 'reports' | 'builder' | 'scheduled'>('performance');
+  // Clients do not make performance reports.
   const showPerformance = role !== 'client';
-  const tab = !showPerformance && tabState === 'performance' ? 'reports' : tabState;
+  const tab = !showPerformance && (tabState === 'performance' || tabState === 'templates') ? 'reports' : tabState;
+  const [builderStart, setBuilderStart] = useState<BuilderStart | null>(null);
+  const [templates, setTemplates] = useState<ReportTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(true);
+  const [templatesError, setTemplatesError] = useState<string | null>(null);
   const [openReport, setOpenReport] = useState<Report | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
   const [scheduled, setScheduled] = useState<ScheduledReport[]>([]);
@@ -467,11 +477,13 @@ export default function ReportsPage() {
   // Schedule dialog
   const emailConnected = useEmailConnected();
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [scheduleForm, setScheduleForm] = useState<{ name: string; frequency: ReportFrequency; recipients: string }>({ name: '', frequency: 'monthly', recipients: '' });
+  const [scheduleForm, setScheduleForm] = useState<{ name: string; frequency: ReportFrequency; recipients: string; templateId: string }>(EMPTY_SCHEDULE);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);
 
   const canManage = canDo('manage_reports');
+  // The database has the same rule: a saved report belongs to its maker, the owner and the admins.
+  const isWorkspaceAdmin = isOwner || role === 'admin';
   const { posts, accounts, platforms, loading: dataLoading, error: dataError, reload, truncated } = analytics;
 
   const periodValid = !!parseDateInput(periodStart) && !!parseDateInput(periodEnd);
@@ -500,6 +512,73 @@ export default function ReportsPage() {
   }, [workspace]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  const loadTemplates = useCallback(async () => {
+    if (!workspace || !showPerformance) return;
+    const res = await listTemplates(workspace.id);
+    setTemplates(res.templates);
+    setTemplatesError(res.error);
+    setTemplatesLoading(false);
+  }, [workspace, showPerformance]);
+
+  useEffect(() => { loadTemplates(); }, [loadTemplates]);
+
+  // Opens the builder with other settings. The number makes the same template open again.
+  const openBuilder = useCallback((start: BuilderStart) => {
+    setBuilderStart({ ...start, key: `${start.key}:${Date.now()}` });
+    setTab('performance');
+  }, []);
+
+  // Settings belong to one workspace.
+  const workspaceId = workspace?.id;
+  useEffect(() => { setBuilderStart(null); }, [workspaceId]);
+
+  // The link in a scheduled email. The figures are read with the rights of the person who opens it.
+  useEffect(() => {
+    if (!workspaceId || workspaceLoading) return;
+    const link = parseReportLink(window.location.search);
+    if (!link) return;
+    let stale = false;
+    (async () => {
+      const { data, error } = await supabase.from('scheduled_reports').select('id, name, workspace_id, report_config').eq('id', link.scheduleId).maybeSingle();
+      if (stale) return;
+      // Changing the workspace runs this again, with the link still in the address.
+      if (data && data.workspace_id !== workspaceId && workspaces.some((w) => w.id === data.workspace_id)) { switchWorkspace(data.workspace_id); return; }
+      window.history.replaceState(null, '', window.location.pathname);
+      const settings = parseSettings(data?.report_config);
+      if (error || !data || !settings || !showPerformance) {
+        setActionError(error ? `Could not open the report: ${error.message}` : 'This report is not available. It may be deleted, or your role cannot open it.');
+        return;
+      }
+      openBuilder({ key: `schedule:${data.id}`, name: data.name, settings, period: { kind: 'custom', start: link.from, end: link.to }, autoRun: true });
+    })();
+    return () => { stale = true; };
+  }, [workspaceId, workspaceLoading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleCloneReport = (report: Report) => {
+    setActionError(null);
+    if (isPerformanceData(report.data)) {
+      openBuilder(startFromReport(report.id, report.name, report.data));
+      return;
+    }
+    const snap = report.data as unknown as ReportSnapshot;
+    setReportName(copyName(report.name, []));
+    if (report.type === 'weekly' || report.type === 'monthly') setReportType(report.type);
+    setSelectedPlatform(snap.platform ?? 'all');
+    setSelectedSections(snap.sections ?? []);
+    setBranding({ logo: snap.branding?.logo ?? '', color: snap.branding?.color ?? '#2563eb', agency: snap.branding?.agency ?? '' });
+    setNotes(snap.notes ?? '');
+    if (snap.period) { setPeriodStart(snap.period.start); setPeriodEnd(snap.period.end); }
+    setTab('builder');
+  };
+
+  const openSchedule = (template?: ReportTemplate) => {
+    setScheduleError(null);
+    setScheduleForm(template ? { ...EMPTY_SCHEDULE, name: template.name, templateId: template.id } : EMPTY_SCHEDULE);
+    setScheduleOpen(true);
+  };
+  const withTemplate = scheduleForm.templateId !== NO_TEMPLATE;
+  const frequencies = (Object.keys(FREQUENCY_LABEL) as ReportFrequency[]).filter((f) => !withTemplate || f in CLOSED_PERIOD_TEXT);
 
   // A platform that is no longer in the data cannot stay selected.
   useEffect(() => {
@@ -539,8 +618,8 @@ export default function ReportsPage() {
   const handleDeleteReport = async (id: string) => {
     if (!window.confirm('Delete this report?')) return;
     setActionError(null);
-    const { error } = await supabase.from('reports').delete().eq('id', id);
-    if (error) { setActionError(`Could not delete the report: ${error.message}`); return; }
+    const { data, error } = await supabase.from('reports').delete().eq('id', id).select('id');
+    if (error || !data?.length) { setActionError(`Could not delete the report: ${error?.message ?? 'only its maker or an admin can.'}`); return; }
     loadData();
   };
 
@@ -550,7 +629,7 @@ export default function ReportsPage() {
     const recipients = Array.from(new Set(scheduleForm.recipients.split(/[\s,;]+/).map((r) => r.trim().toLowerCase()).filter(Boolean)));
     if (recipients.length < 1 || recipients.length > 10) { setScheduleError('Add between 1 and 10 email addresses.'); return; }
     const firstRun = nextRunAt(scheduleForm.frequency);
-    if (!firstRun) { setScheduleError('Choose how often to send the report.'); return; }
+    if (!firstRun || (withTemplate && !(scheduleForm.frequency in CLOSED_PERIOD_TEXT))) { setScheduleError('Choose how often to send the report.'); return; }
     setScheduling(true);
     setScheduleError(null);
     const { error } = await supabase.from('scheduled_reports').insert({
@@ -559,13 +638,14 @@ export default function ReportsPage() {
       name: scheduleForm.name.trim(),
       frequency: scheduleForm.frequency,
       recipients,
-      next_run_at: firstRun.toISOString(),
+      // With a template the server picks the first morning after the period.
+      ...(withTemplate ? { template_id: scheduleForm.templateId } : { next_run_at: firstRun.toISOString() }),
       is_active: true,
     });
     setScheduling(false);
     if (error) { setScheduleError(error.message); return; }
     setScheduleOpen(false);
-    setScheduleForm({ name: '', frequency: 'monthly', recipients: '' });
+    setScheduleForm(EMPTY_SCHEDULE);
     setTab('scheduled');
     toast({ title: 'Report scheduled', variant: 'success' });
     loadData();
@@ -614,7 +694,7 @@ export default function ReportsPage() {
   };
 
   const tabs = [
-    ...(showPerformance ? [{ id: 'performance', label: 'Performance report', icon: LineChart }] : []),
+    ...(showPerformance ? [{ id: 'performance', label: 'Performance report', icon: LineChart }, { id: 'templates', label: 'Templates', icon: LayoutTemplate }] : []),
     { id: 'reports',   label: 'All reports',    icon: FileBarChart },
     ...(canManage ? [{ id: 'builder', label: 'Report builder', icon: Settings }] : []),
     { id: 'scheduled', label: 'Scheduled',      icon: Clock },
@@ -628,7 +708,7 @@ export default function ReportsPage() {
         actions={canManage && (
           <>
             <Button variant="outline" disabled={!emailConnected}
-              title={emailConnected ? undefined : NO_EMAIL_REASON} onClick={() => { setScheduleError(null); setScheduleOpen(true); }}>
+              title={emailConnected ? undefined : NO_EMAIL_REASON} onClick={() => openSchedule()}>
               <Bell className="mr-1.5 h-4 w-4" /> Schedule
             </Button>
             <Button onClick={() => setTab('builder')}>
@@ -664,7 +744,19 @@ export default function ReportsPage() {
 
       {/* ── Performance Tab ────────────────────────────────────── */}
       {tab === 'performance' && workspace && user && (
-        <PerformanceReportBuilder workspaceId={workspace.id} userId={user.id} canManage={canManage} onSaved={loadData} />
+        <PerformanceReportBuilder key={`${workspace.id}:${builderStart?.key ?? 'new'}`} workspaceId={workspace.id} userId={user.id} canManage={canManage} onSaved={loadData}
+          start={builderStart} onTemplateSaved={() => { toast({ title: 'Template saved', variant: 'success' }); loadTemplates(); }} />
+      )}
+
+      {/* ── Templates Tab ──────────────────────────────────────── */}
+      {tab === 'templates' && workspace && user && (
+        <LoadingSwap loading={templatesLoading} skeleton={<AnalyticsSkeleton stats={3} />}>
+          {() => templatesError ? <ErrorState message={templatesError} onRetry={() => { setTemplatesLoading(true); loadTemplates(); }} /> : (
+            <ReportTemplateList workspaceId={workspace.id} userId={user.id} isAdmin={isWorkspaceAdmin} templates={templates}
+              onUse={(key, settings) => openBuilder({ key, name: '', settings })}
+              onSchedule={canManage && emailConnected ? openSchedule : undefined} onChanged={loadTemplates} />
+          )}
+        </LoadingSwap>
       )}
 
       {/* ── Reports Tab ────────────────────────────────────────── */}
@@ -679,7 +771,10 @@ export default function ReportsPage() {
                 <FileBarChart className="h-6 w-6 text-accent-foreground" />
               </div>
               <p className="mb-1.5 text-base font-semibold text-foreground">No reports yet</p>
-              <p className="mb-5 max-w-sm text-sm text-muted-foreground">Use the Report Builder to save a report of your posts for a period.</p>
+              <p className="mb-5 max-w-sm text-sm text-muted-foreground">
+                {canManage ? 'Use the Report Builder to save a report of your posts for a period. ' : ''}
+                {isWorkspaceAdmin ? 'You see the saved reports of everyone in this workspace.' : 'You see only the reports you saved yourself.'}
+              </p>
               {canManage && (
                 <Button onClick={() => setTab('builder')}>
                   <Plus className="mr-1.5 h-4 w-4" /> Build First Report
@@ -750,7 +845,13 @@ export default function ReportsPage() {
                         className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground">
                         <Download className="h-4 w-4" />
                       </button>
-                      {canManage && (
+                      {real && (perf ? showPerformance : canManage) && (
+                        <button onClick={() => handleCloneReport(report)} title="Clone report" aria-label="Clone report"
+                          className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <Copy className="h-4 w-4" />
+                        </button>
+                      )}
+                      {(isWorkspaceAdmin || report.created_by === user?.id) && (
                         <button onClick={() => handleDeleteReport(report.id)} title="Delete report" aria-label="Delete report"
                           className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                           <Trash2 className="h-4 w-4" />
@@ -948,6 +1049,7 @@ export default function ReportsPage() {
                   <p className="truncate text-sm font-semibold text-foreground">{s.name}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
                     <Badge className="border-0 bg-secondary text-muted-foreground">{FREQUENCY_LABEL[s.frequency] ?? s.frequency}</Badge>
+                    <Badge className="border-0 bg-secondary text-muted-foreground">{parseSettings(s.report_config) ? 'Performance figures' : 'Post counts'}</Badge>
                     {(s.recipients?.length ?? 0) > 0 && (
                       <span className="text-sm text-muted-foreground">{s.recipients.length} recipient{s.recipients.length !== 1 ? 's' : ''}</span>
                     )}
@@ -995,22 +1097,43 @@ export default function ReportsPage() {
               <Input id="schedule-name" value={scheduleForm.name} maxLength={100} onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })}
                 placeholder="Monthly publishing report" className="h-10" />
             </div>
+            {showPerformance && (
+              <div>
+                <label className="text-sm font-medium text-foreground mb-1.5 block">What to send</label>
+                <Select value={scheduleForm.templateId} onValueChange={(v) => setScheduleForm((f) => ({
+                  ...f, templateId: v, frequency: v !== NO_TEMPLATE && !(f.frequency in CLOSED_PERIOD_TEXT) ? 'monthly' : f.frequency,
+                }))}>
+                  <SelectTrigger className="h-10" aria-label="What to send"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_TEMPLATE}>Post counts only</SelectItem>
+                    {templates.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {withTemplate ? 'The schedule keeps the template as it is now. Later changes to the template do not change it.'
+                    : 'To send performance figures, choose a template. You can save one on the Templates tab.'}
+                </p>
+              </div>
+            )}
             <div>
               <label className="text-sm font-medium text-foreground mb-1.5 block">How often</label>
               <Select value={scheduleForm.frequency} onValueChange={(v) => setScheduleForm({ ...scheduleForm, frequency: v as ReportFrequency })}>
                 <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {(Object.keys(FREQUENCY_LABEL) as ReportFrequency[]).map((f) => <SelectItem key={f} value={f}>{FREQUENCY_LABEL[f]}</SelectItem>)}
+                  {frequencies.map((f) => <SelectItem key={f} value={f}>{FREQUENCY_LABEL[f]}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <p className="mt-1 text-xs text-muted-foreground">First report: {fmtDate((nextRunAt(scheduleForm.frequency) ?? new Date()).toISOString())}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{withTemplate ? CLOSED_PERIOD_TEXT[scheduleForm.frequency]
+                : `First report: ${fmtDate((nextRunAt(scheduleForm.frequency) ?? new Date()).toISOString())}`}</p>
             </div>
             <div>
               <label htmlFor="schedule-recipients" className="text-sm font-medium text-foreground mb-1.5 block">Recipients *</label>
               <textarea id="schedule-recipients" value={scheduleForm.recipients} onChange={(e) => setScheduleForm({ ...scheduleForm, recipients: e.target.value })}
                 placeholder="name@company.com, client@company.com" rows={2}
                 className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-              <p className="mt-1 text-xs text-muted-foreground">Up to 10 addresses. They get the post counts of this workspace by status and platform.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Up to 10 addresses. {withTemplate
+                ? 'They get the figures of the accounts in the template that you can see. The report stops if you lose access to all of them.'
+                : 'They get the post counts of this workspace by status and platform.'}</p>
             </div>
             {scheduleError && <p role="alert" className="text-sm text-destructive">{scheduleError}</p>}
             <div className="flex gap-2">

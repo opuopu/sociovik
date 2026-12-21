@@ -55,7 +55,7 @@ export default function ContentAnalyticsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Content analytics"
-        description="What you have posted, by type, platform and hashtag"
+        description="Posts on the accounts you can use, by type, platform and hashtag"
         actions={
           <AnalyticsFilters
             platforms={a.platforms} platform={a.platform} onPlatform={a.setPlatform}
@@ -77,7 +77,7 @@ export default function ContentAnalyticsPage() {
             <StatCard label="Posts with hashtags" value={String(withHashtags)} tone="info" />
           </StatGrid>
 
-          <EngagementCard posts={a.filtered} metrics={a.metrics} failed={a.metricsFailed} platform={a.platform} />
+          <EngagementCard posts={a.filtered} metrics={a.metrics} failed={false} platform={a.platform} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card>
@@ -166,7 +166,7 @@ export default function ContentAnalyticsPage() {
                               <span key={t} className="text-xs text-primary">{t}</span>
                             ))}
                           </div>
-                          {!a.metricsFailed && <PostMetricsLine post={post} metrics={a.metrics.get(post.id)} />}
+                          <PostMetricsLine post={post} metrics={a.metrics.get(post.id)} />
                         </div>
                         <div className="w-full flex-shrink-0 pl-14 sm:w-auto sm:pl-0 sm:text-right">
                           <Badge className="mb-1 border-0 bg-secondary capitalize text-muted-foreground">{post.content_type || 'unspecified'}</Badge>
