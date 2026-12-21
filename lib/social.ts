@@ -121,6 +121,16 @@ export async function disconnectAccount(accountId: string): Promise<EdgeResult> 
   return callEdge('social-oauth/disconnect', { accountId });
 }
 
+export interface PinterestBoard { id: string; name: string }
+
+export async function listPinterestBoards(accountId: string): Promise<EdgeResult<{ boards?: PinterestBoard[] }>> {
+  return callEdge('social-oauth/pinterest-boards', { accountId });
+}
+
+export async function savePinterestBoard(accountId: string, boardId: string): Promise<EdgeResult<{ board?: PinterestBoard }>> {
+  return callEdge('social-oauth/pinterest-boards', { accountId, boardId });
+}
+
 // ADR-001: the post row must already exist in publishing_posts (status 'publishing').
 export async function publishPost(postId: string): Promise<{ success: boolean; error?: string }> {
   const res = await callEdge<{ success?: boolean }>('social-publish', { postId });
