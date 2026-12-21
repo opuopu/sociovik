@@ -28,6 +28,7 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Skeleton } from '@/components/ux/skeleton';
 import { PlatformIcon } from '@/components/marketing/platforms';
 import { Collapse } from '@/components/ux/collapse';
+import { GroupPicker } from '@/components/publish/group-picker';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
@@ -174,7 +175,7 @@ interface LibraryItem {
 // ── Main Composer ─────────────────────────────────────────────────────────────
 export default function ComposePage() {
   const { user } = useAuth();
-  const { workspace, canDo, loading: workspaceLoading } = useWorkspace();
+  const { workspace, role, canDo, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
 
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
@@ -546,6 +547,17 @@ export default function ComposePage() {
             title="Select accounts"
             aside={selectedAccounts.length > 0 && <Badge variant="info">{selectedAccounts.length} selected</Badge>}
           >
+            <GroupPicker
+              workspaceId={workspace?.id}
+              enabled={dataLoaded && accounts.length > 0 && !!role && role !== 'client'}
+              accounts={accounts}
+              selected={selectedAccounts}
+              onChange={(ids) => {
+                setSelectedAccounts(ids);
+                const first = accounts.find((x) => ids.includes(x.id));
+                if (first) setPreviewPlatform(first.platform);
+              }}
+            />
             <LoadingSwap loading={!dataLoaded && (workspaceLoading || !!workspace)}
               skeleton={<div className="flex flex-wrap gap-2">{[40, 48, 36].map((w) => <Skeleton key={w} className={`h-11 rounded-lg ${w === 40 ? 'w-40' : w === 48 ? 'w-48' : 'w-36'}`} />)}</div>}>
               {() => accounts.length === 0 ? (

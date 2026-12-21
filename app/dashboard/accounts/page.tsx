@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
+import { useWorkspace } from '@/lib/workspace-context';
+import { AccountGroups } from '@/components/accounts/account-groups';
 import { supabase } from '@/lib/supabase';
 import { initiateOAuth, connectWithToken, disconnectAccount, PLATFORM_META, ALL_PLATFORMS } from '@/lib/social';
 import { PinterestBoardPicker } from '@/components/accounts/pinterest-board-picker';
@@ -62,6 +64,8 @@ const CONNECTION_STATUS_UI: Record<string, { label: string; color: string; icon:
 
 export default function AccountsPage() {
   const { user } = useAuth();
+  const { role } = useWorkspace();
+  const showGroups = !!role && role !== 'client';
   const { toast } = useToast();
   const searchParams = useSearchParams();
 
@@ -280,6 +284,7 @@ export default function AccountsPage() {
           <TabsTrigger value="accounts">Connected accounts</TabsTrigger>
           <TabsTrigger value="platforms">Add platform</TabsTrigger>
           <TabsTrigger value="brands">Brands</TabsTrigger>
+          {showGroups && <TabsTrigger value="groups">Groups</TabsTrigger>}
         </TabsList>
 
         {/* CONNECTED ACCOUNTS */}
@@ -513,6 +518,13 @@ export default function AccountsPage() {
             </MotionList>
           )}
         </TabsContent>
+
+        {/* GROUPS */}
+        {showGroups && (
+          <TabsContent value="groups">
+            <AccountGroups accounts={accounts} />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* Connect Dialog */}
