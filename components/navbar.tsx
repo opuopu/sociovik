@@ -126,6 +126,9 @@ export function Navbar() {
                 <Button variant="ghost" asChild>
                   <Link href="/login">Sign in</Link>
                 </Button>
+                <Button variant="outline" className="hidden xl:inline-flex" asChild>
+                  <Link href="/request-demo">Request a demo</Link>
+                </Button>
                 <Button asChild>
                   <Link href="/signup">Get started free</Link>
                 </Button>
@@ -176,6 +179,7 @@ export function Navbar() {
               <div className="flex flex-col gap-2 px-1 pt-2">
                 <Button variant="outline" size="lg" asChild><Link href="/login" onClick={closeMobile}>Sign in</Link></Button>
                 <Button size="lg" asChild><Link href="/signup" onClick={closeMobile}>Get started free</Link></Button>
+                <Button variant="ghost" size="lg" asChild><Link href="/request-demo" onClick={closeMobile}>Request a demo</Link></Button>
               </div>
             )}
           </div>

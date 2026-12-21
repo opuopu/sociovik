@@ -41,3 +41,7 @@ verify_jwt = false
 # The user actions check the JWT in code; the cron job sends x-cron-secret.
 [functions.social-inbox]
 verify_jwt = false
+
+# Open to visitors without a login; limited per visitor and in total.
+[functions.demo-request]
+verify_jwt = false

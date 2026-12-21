@@ -196,6 +196,7 @@ export async function sendWithResend(
   sendId: string,
   content: EmailContent,
   unsubscribeUrl?: string,
+  replyTo?: string,
 ): Promise<SendOutcome> {
   const body = JSON.stringify({
     from,
@@ -203,6 +204,7 @@ export async function sendWithResend(
     subject: content.subject,
     html: content.html,
     text: content.text,
+    ...(replyTo ? { reply_to: replyTo } : {}),
     ...(unsubscribeUrl ? { headers: { "List-Unsubscribe": `<${unsubscribeUrl}>` } } : {}),
   });
   let maybeSent = false;
