@@ -68,7 +68,7 @@ export const PLATFORM_META: Record<string, {
 // WhatsApp accounts still render through PLATFORM_META and can be removed.
 export const ALL_PLATFORMS = Object.keys(PLATFORM_META).filter((p) => p !== 'whatsapp');
 
-export type EdgeResult<T = Record<string, any>> = T & { error?: string };
+export type EdgeResult<T = Record<string, any>> = T & { error?: string; code?: string };
 
 // Central helper for edge function calls. Never throws; always returns { error } on failure.
 export async function callEdge<T = Record<string, any>>(path: string, body: unknown): Promise<EdgeResult<T>> {
@@ -92,7 +92,8 @@ export async function callEdge<T = Record<string, any>>(path: string, body: unkn
 
     if (!res.ok) {
       const msg = (json && (json.error || json.message)) || `Request failed (${res.status})`;
-      return { error: typeof msg === 'string' ? msg : JSON.stringify(msg) } as EdgeResult<T>;
+      const code = json && typeof json.code === 'string' ? json.code : undefined;
+      return { error: typeof msg === 'string' ? msg : JSON.stringify(msg), code } as EdgeResult<T>;
     }
     if (json === null || typeof json !== 'object') {
       return { error: 'Unexpected response from server' } as EdgeResult<T>;
@@ -103,18 +104,24 @@ export async function callEdge<T = Record<string, any>>(path: string, body: unkn
   }
 }
 
-export async function initiateOAuth(platform: string, brandId?: string): Promise<{ authUrl?: string; mode?: string; message?: string; error?: string }> {
-  return callEdge('social-oauth/initiate', { platform, brandId });
+// workspaceId: share a new connection with that workspace. accountId: reconnect that account (same network account).
+export interface ConnectScope { workspaceId?: string; accountId?: string }
+
+export async function initiateOAuth(
+  platform: string, brandId?: string, scope: ConnectScope = {},
+): Promise<{ authUrl?: string; mode?: string; message?: string; error?: string }> {
+  return callEdge('social-oauth/initiate', { platform, brandId, workspaceId: scope.workspaceId, accountId: scope.accountId });
 }
 
 export async function connectWithToken(
   platform: string, token: string, username: string, displayName: string,
-  brandId?: string, channelId?: string,
-): Promise<EdgeResult<{ accountId?: string; account_id?: string }>> {
+  brandId?: string, channelId?: string, scope: ConnectScope = {},
+): Promise<EdgeResult<{ accountId?: string; account_id?: string; shared?: boolean | number }>> {
+  const { workspaceId, accountId } = scope;
   if (platform === 'telegram') {
-    return callEdge('social-oauth/connect-token', { platform: 'telegram', botToken: token, channelId, brandId });
+    return callEdge('social-oauth/connect-token', { platform: 'telegram', botToken: token, channelId, brandId, workspaceId, accountId });
   }
-  return callEdge('social-oauth/connect-token', { platform, token, username, displayName, brandId });
+  return callEdge('social-oauth/connect-token', { platform, token, username, displayName, brandId, workspaceId, accountId });
 }
 
 export async function disconnectAccount(accountId: string): Promise<EdgeResult> {

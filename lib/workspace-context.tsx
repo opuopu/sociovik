@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, ReactNode, useC
 import { supabase } from './supabase';
 import { useAuth } from './auth-context';
 import { emailInvitation } from './email';
-import { pickWorkspace, workspaceLoadStep } from './permissions';
+import { memberCan, pickWorkspace, workspaceLoadStep } from './permissions';
 
 export type WorkspaceRole = 'master_admin' | 'admin' | 'manager' | 'content_creator' | 'client';
 
@@ -33,6 +33,7 @@ export interface WorkspaceMember {
   role: WorkspaceRole;
   status: 'active' | 'suspended' | 'pending';
   joined_at: string;
+  permissions?: string[];
 }
 
 export type Permission =
@@ -63,7 +64,10 @@ export type Permission =
   | 'view_reports'
   | 'download_reports'
   | 'upload_references'
-  | 'manage_platform';
+  | 'manage_platform'
+  | 'connect_accounts'
+  | 'view_inbox'
+  | 'view_library';
 
 export interface CreateWorkspaceInput {
   name: string;
@@ -85,45 +89,29 @@ interface WorkspaceContextType {
   refreshWorkspace: () => Promise<void>;
   createWorkspace: (input: CreateWorkspaceInput) => Promise<{ workspace: Workspace | null; error: string | null }>;
   canDo: (action: Permission) => boolean;
+  /** The options the admin ticked for this member. Empty for admins. */
+  permissions: string[];
+  /** The person who bought the subscription. */
+  isOwner: boolean;
 }
 
-const ROLE_PERMISSIONS: Record<WorkspaceRole, Permission[]> = {
-  master_admin: [
-    'manage_billing', 'manage_subscription', 'manage_workspace', 'manage_members',
-    'manage_clients', 'manage_projects', 'manage_campaigns', 'manage_calendar',
-    'manage_approval', 'manage_brand_kits', 'manage_collections', 'manage_analytics',
-    'manage_reports', 'manage_ai_studio', 'publish_posts', 'schedule_posts',
-    'approve_content', 'create_content', 'upload_media', 'submit_approval',
-    'review_content', 'view_dashboard', 'view_analytics', 'view_calendar',
-    'view_reports', 'download_reports', 'upload_references', 'manage_platform',
-  ],
-  admin: [
-    'manage_billing', 'manage_subscription', 'manage_workspace', 'manage_members',
-    'manage_clients', 'manage_projects', 'manage_campaigns', 'manage_calendar',
-    'manage_approval', 'manage_brand_kits', 'manage_collections', 'manage_analytics',
-    'manage_reports', 'manage_ai_studio', 'publish_posts', 'schedule_posts',
-    'approve_content', 'create_content', 'upload_media', 'submit_approval',
-    'review_content', 'view_dashboard', 'view_analytics', 'view_calendar',
-    'view_reports', 'download_reports', 'upload_references',
-  ],
-  manager: [
-    'manage_clients', 'manage_projects', 'manage_campaigns', 'manage_calendar',
-    'manage_approval', 'manage_collections', 'manage_analytics', 'manage_reports',
-    'manage_ai_studio', 'publish_posts', 'schedule_posts', 'approve_content',
-    'create_content', 'upload_media', 'submit_approval', 'review_content',
-    'view_dashboard', 'view_analytics', 'view_calendar', 'view_reports',
-    'download_reports', 'upload_references',
-  ],
-  content_creator: [
-    'manage_ai_studio', 'create_content', 'upload_media', 'manage_collections',
-    'submit_approval', 'view_dashboard', 'view_calendar', 'view_analytics',
-    'upload_references',
-  ],
-  client: [
-    'view_dashboard', 'view_analytics', 'view_calendar', 'view_reports',
-    'download_reports', 'approve_content', 'review_content', 'upload_references',
-  ],
-};
+// The permissions column comes with ADR-007. Until the database has it, members have no options.
+function isMissingColumn(message: string | undefined): boolean {
+  return !!message && /permissions|42703/.test(message);
+}
+
+async function loadMemberRows(userId: string, workspaceId?: string): Promise<{ rows: any[]; error: string | null }> {
+  const build = (columns: string) => {
+    let q = supabase.from('workspace_members').select(columns).eq('user_id', userId).eq('status', 'active');
+    if (workspaceId) q = q.eq('workspace_id', workspaceId);
+    return q;
+  };
+  const withOptions = await build('workspace_id, role, status, permissions');
+  if (!withOptions.error) return { rows: (withOptions.data ?? []) as any[], error: null };
+  if (!isMissingColumn(withOptions.error.message)) return { rows: [], error: withOptions.error.message };
+  const plain = await build('workspace_id, role, status');
+  return { rows: (plain.data ?? []) as any[], error: plain.error?.message ?? null };
+}
 
 async function insertWorkspace(
   userId: string,
@@ -162,6 +150,12 @@ export async function removeMember(memberId: string): Promise<string | null> {
   return data?.length ? null : 'You do not have permission to remove this member.';
 }
 
+export interface InviteOptions {
+  permissions: string[];
+  accountIds: string[];
+  groupIds: string[];
+}
+
 export interface WorkspaceInvitation {
   id: string;
   invite_email: string;
@@ -192,10 +186,13 @@ export function useInvitations(workspaceId: string | undefined, enabled: boolean
   useEffect(() => { reload(); }, [reload]);
 
   // emailError is null when the invitation was emailed. The link is returned either way.
-  const invite = async (email: string, role: WorkspaceRole): Promise<{ link: string | null; error: string | null; emailError: string | null }> => {
+  const invite = async (email: string, role: WorkspaceRole, options?: InviteOptions): Promise<{ link: string | null; error: string | null; emailError: string | null }> => {
     if (!workspaceId) return { link: null, error: 'No workspace selected', emailError: null };
     const { data, error: rpcError } = await supabase.rpc('create_workspace_invitation', {
       p_workspace_id: workspaceId, p_email: email.trim(), p_role: role,
+      p_permissions: options?.permissions ?? [],
+      p_account_ids: options?.accountIds ?? [],
+      p_group_ids: options?.groupIds ?? [],
     });
     if (rpcError || !data?.token) return { link: null, error: rpcError?.message ?? 'Failed to create the invitation', emailError: null };
     reload();
@@ -223,6 +220,8 @@ const WorkspaceContext = createContext<WorkspaceContextType>({
   refreshWorkspace: async () => {},
   createWorkspace: async () => ({ workspace: null, error: null }),
   canDo: () => false,
+  permissions: [],
+  isOwner: false,
 });
 
 interface WorkspaceProviderProps {
@@ -236,6 +235,7 @@ export function WorkspaceProvider({ children, optional = false }: WorkspaceProvi
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [role, setRole] = useState<WorkspaceRole | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [roleLoadedFor, setRoleLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -273,19 +273,20 @@ export function WorkspaceProvider({ children, optional = false }: WorkspaceProvi
       const savedId = typeof window !== 'undefined' ? localStorage.getItem(`sv_workspace_${user.id}`) : null;
       setWorkspace((prev) => pickWorkspace(list, user.id, prev?.id, savedId));
       setRole('master_admin');
+      setPermissions([]);
       setError(null);
       finish();
       return;
     }
 
-    const [{ data: memberRows, error: memberError }, { data: ownedRows, error: ownedError }] = await Promise.all([
-      supabase.from('workspace_members').select('workspace_id, role, status').eq('user_id', user.id).eq('status', 'active'),
+    const [{ rows: memberRows, error: memberError }, { data: ownedRows, error: ownedError }] = await Promise.all([
+      loadMemberRows(user.id),
       supabase.from('workspaces').select('*').eq('owner_id', user.id),
     ]);
 
     if (!isCurrent()) return;
-    const firstError = memberError ?? ownedError;
-    if (firstError) { fail(firstError.message); return; }
+    const firstError = memberError ?? ownedError?.message;
+    if (firstError) { fail(firstError); return; }
 
     const memberWorkspaceIds = (memberRows ?? []).map((r: any) => r.workspace_id);
     let allWorkspaces: Workspace[] = ownedRows ?? [];
@@ -323,8 +324,11 @@ export function WorkspaceProvider({ children, optional = false }: WorkspaceProvi
     setWorkspace(activeWs);
 
     const memberRow = (memberRows ?? []).find((r: any) => r.workspace_id === activeWs?.id);
-    if (activeWs?.owner_id === user.id) setRole('admin');
-    else setRole((memberRow?.role as WorkspaceRole | undefined) ?? null);
+    if (activeWs?.owner_id === user.id) { setRole('admin'); setPermissions([]); }
+    else {
+      setRole((memberRow?.role as WorkspaceRole | undefined) ?? null);
+      setPermissions(memberRow?.permissions ?? []);
+    }
 
     setError(null);
     finish();
@@ -337,6 +341,7 @@ export function WorkspaceProvider({ children, optional = false }: WorkspaceProvi
     setWorkspaces([]);
     setWorkspace(null);
     setRole(null);
+    setPermissions([]);
     setRoleLoadedFor(null);
     setError(null);
   }, [user?.id]);
@@ -355,25 +360,20 @@ export function WorkspaceProvider({ children, optional = false }: WorkspaceProvi
     setWorkspace(ws);
     if (typeof window !== 'undefined') localStorage.setItem(`sv_workspace_${user.id}`, id);
 
-    if (isMasterAdmin) { setRole('master_admin'); setLoading(false); return; }
-    if (ws.owner_id === user.id) { setRole('admin'); setLoading(false); return; }
+    if (isMasterAdmin) { setRole('master_admin'); setPermissions([]); setLoading(false); return; }
+    if (ws.owner_id === user.id) { setRole('admin'); setPermissions([]); setLoading(false); return; }
 
     // No access until the new role is known, so the old role never carries over.
     setRole(null);
+    setPermissions([]);
     setLoading(true);
-    supabase
-      .from('workspace_members')
-      .select('role')
-      .eq('workspace_id', id)
-      .eq('user_id', user.id)
-      .eq('status', 'active')
-      .maybeSingle()
-      .then(({ data, error: roleError }) => {
-        if (activeIdRef.current !== id) return;
-        setError(roleError?.message ?? null);
-        setRole((data?.role as WorkspaceRole | undefined) ?? null);
-        setLoading(false);
-      });
+    loadMemberRows(user.id, id).then(({ rows, error: roleError }) => {
+      if (activeIdRef.current !== id) return;
+      setError(roleError);
+      setRole((rows[0]?.role as WorkspaceRole | undefined) ?? null);
+      setPermissions(rows[0]?.permissions ?? []);
+      setLoading(false);
+    });
   };
 
   const createWorkspace = async (input: CreateWorkspaceInput): Promise<{ workspace: Workspace | null; error: string | null }> => {
@@ -404,6 +404,7 @@ export function WorkspaceProvider({ children, optional = false }: WorkspaceProvi
     activeIdRef.current = newWs.id;
     setWorkspace(newWs);
     setRole(isMasterAdmin ? 'master_admin' : 'admin');
+    setPermissions([]);
 
     return { workspace: newWs, error: null };
   };
@@ -416,13 +417,13 @@ export function WorkspaceProvider({ children, optional = false }: WorkspaceProvi
     await loadWorkspaces(mounted);
   };
 
-  const canDo = (action: Permission): boolean => {
-    if (!currentRole) return false;
-    return ROLE_PERMISSIONS[currentRole]?.includes(action) ?? false;
-  };
+  const isOwner = !!user && !!workspace && workspace.owner_id === user.id;
+  const currentPermissions = step === 'ready' ? permissions : [];
+  const canDo = (action: Permission): boolean =>
+    memberCan(currentRole, { permissions: currentPermissions, isOwner }, action);
 
   return (
-    <WorkspaceContext.Provider value={{ workspace, workspaces, role: currentRole, loading: loading || step !== 'ready', error, switchWorkspace, refreshWorkspace, createWorkspace, canDo }}>
+    <WorkspaceContext.Provider value={{ workspace, workspaces, role: currentRole, loading: loading || step !== 'ready', error, switchWorkspace, refreshWorkspace, createWorkspace, canDo, permissions: currentPermissions, isOwner }}>
       {user && error && !workspace && !optional ? (
         <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
           <div role="alert" className="w-full max-w-sm bg-white rounded-2xl border border-gray-100 shadow-sm p-6 text-center">

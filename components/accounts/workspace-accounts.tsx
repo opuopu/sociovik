@@ -1,0 +1,642 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { PLATFORM_META } from '@/lib/social';
+import {
+  listWorkspaceAccounts, listAllWorkspaceAccounts, shareAccounts, unshareAccounts, removeAccounts,
+  type WorkspaceAccount, type AccountFilter,
+} from '@/lib/team-access';
+import { saveAccountGroup, type AccountGroup } from '@/lib/account-groups';
+import { toCsv } from '@/lib/real-analytics';
+import {
+  PAGE_SIZE, NEEDS_RECONNECT, rangeLabel, pageCount, splitByAction, runInParts, growingLists, csvRows,
+  type BulkAction,
+} from '@/lib/account-list';
+import { PinterestBoardPicker } from '@/components/accounts/pinterest-board-picker';
+import { PlatformIcon } from '@/components/marketing/platforms';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Spinner } from '@/components/ux/spinner';
+import { EmptyState, ErrorState } from '@/components/ux/states';
+import { useToast } from '@/hooks/use-toast';
+import {
+  Globe, Search, RefreshCw, ExternalLink, XCircle, Lock, Users, Download, FolderPlus, ChevronLeft, ChevronRight,
+  AlertCircle,
+} from 'lucide-react';
+
+const STATUS_UI: Record<string, { label: string; variant: 'success' | 'warning' | 'destructive' | 'neutral' }> = {
+  connected: { label: 'Connected', variant: 'success' },
+  expired: { label: 'Needs reconnection', variant: 'warning' },
+  error: { label: 'Error', variant: 'destructive' },
+  pending: { label: 'Pending', variant: 'neutral' },
+};
+
+const ALL = 'all';
+const platformLabel = (p: string) => PLATFORM_META[p]?.label ?? p;
+const accountName = (a: WorkspaceAccount) => a.name || a.username || platformLabel(a.platform);
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
+const dateText = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN') : '');
+
+const ACTION_TITLE: Record<BulkAction, string> = {
+  group: 'Add to group',
+  share: 'Share with team',
+  private: 'Make private',
+  disconnect: 'Disconnect',
+};
+
+interface Props {
+  workspaceId: string;
+  isAdmin: boolean; // owner or admin
+  canGroup: boolean; // owner, admin or manager
+  canConnect: boolean;
+  groups: AccountGroup[];
+  reconnecting: string | null; // account id while the sign-in page opens
+  onReconnect: (a: WorkspaceAccount) => void;
+  onConnect: () => void;
+  onChanged: () => void; // the list changed: refresh the page counts
+}
+
+interface Member { id: string; name: string }
+
+export function WorkspaceAccounts({
+  workspaceId, isAdmin, canGroup, canConnect, groups, reconnecting, onReconnect, onConnect, onChanged,
+}: Props) {
+  const { toast } = useToast();
+
+  const [searchText, setSearchText] = useState('');
+  const [search, setSearch] = useState('');
+  const [platform, setPlatform] = useState(ALL);
+  const [groupId, setGroupId] = useState(ALL);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
+  const [memberId, setMemberId] = useState(ALL);
+  const [page, setPage] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [rows, setRows] = useState<WorkspaceAccount[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<{ all: number; reconnect: number } | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+
+  const [selected, setSelected] = useState<Map<string, WorkspaceAccount>>(new Map());
+  const [selectingAll, setSelectingAll] = useState(false);
+  const [confirm, setConfirm] = useState<{ kind: BulkAction; accounts: WorkspaceAccount[] } | null>(null);
+  const [targetGroup, setTargetGroup] = useState('');
+  const [working, setWorking] = useState<{ done: number; of: number } | null>(null);
+
+  const requestId = useRef(0);
+
+  const filter: AccountFilter = useMemo(() => ({
+    search,
+    platforms: platform === ALL ? [] : [platform],
+    groupIds: groupId === ALL ? [] : [groupId],
+    statuses: needsReconnect ? NEEDS_RECONNECT : [],
+    memberId: isAdmin && memberId !== ALL ? memberId : null,
+  }), [search, platform, groupId, needsReconnect, memberId, isAdmin]);
+
+  // Debounce the search box.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch((prev) => {
+        if (prev === searchText) return prev;
+        setPage(0);
+        setSelected(new Map());
+        return searchText;
+      });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchText]);
+
+  // Load the page. An answer that is not the newest request is ignored.
+  useEffect(() => {
+    const id = ++requestId.current;
+    setLoading(true);
+    listWorkspaceAccounts(workspaceId, filter, PAGE_SIZE, page * PAGE_SIZE)
+      .then((res) => {
+        if (id !== requestId.current) return;
+        setError(res.error);
+        if (!res.error) { setRows(res.accounts); setTotal(res.total); setLoaded(true); }
+      })
+      .catch((e: any) => { if (id === requestId.current) setError(e?.message ?? 'Request failed'); })
+      .finally(() => { if (id === requestId.current) setLoading(false); });
+  }, [workspaceId, filter, page, reloadKey]);
+
+  // Counts for the empty state and the reconnection notice.
+  useEffect(() => {
+    let live = true;
+    Promise.all([
+      listWorkspaceAccounts(workspaceId, {}, 1, 0),
+      listWorkspaceAccounts(workspaceId, { statuses: NEEDS_RECONNECT }, 1, 0),
+    ]).then(([a, r]) => {
+      if (live && !a.error && !r.error) setSummary({ all: a.total, reconnect: r.total });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [workspaceId, reloadKey]);
+
+  // People for the "assigned to" filter (owner and admin).
+  useEffect(() => {
+    if (!isAdmin) { setMembers([]); return; }
+    let live = true;
+    (async () => {
+      const { data } = await supabase.from('workspace_members').select('user_id').eq('workspace_id', workspaceId).eq('status', 'active');
+      const ids = (data ?? []).map((m: any) => m.user_id).filter(Boolean);
+      if (!ids.length) return;
+      const { data: profiles } = await supabase.rpc('get_teammate_profiles', { p_user_ids: ids });
+      const names = new Map<string, string>((profiles ?? []).map((p: any) => [p.id, p.full_name || p.email || 'Team member']));
+      if (live) setMembers(ids.map((id: string) => ({ id, name: names.get(id) ?? 'Team member' })).sort((a: Member, b: Member) => a.name.localeCompare(b.name)));
+    })().catch(() => {});
+    return () => { live = false; };
+  }, [workspaceId, isAdmin]);
+
+  const reload = () => { setReloadKey((k) => k + 1); onChanged(); };
+
+  const change = (fn: () => void) => { fn(); setPage(0); setSelected(new Map()); };
+
+  const groupNames = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
+  const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
+  const groupColor = (id: string) => groupById.get(id)?.color;
+
+  const pages = pageCount(total);
+  const selectedList = useMemo(() => Array.from(selected.values()), [selected]);
+  const pageAllSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const filtering = search !== '' || platform !== ALL || groupId !== ALL || needsReconnect || memberId !== ALL;
+
+  const toggle = (a: WorkspaceAccount) => setSelected((prev) => {
+    const next = new Map(prev);
+    if (next.has(a.id)) next.delete(a.id); else next.set(a.id, a);
+    return next;
+  });
+  const togglePage = () => setSelected((prev) => {
+    const next = new Map(prev);
+    rows.forEach((r) => (pageAllSelected ? next.delete(r.id) : next.set(r.id, r)));
+    return next;
+  });
+
+  const selectAllMatching = async () => {
+    setSelectingAll(true);
+    const res = await listAllWorkspaceAccounts(workspaceId, filter).catch((e: any) => ({ accounts: [] as WorkspaceAccount[], error: e?.message ?? 'Request failed' }));
+    setSelectingAll(false);
+    if (res.error) {
+      toast({ title: 'Could not select all accounts', description: res.error, variant: 'destructive' });
+      return;
+    }
+    setSelected(new Map(res.accounts.map((a) => [a.id, a])));
+  };
+
+  const exportCsv = (accounts: WorkspaceAccount[]) => {
+    const csv = toCsv(csvRows(accounts, { groupNames, platformLabel, showAssigned: isAdmin }));
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `accounts-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const open = (kind: BulkAction, accounts: WorkspaceAccount[]) => {
+    setTargetGroup('');
+    setConfirm({ kind, accounts });
+  };
+
+  const apply = async () => {
+    if (!confirm) return;
+    const { kind } = confirm;
+    const { allowed } = splitByAction(kind, confirm.accounts, { canGroup });
+    const ids = allowed.map((a) => a.id);
+    if (ids.length === 0) return;
+    setWorking({ done: 0, of: ids.length });
+    const progress = (done: number) => setWorking({ done, of: ids.length });
+
+    let result: { done: number; error: string | null };
+    if (kind === 'group') {
+      const g = groupById.get(targetGroup);
+      if (!g) { setWorking(null); return; }
+      // The save call replaces the member list, so it grows part by part.
+      const existing = g.accounts.map((x) => x.id);
+      const lists = growingLists(existing, ids);
+      let done = 0;
+      result = { done: 0, error: null };
+      for (const list of lists) {
+        const err = await saveAccountGroup(workspaceId, {
+          id: g.id, name: g.name, description: g.description ?? '', color: g.color, accountIds: list,
+        }).catch((e: any) => e?.message ?? 'Request failed');
+        if (err) { result = { done, error: err }; break; }
+        done = list.length - existing.length;
+        progress(done);
+        result = { done, error: null };
+      }
+    } else if (kind === 'share') {
+      result = await runInParts(ids, (p) => shareAccounts(workspaceId, p), undefined, progress);
+    } else if (kind === 'private') {
+      result = await runInParts(ids, (p) => unshareAccounts(workspaceId, p), undefined, progress);
+    } else {
+      result = await runInParts(ids, (p) => removeAccounts(workspaceId, p), undefined, progress);
+    }
+
+    setWorking(null);
+    setSelected(new Map());
+    setConfirm(null);
+    reload();
+    if (result.error) {
+      toast({
+        title: `${ACTION_TITLE[kind]} stopped`,
+        description: `${result.done} of ${ids.length} done. ${result.error}`,
+        variant: 'destructive',
+      });
+    } else {
+      const text: Record<BulkAction, string> = {
+        group: 'added to the group', share: 'shared with the team', private: 'made private', disconnect: 'disconnected',
+      };
+      toast({ title: `${plural(result.done, 'account')} ${text[kind]}`, variant: 'success' });
+    }
+  };
+
+  const bulk = useMemo(() => ({
+    group: splitByAction('group', selectedList, { canGroup }),
+    share: splitByAction('share', selectedList),
+    private: splitByAction('private', selectedList),
+    disconnect: splitByAction('disconnect', selectedList),
+  }), [selectedList, canGroup]);
+
+  // ── Confirm dialog text ────────────────────────────────────────────────────
+  const split = confirm ? splitByAction(confirm.kind, confirm.accounts, { canGroup }) : null;
+  const n = split?.allowed.length ?? 0;
+  const canConfirm = n > 0 && !working && (confirm?.kind !== 'group' || !!targetGroup);
+
+  // ── Pieces ─────────────────────────────────────────────────────────────────
+  const statusBadge = (a: WorkspaceAccount) => {
+    const ui = STATUS_UI[a.connection_status ?? ''] ?? STATUS_UI.error;
+    return <Badge variant={ui.variant}>{ui.label}</Badge>;
+  };
+
+  const groupChips = (a: WorkspaceAccount) => {
+    const ids = a.group_ids.filter((g) => groupNames.has(g));
+    if (ids.length === 0) return <span className="text-muted-foreground">None</span>;
+    return (
+      <span className="flex flex-wrap gap-1">
+        {ids.slice(0, 2).map((g) => (
+          <span key={g} className="inline-flex max-w-[9rem] items-center gap-1.5 truncate rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: groupColor(g) }} aria-hidden="true" />
+            <span className="truncate">{groupNames.get(g)}</span>
+          </span>
+        ))}
+        {ids.length > 2 && <span className="text-xs text-muted-foreground">+{ids.length - 2}</span>}
+      </span>
+    );
+  };
+
+  const identity = (a: WorkspaceAccount) => (
+    <div className="flex min-w-0 items-center gap-3">
+      <Avatar className="h-10 w-10 shrink-0">
+        <AvatarImage src={a.avatar_url || undefined} alt="" referrerPolicy="no-referrer" className="object-cover" />
+        <AvatarFallback className="bg-muted text-muted-foreground"><PlatformIcon platform={a.platform} className="h-5 w-5" /></AvatarFallback>
+      </Avatar>
+      <div className="min-w-0">
+        <p className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium text-foreground">{accountName(a)}</span>
+          {!a.is_shared && <Badge variant="neutral" className="shrink-0 gap-1"><Lock className="h-3 w-3" aria-hidden="true" />Private</Badge>}
+        </p>
+        {a.username && <p className="truncate text-sm text-muted-foreground">@{a.username.replace(/^@+/, '')}</p>}
+      </div>
+    </div>
+  );
+
+  const actions = (a: WorkspaceAccount) => (
+    <div className="flex flex-wrap items-center gap-1">
+      {canConnect && (a.connection_status === 'expired' || a.connection_status === 'error') && (
+        <Button size="sm" className="gap-1.5" onClick={() => onReconnect(a)} disabled={!!reconnecting} pending={reconnecting === a.id}>
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />Reconnect
+        </Button>
+      )}
+      {a.is_mine && !a.is_shared && (
+        <Button variant="outline" size="sm" onClick={() => open('share', [a])} aria-label={`Share ${accountName(a)} with team`}>
+          Share with team
+        </Button>
+      )}
+      {a.profile_url && (
+        <Button variant="ghost" size="sm" className="gap-1.5" asChild>
+          <a href={a.profile_url} target="_blank" rel="noopener noreferrer" aria-label={`View ${accountName(a)} on ${platformLabel(a.platform)}`}>
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />View
+          </a>
+        </Button>
+      )}
+      {a.is_mine && a.is_shared && (
+        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => open('private', [a])} aria-label={`Make ${accountName(a)} private`}>
+          Make private
+        </Button>
+      )}
+      {a.can_manage && (
+        <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:bg-destructive-soft hover:text-destructive"
+          onClick={() => open('disconnect', [a])} aria-label={`Disconnect ${accountName(a)}`}>
+          <XCircle className="h-4 w-4" aria-hidden="true" />Disconnect
+        </Button>
+      )}
+    </div>
+  );
+
+  const picker = (a: WorkspaceAccount) =>
+    a.platform === 'pinterest' && a.connection_status === 'connected' && (a.is_mine || a.can_manage) ? (
+      <PinterestBoardPicker accountId={a.id} boardId={a.board_name ? 'chosen' : undefined} boardName={a.board_name ?? undefined} onSaved={reload} />
+    ) : null;
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  if (!loaded && loading) {
+    return <div className="flex justify-center py-16"><Spinner label="Loading accounts" className="h-6 w-6" /></div>;
+  }
+  if (!loaded && error) {
+    return <ErrorState title="Accounts could not be loaded" message={error} onRetry={reload} />;
+  }
+  if (loaded && !filtering && total === 0 && !error) {
+    return (
+      <EmptyState
+        icon={Globe}
+        title="No accounts yet"
+        description={canConnect ? 'Connect a platform to start publishing from SocioVik.' : 'An admin can connect accounts or assign some to you.'}
+        actionLabel={canConnect ? 'Connect your first account' : undefined}
+        onAction={canConnect ? onConnect : undefined}
+      />
+    );
+  }
+
+  const showReconnectNotice = !!summary && summary.reconnect > 0 && !needsReconnect;
+  const selectedCount = selected.size;
+
+  return (
+    <div>
+      {showReconnectNotice && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-warning-soft p-3 text-sm text-warning" role="status">
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{plural(summary!.reconnect, 'account')} {summary!.reconnect === 1 ? 'needs' : 'need'} reconnection.</span>
+          <button type="button" className="font-medium underline underline-offset-2" onClick={() => change(() => setNeedsReconnect(true))}>
+            Show {summary!.reconnect === 1 ? 'it' : 'them'}
+          </button>
+        </div>
+      )}
+
+      {/* Filters */}
+      <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_repeat(3,11rem)]">
+        <div className="relative sm:col-span-2 lg:col-span-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search by name or username"
+            aria-label="Search accounts" className="h-10 pl-9" />
+        </div>
+        <Select value={platform} onValueChange={(v) => change(() => setPlatform(v))}>
+          <SelectTrigger aria-label="Filter by platform" className="h-10"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>All platforms</SelectItem>
+            {Object.keys(PLATFORM_META).map((p) => <SelectItem key={p} value={p}>{platformLabel(p)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {groups.length > 0 && (
+          <Select value={groupId} onValueChange={(v) => change(() => setGroupId(v))}>
+            <SelectTrigger aria-label="Filter by group" className="h-10"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All groups</SelectItem>
+              {groups.map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+        <Select value={needsReconnect ? 'reconnect' : ALL} onValueChange={(v) => change(() => setNeedsReconnect(v === 'reconnect'))}>
+          <SelectTrigger aria-label="Filter by status" className="h-10"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Any status</SelectItem>
+            <SelectItem value="reconnect">Needs reconnection</SelectItem>
+          </SelectContent>
+        </Select>
+        {isAdmin && members.length > 0 && (
+          <Select value={memberId} onValueChange={(v) => change(() => setMemberId(v))}>
+            <SelectTrigger aria-label="Filter by assigned person" className="h-10"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Anyone</SelectItem>
+              {members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+
+      {/* Selection bar */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <label className="flex min-h-10 cursor-pointer items-center gap-2">
+          <Checkbox checked={pageAllSelected} onCheckedChange={togglePage} disabled={rows.length === 0} aria-label="Select all accounts on this page" />
+          <span className="text-muted-foreground" aria-live="polite">
+            {selectedCount > 0 ? `${plural(selectedCount, 'account')} selected` : 'Select this page'}
+          </span>
+        </label>
+        {pageAllSelected && total > rows.length && selectedCount < total && (
+          <Button variant="outline" size="sm" onClick={selectAllMatching} pending={selectingAll}>
+            Select all {total.toLocaleString('en-IN')} accounts
+          </Button>
+        )}
+        {selectedCount > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => setSelected(new Map())}>Clear selection</Button>
+        )}
+      </div>
+
+      {selectedCount > 0 && (
+        <div className="mb-3 rounded-lg border border-border bg-muted/50 p-3" role="group" aria-label="Actions for selected accounts">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => exportCsv(selectedList)}>
+              <Download className="h-4 w-4" aria-hidden="true" />Export CSV
+            </Button>
+            {canGroup && (
+              <Button variant="outline" size="sm" className="gap-1.5" disabled={bulk.group.allowed.length === 0 || groups.length === 0}
+                onClick={() => open('group', selectedList)}>
+                <FolderPlus className="h-4 w-4" aria-hidden="true" />Add to group ({bulk.group.allowed.length})
+              </Button>
+            )}
+            <Button variant="outline" size="sm" className="gap-1.5" disabled={bulk.share.allowed.length === 0}
+              onClick={() => open('share', selectedList)}>
+              <Users className="h-4 w-4" aria-hidden="true" />Share with team ({bulk.share.allowed.length})
+            </Button>
+            <Button variant="outline" size="sm" className="gap-1.5" disabled={bulk.private.allowed.length === 0}
+              onClick={() => open('private', selectedList)}>
+              <Lock className="h-4 w-4" aria-hidden="true" />Make private ({bulk.private.allowed.length})
+            </Button>
+            <Button variant="outline" size="sm" className="gap-1.5 text-destructive" disabled={bulk.disconnect.allowed.length === 0}
+              onClick={() => open('disconnect', selectedList)}>
+              <XCircle className="h-4 w-4" aria-hidden="true" />Disconnect ({bulk.disconnect.allowed.length})
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            The number in brackets is how many of the selected accounts the action applies to. You are not allowed to use the other accounts for it.
+          </p>
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted p-3 text-sm" role="alert">
+          <span className="text-muted-foreground">The list could not be refreshed. {error}</span>
+          <Button variant="outline" size="sm" onClick={reload}>Retry</Button>
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">No accounts match these filters.</p>
+      ) : (
+        <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'} aria-busy={loading}>
+          {/* Desktop table */}
+          <div className="hidden overflow-x-auto rounded-xl border border-border/70 bg-card md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-10"><span className="sr-only">Select</span></TableHead>
+                  <TableHead>Account</TableHead>
+                  <TableHead>Platform</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Groups</TableHead>
+                  {isAdmin && <TableHead>Assigned people</TableHead>}
+                  <TableHead>Last connected by</TableHead>
+                  <TableHead className="text-right">Followers</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((a) => (
+                  <TableRow key={a.id} data-state={selected.has(a.id) ? 'selected' : undefined}>
+                    <TableCell>
+                      <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggle(a)} aria-label={`Select ${accountName(a)}`} />
+                    </TableCell>
+                    <TableCell className="max-w-[16rem]">{identity(a)}{picker(a)}</TableCell>
+                    <TableCell>
+                      <span className="flex items-center gap-2"><PlatformIcon platform={a.platform} className="h-4 w-4" />{platformLabel(a.platform)}</span>
+                    </TableCell>
+                    <TableCell>{statusBadge(a)}</TableCell>
+                    <TableCell className="max-w-[14rem]">{groupChips(a)}</TableCell>
+                    {isAdmin && (
+                      <TableCell className="text-muted-foreground">{a.is_shared ? plural(a.member_count ?? 0, 'person', 'people') : 'Not shared'}</TableCell>
+                    )}
+                    <TableCell className="text-sm">
+                      <p className="text-foreground">{a.connected_by_name ?? 'Unknown'}</p>
+                      <p className="text-xs text-muted-foreground">{dateText(a.last_connected_at)}</p>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{a.followers ? a.followers.toLocaleString('en-IN') : '-'}</TableCell>
+                    <TableCell>{actions(a)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Phone cards */}
+          <ul className="space-y-3 md:hidden">
+            {rows.map((a) => (
+              <li key={a.id} className="rounded-xl border border-border/70 bg-card p-4 shadow-card">
+                <div className="flex items-start gap-3">
+                  <Checkbox className="mt-3" checked={selected.has(a.id)} onCheckedChange={() => toggle(a)} aria-label={`Select ${accountName(a)}`} />
+                  <div className="min-w-0 flex-1">
+                    {identity(a)}
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                      <span className="flex items-center gap-1.5"><PlatformIcon platform={a.platform} className="h-4 w-4" />{platformLabel(a.platform)}</span>
+                      {statusBadge(a)}
+                      {a.followers ? <span>{a.followers.toLocaleString('en-IN')} followers</span> : null}
+                    </div>
+                    <div className="mt-2 text-sm">{groupChips(a)}</div>
+                    {isAdmin && a.is_shared && (
+                      <p className="mt-2 text-sm text-muted-foreground">Assigned to {plural(a.member_count ?? 0, 'person', 'people')}</p>
+                    )}
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Last connected by {a.connected_by_name ?? 'unknown'}{a.last_connected_at ? ` on ${dateText(a.last_connected_at)}` : ''}
+                    </p>
+                    {picker(a)}
+                    <div className="-ml-2 mt-3">{actions(a)}</div>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Paging */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span className="text-muted-foreground" aria-live="polite">{rangeLabel(page * PAGE_SIZE, rows.length, total)}</span>
+        {total > PAGE_SIZE && (
+          <div className="flex items-center gap-2">
+            <span className="text-muted-foreground">Page {page + 1} of {pages}</span>
+            <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Previous page">
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button variant="outline" size="sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} aria-label="Next page">
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Confirm dialog */}
+      <AlertDialog open={!!confirm} onOpenChange={(o) => { if (!o && !working) setConfirm(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirm?.kind === 'disconnect' && `Disconnect ${plural(n, 'account')}?`}
+              {confirm?.kind === 'share' && `Share ${plural(n, 'account')} with the team?`}
+              {confirm?.kind === 'private' && `Make ${plural(n, 'account')} private?`}
+              {confirm?.kind === 'group' && `Add ${plural(n, 'account')} to a group`}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                {confirm?.kind === 'disconnect' && (
+                  <p>
+                    You are about to disconnect {plural(n, 'account')}. Scheduled posts to {n === 1 ? 'it' : 'them'} will fail.
+                    Posts that are already published stay.
+                  </p>
+                )}
+                {confirm?.kind === 'share' && (
+                  <p>Admins and the people you assign can post with {n === 1 ? 'this account' : 'these accounts'}. They never see its password or access key.</p>
+                )}
+                {confirm?.kind === 'private' && (
+                  <p>
+                    Only you will see and use {n === 1 ? 'this account' : 'these accounts'}. {n === 1 ? 'It leaves' : 'They leave'} its groups and team assignments.
+                    This is refused while a teammate has a post scheduled for {n === 1 ? 'it' : 'them'}.
+                  </p>
+                )}
+                {confirm?.kind === 'group' && (
+                  <div>
+                    <p className="mb-2">Only shared accounts can be in a group. Accounts already in the group stay in it.</p>
+                    <Select value={targetGroup} onValueChange={setTargetGroup}>
+                      <SelectTrigger aria-label="Group" className="h-10"><SelectValue placeholder="Choose a group" /></SelectTrigger>
+                      <SelectContent>
+                        {groups.map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                {split && split.leftOut > 0 && (
+                  <p className="font-medium text-foreground">
+                    {plural(split.leftOut, 'selected account')} {split.leftOut === 1 ? 'is' : 'are'} left out because you are not allowed to do this to {split.leftOut === 1 ? 'it' : 'them'}.
+                  </p>
+                )}
+                {n === 0 && <p className="font-medium text-foreground">None of the selected accounts can be used for this.</p>}
+                {working && <p aria-live="polite">Working: {working.done.toLocaleString('en-IN')} of {working.of.toLocaleString('en-IN')} done.</p>}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={!!working}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); apply(); }}
+              disabled={!canConfirm}
+              className={confirm?.kind === 'disconnect' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : undefined}
+            >
+              {working ? 'Working' : confirm ? (confirm.kind === 'disconnect' ? `Disconnect ${plural(n, 'account')}` : ACTION_TITLE[confirm.kind]) : ''}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

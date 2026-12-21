@@ -88,7 +88,7 @@ function NavSection({ group, activeHref, open, onToggle, onNavigate }: NavSectio
 function DrawerContent({ onClose }: { onClose: () => void }) {
   const pathname  = usePathname();
   const { profile } = useAuth();
-  const { role } = useWorkspace();
+  const { role, canDo } = useWorkspace();
 
   const plan       = profile?.plan ?? 'free';
   const planConfig = PLAN_CONFIG[plan] ?? PLAN_CONFIG.free;
@@ -96,7 +96,7 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
   const maxTokens  = planConfig.tokenBank;
   const tokenPct   = maxTokens > 0 ? Math.round((tokenBank / maxTokens) * 100) : 0;
 
-  const navGroups   = getNavGroups(role);
+  const navGroups   = getNavGroups(role, canDo);
   const active      = findActive(navGroups, pathname);
   const activeGroup = active?.group;
 
@@ -169,12 +169,12 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
 /** App navigation: narrow dark menu plus the white top bar. Render it directly beside <main>. */
 export function Sidebar() {
   const pathname = usePathname();
-  const { role } = useWorkspace();
+  const { role, canDo } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => { setMobileOpen(false); }, [pathname]);
 
-  const navGroups = getNavGroups(role);
+  const navGroups = getNavGroups(role, canDo);
   const active = findActive(navGroups, pathname);
 
   return (

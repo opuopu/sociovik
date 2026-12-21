@@ -5,6 +5,11 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { publishPost } from '@/lib/social';
+import { listAllWorkspaceAccounts, submitPostsForApproval } from '@/lib/team-access';
+import {
+  approvalNotice, editResetsApproval, isOwnDraft, planRows, rowScheduledAt, rowStatus, submitLabel, usesApproval, RESET_NOTICE,
+  type PickerAccount,
+} from '@/lib/compose-plan';
 import {
   PLATFORM_PUBLISH_CONFIG, MEDIA_REQUIRED_PLATFORMS,
   toLocalInputValue, localInputToUtcIso, nextFreeSlot, buildPostText, captionFor, textUsage, textWarning, showCaptionBoxes, partialResult,
@@ -29,6 +34,8 @@ import { Skeleton } from '@/components/ux/skeleton';
 import { PlatformIcon } from '@/components/marketing/platforms';
 import { Collapse } from '@/components/ux/collapse';
 import { GroupPicker } from '@/components/publish/group-picker';
+import { AccountPicker } from '@/components/publish/account-picker';
+import { useNeedsApproval } from '@/components/publish/use-approval';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
@@ -200,6 +207,9 @@ export default function ComposePage() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showMediaUrl, setShowMediaUrl] = useState(false);
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [editingPost, setEditingPost] = useState<{ id: string; accountId: string | null; approval_status: string | null } | null>(null);
+  const approval = useNeedsApproval();
 
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -213,23 +223,47 @@ export default function ComposePage() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Only accounts the user may post to: shared ones and their own private ones. A failed load
+  // shows an error with Retry. It never falls back to another way of reading accounts.
+  const loadAccounts = useCallback(async () => {
+    if (!workspace) return;
+    setAccountsError(null);
+    const res = await listAllWorkspaceAccounts(workspace.id);
+    if (res.error) {
+      setAccounts([]);
+      setAccountsError(res.error);
+      setDataLoaded(true);
+      return;
+    }
+    const selectable: SocialAccount[] = res.accounts
+      .filter((a) => a.can_post && a.is_active !== false && a.platform !== 'whatsapp')
+      .map((a) => ({
+        id: a.id,
+        platform: a.platform,
+        account_username: a.username ?? '',
+        account_display_name: a.name ?? '',
+        account_avatar_url: a.avatar_url ?? undefined,
+        is_active: true,
+        connection_status: a.connection_status ?? undefined,
+        user_id: a.connected_by ?? '',
+      }));
+    setAccounts(selectable);
+    setDataLoaded(true);
+    if (selectable.length > 0) setPreviewPlatform((p) => (selectable.some((a) => a.platform === p) ? p : selectable[0].platform));
+  }, [workspace]);
+
+  useEffect(() => { loadAccounts(); }, [loadAccounts]);
+
   useEffect(() => {
     if (!user || !workspace) return;
     Promise.all([
-      supabase.from('social_accounts').select('*').eq('user_id', user.id).eq('is_active', true),
       supabase.from('post_templates').select('*').eq('workspace_id', workspace.id).eq('is_active', true).limit(20),
       supabase.from('post_queues').select('id, name').eq('workspace_id', workspace.id).eq('is_active', true),
-    ]).then(([acctRes, tmplRes, queueRes]) => {
-      const loadErr = acctRes.error ?? tmplRes.error ?? queueRes.error;
+    ]).then(([tmplRes, queueRes]) => {
+      const loadErr = tmplRes.error ?? queueRes.error;
       if (loadErr) toast({ title: 'Could not load compose data', description: loadErr.message, variant: 'destructive' });
-      const selectable = (acctRes.data ?? []).filter((a: any) => a.platform !== 'whatsapp');
-      setAccounts(selectable);
-      setDataLoaded(true);
       setTemplates(tmplRes.data ?? []);
       setQueues(queueRes.data ?? []);
-      if (selectable.length > 0) {
-        setPreviewPlatform(selectable[0].platform);
-      }
     });
   }, [user, workspace]);
 
@@ -253,9 +287,36 @@ export default function ComposePage() {
     })();
   }, [user, workspace, accounts]);
 
-  const toggleAccount = (id: string) => {
-    setSelectedAccounts((prev) => prev.includes(id) ? prev.filter((a) => a !== id) : [...prev, id]);
-  };
+  // "Edit" on the Drafts page opens a saved post. Only the user's own drafts load, and saving
+  // updates that row instead of adding a second one.
+  const postLoaded = useRef(false);
+  useEffect(() => {
+    if (!user || !workspace || postLoaded.current || !dataLoaded) return;
+    const postId = new URLSearchParams(window.location.search).get('post');
+    postLoaded.current = true;
+    if (!postId) return;
+    (async () => {
+      const { data, error } = await supabase.from('publishing_posts').select('*').eq('id', postId).maybeSingle();
+      if (error || !isOwnDraft(data, user.id, workspace.id)) {
+        toast({ title: 'Could not open the post', description: error?.message ?? 'It was not found, it is not your draft, or it was already sent.', variant: 'destructive' });
+        return;
+      }
+      setEditingPost({ id: data.id, accountId: data.social_account_id ?? null, approval_status: data.approval_status ?? null });
+      setContent(data.content ?? '');
+      setMediaUrls(data.media_urls ?? []);
+      setLinkUrl(data.link_url ?? '');
+      if (data.link_url) setShowAdvanced(true);
+      if (data.scheduled_at) {
+        setScheduleMode('schedule');
+        setScheduledAt(toLocalInputValue(new Date(data.scheduled_at)));
+      } else {
+        setScheduleMode('draft');
+      }
+      const acct = accounts.find((a) => a.id === data.social_account_id);
+      if (acct) { setSelectedAccounts([acct.id]); setPreviewPlatform(acct.platform); }
+      else toast({ title: 'Choose an account', description: 'The account of this post is not available to you. Pick another one to save it.', variant: 'destructive' });
+    })();
+  }, [user, workspace, dataLoaded, accounts]);
 
   const insertTemplate = (tmpl: PostTemplate) => {
     const ta = textareaRef.current;
@@ -363,6 +424,10 @@ export default function ComposePage() {
       .filter((a): a is SocialAccount => !!a);
 
     // ── Validation (nothing is written until all checks pass) ──
+    if (workspace && !approval.ready) {
+      toast({ title: 'Your role is still loading', description: 'Try again in a moment.', variant: 'destructive' });
+      return;
+    }
     const badAcct = targets.find((a) => a.connection_status && a.connection_status !== 'connected');
     if (badAcct) {
       toast({ title: 'Account needs reconnecting', description: `${badAcct.account_display_name || badAcct.account_username} is not connected. Reconnect it on the Accounts page.`, variant: 'destructive' });
@@ -404,6 +469,9 @@ export default function ComposePage() {
       `${PLATFORM_PUBLISH_CONFIG[a.platform]?.label ?? a.platform} (${a.account_display_name || a.account_username})`;
     const succeeded: string[] = [];
     const failures: string[] = [];
+    const savedIds: string[] = [];
+    let submitError: string | null = null;
+    let editedOk = false;
     try {
       // Queue mode: one slot shared by all selected accounts
       let slotIso: string | null = null;
@@ -427,38 +495,56 @@ export default function ComposePage() {
         slotIso = slot.toISOString();
       }
 
+      const plan = planRows(targets.map((a) => a.id), editingPost);
       for (const acct of targets) {
         const label = nameOf(acct);
         const finalContent = textFor(acct.platform);
         const finalLink = linkUrl ? buildUtmUrl(linkUrl) : '';
-        const status = scheduleMode === 'now' ? 'publishing' : scheduleMode === 'draft' ? 'draft' : 'scheduled';
-        const scheduled_at = scheduleMode === 'schedule' ? scheduledIso : scheduleMode === 'queue' ? slotIso : null;
-
-        const { data: row, error: insErr } = await supabase.from('publishing_posts').insert({
-          user_id: user.id,
-          workspace_id: workspace?.id,
+        const fields = {
           social_account_id: acct.id,
           platform: acct.platform,
           content: finalContent,
           title: finalContent.slice(0, 80),
-          status,
-          scheduled_at,
+          // A post that needs approval is only ever stored as a draft with its wanted time.
+          status: rowStatus(scheduleMode, approval.needs),
+          scheduled_at: rowScheduledAt(scheduleMode, scheduledIso, slotIso),
           media_urls: mediaUrls,
           link_url: finalLink,
-        }).select('id').single();
-        if (insErr || !row) {
-          failures.push(`${label}: ${insErr?.message ?? 'could not save post'}`);
-          continue;
+        };
+
+        let rowId: string;
+        if (editingPost && plan.updateAccountId === acct.id) {
+          const { data: upd, error: updErr } = await supabase.from('publishing_posts').update(fields)
+            .eq('id', editingPost.id).eq('user_id', user.id).eq('status', 'draft').select('id');
+          if (updErr || !upd?.length) {
+            failures.push(`${label}: ${updErr?.message ?? 'this draft can no longer be changed'}`);
+            continue;
+          }
+          rowId = editingPost.id;
+          editedOk = true;
+        } else {
+          const { data: row, error: insErr } = await supabase.from('publishing_posts').insert({
+            user_id: user.id,
+            workspace_id: workspace?.id,
+            ...fields,
+          }).select('id').single();
+          if (insErr || !row) {
+            failures.push(`${label}: ${insErr?.message ?? 'could not save post'}`);
+            continue;
+          }
+          rowId = row.id;
         }
 
-        if (scheduleMode === 'now') {
-          const res = await publishPost(row.id);
+        // Posts that need approval are sent for approval in one call after every row is saved.
+        if (scheduleMode === 'now' && !usesApproval(scheduleMode, approval.needs)) {
+          const res = await publishPost(rowId);
           if (!res.success) { failures.push(`${label}: ${res.error ?? 'publish failed'} (see Failed Posts)`); continue; }
-        } else if (scheduleMode === 'queue') {
+        }
+        if (scheduleMode === 'queue') {
           const { error: linkErr } = await supabase.from('post_queue_items').insert({
             queue_id: selectedQueue,
             workspace_id: workspace?.id,
-            post_id: row.id,
+            post_id: rowId,
             content: finalContent,
             platform: acct.platform,
             position: nextPos++,
@@ -467,7 +553,12 @@ export default function ComposePage() {
           });
           if (linkErr) { failures.push(`${label}: scheduled but not linked to queue (${linkErr.message})`); continue; }
         }
+        savedIds.push(rowId);
         succeeded.push(acct.id);
+      }
+
+      if (usesApproval(scheduleMode, approval.needs) && savedIds.length > 0) {
+        submitError = await submitPostsForApproval(savedIds);
       }
     } catch (err: any) {
       // Every account before this one has an outcome, in order.
@@ -477,14 +568,27 @@ export default function ComposePage() {
       setPublishing(false);
     }
 
-    if (succeeded.length > 0) {
+    if (editedOk) {
+      setEditingPost(null);
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    if (submitError) {
+      // The drafts exist and stay. Posting never goes ahead without approval.
+      toast({
+        title: 'Saved as drafts, not sent for approval',
+        description: `${submitError} Your drafts are kept. Open Drafts and select Send for approval to try again.`,
+        variant: 'destructive',
+      });
+    } else if (succeeded.length > 0) {
       const worked = targets.filter((a) => succeeded.includes(a.id)).map(nameOf);
-      const when = scheduleMode === 'schedule' ? `Scheduled for ${new Date(scheduledAt).toLocaleString('en-IN')}`
+      const when = usesApproval(scheduleMode, approval.needs) ? 'Sent for approval'
+        : scheduleMode === 'schedule' ? `Scheduled for ${new Date(scheduledAt).toLocaleString('en-IN')}`
         : scheduleMode === 'queue' ? 'Added to queue'
         : scheduleMode === 'draft' ? 'Saved as draft' : 'Published';
+      const note = approvalNotice(scheduleMode, approval.needs);
       toast(failures.length > 0
         ? { ...partialResult(when, worked, failures), variant: 'destructive' }
-        : { title: `${when} (${succeeded.length} account${succeeded.length !== 1 ? 's' : ''})`, variant: 'success' });
+        : { title: `${when} (${succeeded.length} account${succeeded.length !== 1 ? 's' : ''})`, description: note ?? undefined, variant: 'success' });
     }
     if (failures.length > 0) {
       if (succeeded.length === 0) toast({ title: `${failures.length} failed`, description: failures.join('; '), variant: 'destructive' });
@@ -516,6 +620,9 @@ export default function ComposePage() {
   const mediaBlocked = scheduleMode !== 'draft' && Object.values(problems).some((v) => v.blocking.length > 0);
 
   const previewAccount = accounts.find((a) => a.platform === previewPlatform);
+  const pickerAccounts: PickerAccount[] = accounts.map((a) => ({
+    id: a.id, platform: a.platform, name: a.account_display_name, handle: a.account_username, connection_status: a.connection_status,
+  }));
 
   // Tells the user why the main button is disabled.
   const blockedReason = publishing ? ''
@@ -525,6 +632,7 @@ export default function ComposePage() {
     : textBlocked ? `Shorten the text to fit the limit: ${overLimitPlatforms.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}.`
     : mediaBlocked ? 'Fix the media problem shown in step 3.'
     : scheduleMode === 'queue' && !selectedQueue ? 'Choose a queue to continue.'
+    : workspace && !approval.ready ? 'Your role is still loading.'
     : '';
 
   const mediaNeededBy = scheduleMode === 'draft' ? [] : activePlatforms.filter((p) => MEDIA_REQUIRED_PLATFORMS.includes(p));
@@ -545,7 +653,6 @@ export default function ComposePage() {
             step={1}
             done={selectedAccounts.length > 0}
             title="Select accounts"
-            aside={selectedAccounts.length > 0 && <Badge variant="info">{selectedAccounts.length} selected</Badge>}
           >
             <GroupPicker
               workspaceId={workspace?.id}
@@ -560,33 +667,30 @@ export default function ComposePage() {
             />
             <LoadingSwap loading={!dataLoaded && (workspaceLoading || !!workspace)}
               skeleton={<div className="flex flex-wrap gap-2">{[40, 48, 36].map((w) => <Skeleton key={w} className={`h-11 rounded-lg ${w === 40 ? 'w-40' : w === 48 ? 'w-48' : 'w-36'}`} />)}</div>}>
-              {() => accounts.length === 0 ? (
+              {() => accountsError ? (
+                <div role="alert" className="flex flex-col items-start gap-3 rounded-lg bg-destructive-soft p-4 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+                  <p className="min-w-0 break-words">Could not load your accounts. {accountsError}</p>
+                  <Button variant="outline" onClick={() => { setDataLoaded(false); loadAccounts(); }}>Retry</Button>
+                </div>
+              ) : accounts.length === 0 ? (
                 <div className="flex flex-col items-start gap-4 rounded-lg bg-muted p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-sm text-muted-foreground">No connected accounts</p>
+                  <p className="text-sm text-muted-foreground">No accounts you can post to</p>
                   <Button variant="outline" asChild>
                     <Link href="/dashboard/accounts">Connect social accounts</Link>
                   </Button>
                 </div>
               ) : (
-                <div className="flex flex-wrap gap-2">
-                  {accounts.map((acct) => {
-                    const meta = PLATFORM_PUBLISH_CONFIG[acct.platform];
-                    const selected = selectedAccounts.includes(acct.id);
-                    const unhealthy = !!acct.connection_status && acct.connection_status !== 'connected';
-                    return (
-                      <button key={acct.id} disabled={unhealthy} title={unhealthy ? `Account ${acct.connection_status}. Reconnect on the Accounts page.` : undefined}
-                        aria-pressed={selected}
-                        onClick={() => { toggleAccount(acct.id); setPreviewPlatform(acct.platform); }}
-                        className={`flex min-h-11 max-w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors ${FOCUS} ${unhealthy ? 'cursor-not-allowed border-dashed border-border bg-muted text-muted-foreground' : selected ? 'border-primary bg-primary/10 text-foreground' : 'border-input text-foreground hover:border-accent-foreground/30 hover:bg-muted'}`}>
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: meta?.color ?? FALLBACK_COLOR }} aria-hidden="true" />
-                        <span className="min-w-0 truncate">{acct.account_display_name || acct.account_username}</span>
-                        <span className="shrink-0 text-xs font-normal text-muted-foreground">{meta?.label?.split(' ')[0]}</span>
-                        {unhealthy && <span className="shrink-0 text-xs font-semibold text-destructive">{acct.connection_status}</span>}
-                        {selected && <CheckCircle className="h-4 w-4 shrink-0 animate-pop text-primary" aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
-                </div>
+                <AccountPicker
+                  idPrefix="compose-accounts"
+                  accounts={pickerAccounts}
+                  selected={selectedAccounts}
+                  onChange={(ids, touched) => {
+                    const added = ids.find((id) => !selectedAccounts.includes(id)) ?? touched;
+                    setSelectedAccounts(ids);
+                    const target = accounts.find((x) => x.id === added) ?? accounts.find((x) => ids.includes(x.id));
+                    if (target) setPreviewPlatform(target.platform);
+                  }}
+                />
               )}
             </LoadingSwap>
           </Panel>
@@ -800,6 +904,13 @@ export default function ComposePage() {
                 <SlidingIndicator className="rounded-lg border border-primary bg-primary/10" />
               </div>
 
+              {approvalNotice(scheduleMode, approval.needs) && (
+                <p role="status" className="rounded-lg bg-info-soft p-3 text-sm text-info">{approvalNotice(scheduleMode, approval.needs)}</p>
+              )}
+              {editingPost && editResetsApproval(editingPost) && (
+                <Notice tone="warning">{RESET_NOTICE}</Notice>
+              )}
+
               {scheduleMode === 'schedule' && (
                 <div className="animate-fade-in space-y-4">
                   <div>
@@ -839,7 +950,7 @@ export default function ComposePage() {
           {/* Publish button: stays in reach while the form is scrolled */}
           <div className="sticky bottom-3 z-10 flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-float sm:flex-row sm:items-center sm:justify-between sm:px-6">
             {publishing ? (
-              <p className="min-w-0 text-sm text-muted-foreground">Publishing…</p>
+              <p className="min-w-0 text-sm text-muted-foreground">{usesApproval(scheduleMode, approval.needs) ? 'Sending…' : 'Publishing…'}</p>
             ) : blockedReason ? (
               <p id="compose-blocked-reason" className="min-w-0 text-sm text-muted-foreground">{blockedReason}</p>
             ) : (
@@ -851,16 +962,13 @@ export default function ComposePage() {
               aria-describedby={blockedReason ? 'compose-blocked-reason' : undefined}
               onClick={handlePublish}
               pending={publishing}
-              disabled={publishing || uploading || selectedAccounts.length === 0 || !content.trim() || textBlocked || mediaBlocked || (scheduleMode === 'queue' && !selectedQueue)}>
-              {scheduleMode === 'now' ? (
-                <><Send className="mr-2 h-5 w-5" aria-hidden="true" />{selectedAccounts.length > 0 ? `Publish to ${selectedAccounts.length} Account${selectedAccounts.length !== 1 ? 's' : ''}` : 'Publish'}</>
-              ) : scheduleMode === 'schedule' ? (
-                <><Calendar className="mr-2 h-5 w-5" aria-hidden="true" />Schedule post</>
-              ) : scheduleMode === 'queue' ? (
-                <><AlignLeft className="mr-2 h-5 w-5" aria-hidden="true" />Add to queue</>
-              ) : (
-                <><Save className="mr-2 h-5 w-5" aria-hidden="true" />Save as draft</>
-              )}
+              disabled={publishing || uploading || (!!workspace && !approval.ready) || selectedAccounts.length === 0 || !content.trim() || textBlocked || mediaBlocked || (scheduleMode === 'queue' && !selectedQueue)}>
+              {usesApproval(scheduleMode, approval.needs) ? <Send className="mr-2 h-5 w-5" aria-hidden="true" />
+                : scheduleMode === 'now' ? <Send className="mr-2 h-5 w-5" aria-hidden="true" />
+                : scheduleMode === 'schedule' ? <Calendar className="mr-2 h-5 w-5" aria-hidden="true" />
+                : scheduleMode === 'queue' ? <AlignLeft className="mr-2 h-5 w-5" aria-hidden="true" />
+                : <Save className="mr-2 h-5 w-5" aria-hidden="true" />}
+              {submitLabel(scheduleMode, approval.needs, selectedAccounts.length)}
             </Button>
           </div>
         </div>

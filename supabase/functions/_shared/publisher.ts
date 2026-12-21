@@ -6,6 +6,7 @@
 // directly, the scheduler through the finish_publishing_job RPC).
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { publishRefusal } from "./account_access.ts";
 import { decryptToken } from "./crypto.ts";
 import { getValidAccessToken, META_GRAPH_URL, ReconnectRequiredError } from "./tokens.ts";
 
@@ -1397,7 +1398,10 @@ export async function publishPost(admin: SupabaseClient, postId: string, opts: P
     const { data: account, error: accErr } = await admin
       .from("social_accounts").select("*").eq("id", post.social_account_id).maybeSingle();
     if (accErr) return fail("Could not load the account", true);
-    if (!account || account.user_id !== post.user_id) return fail("Connected account not found", false);
+    if (!account) return fail("Connected account not found", false);
+    // The final gate (ADR-007), before the token check: a token refresh is a network request too.
+    const refusal = await publishRefusal(admin, postId);
+    if (refusal) return fail(refusal.error, refusal.retryable);
     if (account.is_active === false) return fail("The account is disconnected", false, true);
     if (account.platform !== post.platform) return fail("The post platform does not match the account", false);
     accountId = account.id;
@@ -1422,6 +1426,9 @@ export async function publishPost(admin: SupabaseClient, postId: string, opts: P
       deadline: opts.deadline,
       beforeFinalCall: async () => {
         if (finalStarted) return;
+        // Uploads can take minutes: rights or approval may have been withdrawn meanwhile.
+        const refused = await publishRefusal(admin, postId);
+        if (refused) throw new PublishError(refused.error, refused.retryable);
         try {
           await opts.beforeFinalCall?.();
         } catch {

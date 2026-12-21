@@ -3,19 +3,23 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { WorkspaceProvider } from '@/lib/workspace-context';
+import { WorkspaceProvider, useWorkspace } from '@/lib/workspace-context';
 import { Sidebar } from '@/components/sidebar';
 import { Spinner } from '@/components/ux/spinner';
 
 function BillingShell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const { workspace, canDo, loading: workspaceLoading } = useWorkspace();
+  // Only the owner sees billing. A user without any workspace is the owner of their own plan.
+  const blocked = !workspaceLoading && !!workspace && !canDo('manage_billing');
 
   useEffect(() => {
     if (!loading && !user) router.replace('/login');
-  }, [user, loading, router]);
+    else if (!loading && blocked) router.replace('/dashboard');
+  }, [user, loading, blocked, router]);
 
-  if (loading) {
+  if (loading || (user && (workspaceLoading || blocked))) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-muted">
         <Spinner className="h-8 w-8" label="Loading" />

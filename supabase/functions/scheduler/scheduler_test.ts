@@ -40,6 +40,8 @@ interface World {
   failOn: (method: string, path: string) => boolean;
   network: () => Response | Promise<Response>;
   clock: number;
+  /** Answer of post_publish_refusal. */
+  refusal: string | null;
 }
 
 async function world(count = 1, over: Partial<World> = {}): Promise<{ w: World; account: Row }> {
@@ -74,6 +76,7 @@ async function world(count = 1, over: Partial<World> = {}): Promise<{ w: World; 
     failOn: () => false,
     network: () => Response.json({ data: { id: "tw1" } }, { status: 201 }),
     clock: 0,
+    refusal: null,
     ...over,
   };
   return { w, account };
@@ -109,6 +112,7 @@ async function run({ w, account }: { w: World; account: Row }, handler: Handler,
       return status;
     }
     if (name === "begin_publish_now") return true;
+    if (name === "post_publish_refusal") return w.refusal;
     if (name === "check_rate_limit") return { allowed: true };
     throw new Error(`unknown rpc ${name}`);
   };
@@ -256,4 +260,18 @@ Deno.test("publish now: works as before, and an interrupted final request is not
   const r = await now(dead);
   assertStringIncludes(r.error, "may already be live");
   assertEquals([dead.w.sent.length, dead.w.posts[0].status, dead.w.posts[0].metadata], [0, "failed", { keep: 1 }]);
+});
+
+Deno.test("scheduler and publish now: a post that may not be published is never sent", async () => {
+  const refusal = "This post needs approval first";
+  const planned = await world(1, { refusal });
+  await tick(planned);
+  assertEquals([planned.w.sent.length, planned.w.posts[0].status, planned.w.posts[0].error_message], [0, "failed", refusal]);
+
+  const direct = await world(1, { refusal });
+  const r = await now(direct);
+  assertEquals([r.success, r.error, r.retryable, direct.w.sent.length], [false, refusal, false, 0]);
+
+  const claim = await world(1, { refusal, failOn: (_m, path) => path === "rpc/begin_publish_now" });
+  assertEquals([await now(claim), claim.w.sent.length], [{ error: refusal }, 0]);
 });

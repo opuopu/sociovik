@@ -23,6 +23,8 @@ export interface PublishingPost {
   user_id: string;
   created_at: string;
   retry_count?: number;
+  approval_status?: 'none' | 'pending' | 'approved' | 'rejected' | null;
+  approval_note?: string | null;
 }
 
 export interface SocialAccount {

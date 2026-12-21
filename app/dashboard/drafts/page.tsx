@@ -18,6 +18,7 @@ import { MotionList } from '@/components/ux/motion-list';
 import { Spinner } from '@/components/ux/spinner';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { ContentCard, ContentAction, actionClass } from '@/components/content/content-card';
+import { PostDrafts } from '@/components/publish/post-drafts';
 
 interface Draft {
   id: string;
@@ -213,7 +214,7 @@ export default function DraftsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Drafts"
-        description={<>{drafts.length} draft{drafts.length !== 1 ? 's' : ''} · Auto-saves while editing</>}
+        description={<>{drafts.length} AI draft{drafts.length !== 1 ? 's' : ''} · Auto-saves while editing</>}
         actions={
           <>
             {selected.size > 0 && (
@@ -228,6 +229,9 @@ export default function DraftsPage() {
         }
       />
 
+      <PostDrafts />
+
+      <h2 className="mb-4 text-lg font-semibold text-foreground">AI drafts</h2>
       <div className="mb-6 flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

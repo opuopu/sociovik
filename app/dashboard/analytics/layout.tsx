@@ -1,3 +1,4 @@
+import { RouteGuard } from '@/components/route-guard';
 import { SectionTabs } from '@/components/shell/section-tabs';
 
 const TABS = [
@@ -10,9 +11,9 @@ const TABS = [
 
 export default function AnalyticsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <>
+    <RouteGuard require="view_analytics">
       <SectionTabs label="Analytics sections" tabs={TABS} />
       {children}
-    </>
+    </RouteGuard>
   );
 }

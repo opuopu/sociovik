@@ -1,3 +1,4 @@
+import { RouteGuard } from '@/components/route-guard';
 import { SectionTabs } from '@/components/shell/section-tabs';
 
 const TABS = [
@@ -16,9 +17,9 @@ const TABS = [
 
 export default function PublishLayout({ children }: { children: React.ReactNode }) {
   return (
-    <>
+    <RouteGuard require="create_content">
       <SectionTabs label="Publish hub sections" tabs={TABS} />
       {children}
-    </>
+    </RouteGuard>
   );
 }

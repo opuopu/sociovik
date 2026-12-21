@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
+import { editResetsApproval, RESET_NOTICE } from '@/lib/compose-plan';
 import { PLATFORM_PUBLISH_CONFIG, textLimitProblem, textWarning, type PublishingPost } from '@/lib/publish';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -194,7 +195,7 @@ export default function FailedPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit post</DialogTitle>
-            <DialogDescription>Change the text, save it, then select Retry.</DialogDescription>
+            <DialogDescription>Change the text, save it, then select Retry.{editing && editResetsApproval(editing) ? ` ${RESET_NOTICE}` : ''}</DialogDescription>
           </DialogHeader>
           <div>
             <Textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={8} aria-label="Post text"

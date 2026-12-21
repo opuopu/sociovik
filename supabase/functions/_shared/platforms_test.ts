@@ -41,6 +41,7 @@ async function makeAdmin(platform: string, post: Row, accountExtra: Row = {}) {
   };
   const updates: Row[] = [];
   const admin = {
+    rpc: () => Promise.resolve({ data: null, error: null }), // post_publish_refusal: allowed
     from(table: string) {
       return {
         select: () => ({
