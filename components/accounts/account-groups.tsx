@@ -109,10 +109,12 @@ export function AccountGroups() {
     setDeletePending(true);
     let done = 0;
     let err: string | null = null;
+    // Each group goes through the same delete function, so the database checks the rights of each one.
+    // A group that cannot be deleted does not stop the others.
     for (const g of deleting) {
-      err = await deleteAccountGroup(g.id).catch((e: any) => e?.message ?? 'Request failed');
-      if (err) break;
-      done += 1;
+      const e = await deleteAccountGroup(g.id).catch((x: any) => x?.message ?? 'Request failed');
+      if (e) err = err ?? `${g.name}: ${e}`;
+      else done += 1;
     }
     setDeletePending(false);
     if (err) {
@@ -173,10 +175,10 @@ export function AccountGroups() {
                 placeholder="Search groups" aria-label="Search groups" className="h-10 pl-9" />
             </div>
             <Select value={sort} onValueChange={(v) => setSort(v as 'name' | 'size')}>
-              <SelectTrigger aria-label="Sort groups" className="h-10 sm:w-48"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Sort groups" className="h-10 sm:w-64"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="name">Sort by name</SelectItem>
-                <SelectItem value="size">Sort by size</SelectItem>
+                <SelectItem value="size">Sort by number of accounts</SelectItem>
               </SelectContent>
             </Select>
           </div>

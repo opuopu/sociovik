@@ -20,6 +20,11 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+const POST_PAGES: NavItem[] = [
+  { href: '/dashboard/publish/posts',  label: 'All posts', require: 'create_content' },
+  { href: '/dashboard/publish/import', label: 'Bulk import', require: 'create_content' },
+];
+
 const DASHBOARD: NavGroup = {
   label: 'Overview',
   icon: LayoutDashboard,
@@ -41,6 +46,7 @@ const PUBLISHING: NavGroup = {
   items: [
     { href: '/dashboard/schedule',  label: 'Calendar' },
     { href: '/dashboard/publish',   label: 'Publish hub', require: 'create_content' },
+    ...POST_PAGES,
     { href: '/dashboard/approvals', label: 'Approvals', also: '/dashboard/collaboration/approvals' },
   ],
 };
@@ -75,6 +81,7 @@ const NAV_MASTER_ADMIN: NavGroup[] = [
       { href: '/dashboard/library',  label: 'Content', require: 'view_library' },
       { href: '/dashboard/accounts', label: 'Social accounts' },
       { href: '/dashboard/publish',  label: 'Publish hub', require: 'create_content' },
+      ...POST_PAGES,
     ],
   },
   INSIGHTS,
@@ -152,6 +159,7 @@ const NAV_CONTENT_CREATOR: NavGroup[] = [
     items: [
       { href: '/dashboard/projects',                label: 'Projects' },
       { href: '/dashboard/schedule',                label: 'Calendar' },
+      ...POST_PAGES,
       { href: '/dashboard/media',                   label: 'Media library' },
       { href: '/dashboard/collaboration/approvals', label: 'Client links' },
       { href: '/dashboard/inbox',                   label: 'Inbox', require: 'view_inbox' },
@@ -171,6 +179,7 @@ const NAV_CLIENT: NavGroup[] = [
       { href: '/dashboard/inbox',     label: 'Inbox', require: 'view_inbox' },
       { href: '/dashboard/library',   label: 'Content', require: 'view_library' },
       { href: '/dashboard/publish',   label: 'Publish hub', require: 'create_content' },
+      ...POST_PAGES,
     ],
   },
   INSIGHTS,
@@ -206,12 +215,14 @@ export interface TopBarAccess {
   noWorkspace?: boolean;
   /** The member may create posts (canDo('create_content')). */
   canCreate: boolean;
+  /** A client who writes or approves posts, or connects accounts, gets news about them. */
+  getsNews?: boolean;
 }
 
 /** Which links the top bar shows. An unknown role gets none of them. */
 export function getTopBarLinks(role: WorkspaceRole | null, access: TopBarAccess) {
   return {
-    notifications:     role !== null && role !== 'master_admin' && role !== 'client',
+    notifications:     role !== null && (role !== 'client' || access.getsNews === true),
     billing:           access.noWorkspace === true || (role !== null && access.isOwner),
     createPost:        role !== null && access.canCreate,
     workspaceSettings: role === 'admin' || role === 'master_admin',

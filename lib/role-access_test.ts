@@ -42,7 +42,7 @@ Deno.test('platform pages are in the master admin menu only', () => {
 Deno.test('top bar links follow the role', () => {
   const show = (notifications, billing, createPost, workspaceSettings) => ({ notifications, billing, createPost, workspaceSettings });
   const as = (isOwner, role, permissions = []) => ({ isOwner, canCreate: memberCan(role, { permissions, isOwner }, 'create_content') });
-  assert.deepEqual(getTopBarLinks('master_admin', as(true, 'master_admin')), show(false, true, true, true));
+  assert.deepEqual(getTopBarLinks('master_admin', as(true, 'master_admin')), show(true, true, true, true));
   assert.deepEqual(getTopBarLinks('admin', as(true, 'admin')), show(true, true, true, true));
   assert.deepEqual(getTopBarLinks('admin', as(false, 'admin')), show(true, false, true, true));
   assert.deepEqual(getTopBarLinks('manager', as(false, 'manager')), show(true, false, true, false));

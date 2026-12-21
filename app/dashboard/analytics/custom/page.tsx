@@ -123,7 +123,9 @@ function WidgetPreview({ widget, posts, accounts, ready }: { widget: Widget; pos
           <TrendingUp className="h-5 w-5" style={{ color }} />
         </div>
         <div>
-          <p className="text-2xl font-bold tabular-nums text-foreground">{value === null ? 'n/a' : formatMetric(value)}</p>
+          {value === null
+            ? <p className="text-sm font-medium text-muted-foreground">No data yet</p>
+            : <p className="text-2xl font-bold tabular-nums text-foreground">{formatMetric(value)}</p>}
           <p className="text-sm text-muted-foreground">{METRIC_LABEL[widget.metric]}{widget.metric === 'followers' ? '' : ' (30 days)'}</p>
         </div>
       </div>
@@ -265,7 +267,7 @@ export default function CustomDashboardsPage() {
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Custom dashboards"
-        description="Build analytics views from your posts and connected accounts"
+        description="Build analytics views from the posts and accounts you can use"
         actions={
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-1.5 h-4 w-4" /> New Dashboard

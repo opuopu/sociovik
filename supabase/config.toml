@@ -33,3 +33,11 @@ verify_jwt = true
 # User calls check the login in code; the cron job that collects finished files sends x-cron-secret.
 [functions.ai-generate]
 verify_jwt = false
+
+# Called by Meta, which sends no JWT; checks the X-Hub-Signature-256 header.
+[functions.meta-webhook]
+verify_jwt = false
+
+# The user actions check the JWT in code; the cron job sends x-cron-secret.
+[functions.social-inbox]
+verify_jwt = false

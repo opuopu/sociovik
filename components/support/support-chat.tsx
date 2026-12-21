@@ -1,0 +1,91 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { MessageCircle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ToastAction } from '@/components/ui/toast';
+import { toast } from '@/hooks/use-toast';
+import { useAuth } from '@/lib/auth-context';
+import { callEdge } from '@/lib/social';
+import { cn } from '@/lib/utils';
+import { createSupportChat, pageBrowser, readChatConfig, type ChatIdentity } from '@/lib/support-chat';
+
+// One chat for the whole site: the widget script cannot be loaded twice.
+const chat = createSupportChat({
+  config: readChatConfig(process.env.NEXT_PUBLIC_TAWK_PROPERTY_ID, process.env.NEXT_PUBLIC_TAWK_WIDGET_ID),
+  browser: pageBrowser,
+  getIdentity: async () => {
+    const { email, hash, name, error } = await callEdge<Partial<ChatIdentity>>('support-identity', {});
+    return !error && email && hash ? { email, hash, name } : null;
+  },
+});
+
+/** Runs once the page has loaded and the browser has nothing else to do. Returns a cancel function. */
+function whenIdle(run: () => void): () => void {
+  let cancel = () => {};
+  const wait = () => {
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(run, { timeout: 5000 });
+      cancel = () => window.cancelIdleCallback(id);
+    } else {
+      const id = window.setTimeout(run, 2000);
+      cancel = () => window.clearTimeout(id);
+    }
+  };
+  if (document.readyState === 'complete') {
+    wait();
+  } else {
+    window.addEventListener('load', wait, { once: true });
+    cancel = () => window.removeEventListener('load', wait);
+  }
+  return () => cancel();
+}
+
+/**
+ * Support chat for the page it is on. Large screens get the floating bubble. Small screens get
+ * this button at the end of the page instead, because a bubble would cover the bottom buttons.
+ */
+export function SupportChat({ className }: { className?: string }) {
+  const { user, loading } = useAuth();
+  const userId = user?.id ?? null;
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const small = window.matchMedia('(max-width: 1023px)');
+    const update = () => chat.setCompact(small.matches);
+    update();
+    small.addEventListener('change', update);
+    const stopReady = chat.subscribe(() => setReady(chat.isReady()));
+    const stopReplies = chat.onReply(() => {
+      toast({
+        title: 'Support has replied',
+        action: <ToastAction altText="Open the support chat" onClick={chat.open}>Open chat</ToastAction>,
+      });
+    });
+    return () => {
+      small.removeEventListener('change', update);
+      stopReady();
+      stopReplies();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    const cancel = whenIdle(() => { chat.enter(userId); });
+    return () => {
+      cancel();
+      chat.leave();
+    };
+  }, [loading, userId]);
+
+  if (!ready) return null;
+
+  return (
+    <div className={cn('flex justify-center lg:hidden', className)}>
+      <Button type="button" variant="outline" onClick={chat.open}>
+        <MessageCircle className="mr-2 h-4 w-4" aria-hidden="true" />
+        Chat with support
+      </Button>
+    </div>
+  );
+}

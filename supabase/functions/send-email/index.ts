@@ -22,6 +22,7 @@ import {
   type SendOutcome,
   sendWithResend,
 } from "./email.ts";
+import { type PerformanceFigures, performanceReportEmail, performanceReportUrl } from "../_shared/report_email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -200,6 +201,8 @@ async function runDue(admin: SupabaseClient): Promise<Response> {
         name: string;
         recipients: string[] | null;
         run_at: string;
+        /** Set for a schedule made from a template. Others have the post counts below. */
+        performance?: PerformanceFigures;
         period_start: string;
         period_end: string;
         figures: ReportFigures;
@@ -221,15 +224,15 @@ async function runDue(admin: SupabaseClient): Promise<Response> {
         }
         if (claim.state !== "claimed") continue;
         const unsubscribe = unsubscribeUrl(claim);
+        const common = { reportName: report.name, workspaceName: name, unsubscribeUrl: unsubscribe };
         const result = await deliver(admin, claim, () =>
-          reportEmail({
-            reportName: report.name,
-            workspaceName: name,
-            periodStart: report.period_start,
-            periodEnd: report.period_end,
-            figures: report.figures,
-            unsubscribeUrl: unsubscribe,
-          }), unsubscribe);
+          report.performance
+            ? performanceReportEmail({
+              ...common,
+              figures: report.performance,
+              reportUrl: performanceReportUrl(APP_URL, report.id, report.performance),
+            })
+            : reportEmail({ ...common, periodStart: report.period_start, periodEnd: report.period_end, figures: report.figures }), unsubscribe);
         if (result.outcome === "refused") {
           refused = true;
           complete = false;

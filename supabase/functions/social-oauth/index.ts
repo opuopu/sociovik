@@ -4,10 +4,11 @@ import {
   AccessError, authorizeConnect, type ConnectRequest, disconnectAccount, findConnectTarget, optionalId, saveConnection,
 } from "../_shared/account_access.ts";
 import { encryptToken } from "../_shared/crypto.ts";
+import { metaScopes, setUpInbox } from "../_shared/inbox_meta.ts";
 import {
   boardOnConnect, fetchPinterestProfile, fetchTikTokProfile, listPinterestBoards, pinterestBoards, PINTEREST_SCOPE, TIKTOK_SCOPE,
 } from "../_shared/pinterest_tiktok.ts";
-import { expiresAtFromSeconds, META_DIALOG_URL, META_GRAPH_URL, META_SCOPES } from "../_shared/tokens.ts";
+import { expiresAtFromSeconds, META_DIALOG_URL, META_GRAPH_URL } from "../_shared/tokens.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -48,7 +49,7 @@ function getPlatformConfig(platform: string) {
         tokenUrl: `${META_GRAPH_URL}/oauth/access_token`,
         clientId: Deno.env.get("FACEBOOK_APP_ID") ?? "",
         clientSecret: Deno.env.get("FACEBOOK_APP_SECRET") ?? "",
-        scope: platform === "instagram" ? META_SCOPES.instagram : META_SCOPES.facebook,
+        scope: metaScopes(platform),
       };
     case "linkedin":
       return {
@@ -384,6 +385,13 @@ Deno.serve(async (req: Request) => {
       }
 
       const saved = await saveConnection(db, request, existing, accountData, brand_id ?? null);
+
+      if (platform === "facebook" || platform === "instagram") {
+        await setUpInbox(db, {
+          accountId: saved.id, platform, pageId: profile.page_id ?? "",
+          userToken: result.accessToken, pageToken: String(result.extra?.page_access_token ?? ""),
+        });
+      }
 
       const done = new URLSearchParams({ connected: platform });
       if (request.workspaceId) done.set("shared", saved.shared ? "1" : "0");

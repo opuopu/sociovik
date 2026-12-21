@@ -1,15 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, Save } from 'lucide-react';
+import { AlertCircle, BookmarkPlus, Check, Info, Save } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { listAccountGroups, type AccountGroup } from '@/lib/account-groups';
 import { toDateInput } from '@/lib/real-analytics';
 import {
-  CUSTOM_SECTIONS, buildPostRows, buildProfileRows, buildReportData, columnsFor, fetchAllPages, resolvePeriod, selectAccounts,
-  type AccountSelection, type CustomSection, type PerformanceReportData, type PeriodKind, type PostRow, type ProfileRow,
-  type ReportAccountRow, type ReportFormat, type ReportKind, type ReportPostSource,
+  CUSTOM_SECTIONS, RELATIVE_PERIODS, buildPostRows, buildProfileRows, buildReportData, columnsFor, fetchAllPages, resolvePeriod, selectAccounts,
+  type AccountSelection, type CustomSection, type PerformanceReportData, type PeriodInput, type PeriodKind, type PostRow, type ProfileRow,
+  type RelativePeriod, type ReportAccountRow, type ReportFormat, type ReportKind, type ReportPostSource, type ReportSettings,
 } from '@/lib/performance-report';
+import { missingChoices, relativeFor, type BuilderStart } from '@/lib/report-templates';
+import { SaveTemplateDialog } from '@/components/reports/report-templates';
 import { AnalyticsSkeleton, platformLabel } from '@/components/analytics/analytics-shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -78,26 +80,33 @@ export interface PerformanceReportBuilderProps {
   userId: string;
   canManage: boolean;
   onSaved: () => void;
+  // Read once. Give the component a new key to open other settings.
+  start?: BuilderStart | null;
+  onTemplateSaved: () => void;
 }
 
-export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSaved }: PerformanceReportBuilderProps) {
+export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSaved, start: opened, onTemplateSaved }: PerformanceReportBuilderProps) {
   const now = new Date();
-  const [kind, setKind] = useState<ReportKind>('post');
-  const [format, setFormat] = useState<ReportFormat>('tabular');
-  const [periodKind, setPeriodKind] = useState<PeriodKind>('monthly');
-  const [month, setMonth] = useState(() => toDateInput(now).slice(0, 7));
-  const [quarter, setQuarter] = useState(() => Math.floor(now.getMonth() / 3) + 1);
-  const [year, setYear] = useState(now.getFullYear());
-  const [start, setStart] = useState(() => toDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29)));
-  const [end, setEnd] = useState(() => toDateInput(now));
-  const [sel, setSel] = useState<AccountSelection>({ mode: 'all', platforms: [], groupIds: [], accountIds: [] });
+  const [kind, setKind] = useState<ReportKind>(opened?.settings.kind ?? 'post');
+  const [format, setFormat] = useState<ReportFormat>(opened?.settings.format ?? 'tabular');
+  const [columns, setColumns] = useState<string[]>(() => opened?.settings.columns ?? columnsFor('post').map((c) => c.id));
+  const openedPeriod: PeriodInput | null = opened ? (opened.period ?? { kind: 'relative', relative: opened.settings.period }) : null;
+  const [periodKind, setPeriodKind] = useState<PeriodKind>(openedPeriod?.kind ?? 'monthly');
+  const [relative, setRelative] = useState<RelativePeriod>(openedPeriod?.relative ?? opened?.settings.period ?? 'last_month');
+  const [month, setMonth] = useState(() => openedPeriod?.month ?? toDateInput(now).slice(0, 7));
+  const [quarter, setQuarter] = useState(() => openedPeriod?.quarter ?? Math.floor(now.getMonth() / 3) + 1);
+  const [year, setYear] = useState(openedPeriod?.year ?? now.getFullYear());
+  const [start, setStart] = useState(() => openedPeriod?.start ?? toDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29)));
+  const [end, setEnd] = useState(() => openedPeriod?.end ?? toDateInput(now));
+  const [sel, setSel] = useState<AccountSelection>(opened?.settings.accounts ?? { mode: 'all', platforms: [], groupIds: [], accountIds: [] });
   const [accountFilter, setAccountFilter] = useState('');
-  const [name, setName] = useState('');
-  const [logo, setLogo] = useState('');
-  const [color, setColor] = useState('#2563eb');
-  const [brandName, setBrandName] = useState('');
-  const [notes, setNotes] = useState('');
-  const [sections, setSections] = useState<CustomSection[]>([...CUSTOM_SECTIONS]);
+  const [name, setName] = useState(opened?.name ?? '');
+  const [logo, setLogo] = useState(opened?.settings.branding.logo ?? '');
+  const [color, setColor] = useState(opened?.settings.branding.color ?? '#2563eb');
+  const [brandName, setBrandName] = useState(opened?.settings.branding.name ?? '');
+  const [notes, setNotes] = useState(opened?.settings.branding.notes ?? '');
+  const [sections, setSections] = useState<CustomSection[]>(() => opened?.settings.sections ?? [...CUSTOM_SECTIONS]);
+  const [templateOpen, setTemplateOpen] = useState(false);
 
   // Accounts and groups to choose from.
   const [options, setOptions] = useState<{ accounts: ReportAccountRow[]; groups: AccountGroup[] } | null>(null);
@@ -132,11 +141,19 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
 
   useEffect(() => { loadOptions(); }, [loadOptions]);
 
-  const period = useMemo(
-    () => resolvePeriod({ kind: periodKind, month, quarter, year, start, end }),
-    [periodKind, month, quarter, year, start, end],
-  );
-  const years = useMemo(() => Array.from({ length: 6 }, (_, i) => now.getFullYear() - i), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const periodInput = useMemo<PeriodInput>(() => {
+    if (periodKind === 'relative') return { kind: periodKind, relative };
+    if (periodKind === 'monthly') return { kind: periodKind, month };
+    if (periodKind === 'quarterly') return { kind: periodKind, quarter, year };
+    if (periodKind === 'yearly') return { kind: periodKind, year };
+    return { kind: periodKind, start, end };
+  }, [periodKind, relative, month, quarter, year, start, end]);
+  const period = useMemo(() => resolvePeriod(periodInput), [periodInput]);
+  const settings: ReportSettings = {
+    kind, format, columns, sections, accounts: sel, period: relativeFor(periodInput), branding: { logo, color, name: brandName.trim(), notes },
+  };
+  // A cloned report can be of a year that is not among the last six.
+  const years = useMemo(() => Array.from(new Set([...Array.from({ length: 6 }, (_, i) => now.getFullYear() - i), year])).sort((a, b) => b - a), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const platforms = useMemo(() => Array.from(new Set((options?.accounts ?? []).map((a) => a.platform))).sort(), [options]);
   const visibleAccounts = useMemo(() => {
@@ -144,6 +161,7 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
     return (options?.accounts ?? []).filter((a) => !q || `${a.name ?? ''} ${a.username ?? ''} ${a.platform}`.toLowerCase().includes(q));
   }, [options, accountFilter]);
 
+  const missing = options ? missingChoices(sel, options.accounts.map((a) => a.id), options.groups.map((g) => g.id)) : 0;
   const selectionReady =
     sel.mode === 'all' || (sel.mode === 'platform' && sel.platforms.length > 0) ||
     (sel.mode === 'groups' && sel.groupIds.length > 0) || (sel.mode === 'accounts' && sel.accountIds.length > 0);
@@ -156,7 +174,7 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
   }, [sel, options]);
 
   const generate = async () => {
-    if (!period || !selectionReady) return;
+    if (!period || !selectionReady || columns.length === 0) return;
     const id = ++run.current;
     setRunning(true);
     setError(null);
@@ -184,10 +202,10 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
       const posts = buildPostRows(paged.rows, accounts);
       const data = buildReportData({
         kind, format, name: name.trim(), period, scope: scopeText(), accounts, posts,
-        columns: columnsFor(kind).map((c) => c.id),
-        branding: { logo, color, name: brandName.trim(), notes },
-        sections,
+        columns, branding: settings.branding, sections,
       });
+      data.settings = settings;
+      data.period_input = periodInput;
       setResult({ data, allRows: kind === 'post' ? posts : buildProfileRows(accounts, posts) });
     } catch (e) {
       if (id === run.current) setError(e instanceof Error ? e.message : 'The report could not be made');
@@ -195,6 +213,14 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
       if (id === run.current) { setRunning(false); setProgress(''); }
     }
   };
+
+  // The link in a scheduled email opens the finished report.
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (!opened?.autoRun || !options || autoRan.current) return;
+    autoRan.current = true;
+    generate();
+  }, [options]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     if (!result) return;
@@ -234,13 +260,16 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
       <div className="space-y-5 lg:col-span-2">
+        {opened?.notice && (
+          <p role="status" className="flex items-start gap-2 rounded-lg bg-info-soft p-3 text-sm text-info"><Info className="mt-0.5 h-4 w-4 flex-shrink-0" />{opened.notice}</p>
+        )}
         {optionsError && <p role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning">{optionsError}</p>}
         <Card>
           <CardHeader className="border-b border-border px-5 py-4"><CardTitle>Report</CardTitle></CardHeader>
           <CardContent className="space-y-4 p-5">
             <div>
               <Label>What to report</Label>
-              <Choice label="Report type" value={kind} onChange={(v) => setKind(v as ReportKind)}
+              <Choice label="Report type" value={kind} onChange={(v) => { if (v !== kind) { setKind(v as ReportKind); setColumns(columnsFor(v as ReportKind).map((c) => c.id)); } }}
                 options={[{ id: 'post', label: 'Post performance' }, { id: 'profile', label: 'Profile performance' }]} />
             </div>
             <div>
@@ -252,6 +281,15 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
               <Label htmlFor="pr-name">Report name (needed to save)</Label>
               <Input id="pr-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="December post performance" className="h-10" />
             </div>
+            <fieldset>
+              <legend className="mb-1 text-sm font-medium text-foreground">Figures and columns</legend>
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2">
+                {columnsFor(kind).map((c) => (
+                  <Check1 key={c.id} checked={columns.includes(c.id)} onChange={() => setColumns(toggle(columns, c.id))}>{c.label}</Check1>
+                ))}
+              </div>
+              {columns.length === 0 && <p className="px-2 text-sm text-destructive">Choose at least one.</p>}
+            </fieldset>
           </CardContent>
         </Card>
 
@@ -259,7 +297,13 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
           <CardHeader className="border-b border-border px-5 py-4"><CardTitle>Period</CardTitle></CardHeader>
           <CardContent className="space-y-4 p-5">
             <Choice label="Period" value={periodKind} onChange={(v) => setPeriodKind(v as PeriodKind)}
-              options={[{ id: 'monthly', label: 'Monthly' }, { id: 'quarterly', label: 'Quarterly' }, { id: 'yearly', label: 'Yearly' }, { id: 'custom', label: 'Custom dates' }]} />
+              options={[{ id: 'relative', label: 'Recent' }, { id: 'monthly', label: 'Monthly' }, { id: 'quarterly', label: 'Quarterly' }, { id: 'yearly', label: 'Yearly' }, { id: 'custom', label: 'Custom dates' }]} />
+            {periodKind === 'relative' && (
+              <Select value={relative} onValueChange={(v) => setRelative(v as RelativePeriod)}>
+                <SelectTrigger className="h-10" aria-label="Recent period"><SelectValue /></SelectTrigger>
+                <SelectContent>{RELATIVE_PERIODS.map((p) => <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>)}</SelectContent>
+              </Select>
+            )}
             {periodKind === 'monthly' && (
               <div><Label htmlFor="pr-month">Month</Label><input id="pr-month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={inputCls} /></div>
             )}
@@ -336,6 +380,9 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
                 </div>
               </div>
             )}
+            {missing > 0 && (
+              <p role="status" className="text-sm text-warning">{missing} chosen {sel.mode === 'groups' ? 'group' : 'account'}{missing === 1 ? ' is' : 's are'} not available to you and will be left out.</p>
+            )}
             {!selectionReady && <p className="text-sm text-muted-foreground">Choose at least one to continue.</p>}
           </CardContent>
         </Card>
@@ -369,9 +416,18 @@ export function PerformanceReportBuilder({ workspaceId, userId, canManage, onSav
           </Card>
         )}
 
-        <Button className="h-11 w-full" onClick={generate} pending={running} disabled={!period || !selectionReady}>
-          Create report
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button className="h-11 flex-1" onClick={generate} pending={running} disabled={!period || !selectionReady || columns.length === 0}>
+            Create report
+          </Button>
+          <Button variant="outline" className="h-11 flex-1" onClick={() => setTemplateOpen(true)} disabled={!selectionReady || columns.length === 0}>
+            <BookmarkPlus className="mr-1.5 h-4 w-4" /> Save as template
+          </Button>
+        </div>
+        {templateOpen && (
+          <SaveTemplateDialog workspaceId={workspaceId} userId={userId} settings={settings} suggestedName={name}
+            onClose={() => setTemplateOpen(false)} onSaved={() => { setTemplateOpen(false); onTemplateSaved(); }} />
+        )}
       </div>
 
       <div className="space-y-4 lg:col-span-3">

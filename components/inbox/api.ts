@@ -1,0 +1,85 @@
+import { supabase } from '@/lib/supabase';
+import {
+  type Cursor, type InboxAccount, type InboxConversation, type InboxFilters, type InboxMessage,
+  filtersToJson, isMissingFunction,
+} from '@/lib/inbox';
+
+// Every call goes through a database function of ADR-008. There is no direct table write here.
+
+export interface Result<T> { data: T | null; error: string | null; missing: boolean }
+
+type Err = { code?: string; message?: string; name?: string } | null;
+const fail = <T,>(e: Err): Result<T> => ({ data: null, error: e?.message || 'Something went wrong', missing: isMissingFunction(e) });
+const ok = <T,>(data: T): Result<T> => ({ data, error: null, missing: false });
+
+export async function listAccounts(workspaceId: string): Promise<Result<InboxAccount[]>> {
+  const { data, error } = await supabase.rpc('list_inbox_accounts', { p_workspace_id: workspaceId });
+  return error ? fail(error) : ok((data ?? []) as InboxAccount[]);
+}
+
+export async function listConversations(
+  workspaceId: string, filters: InboxFilters, limit: number, cursor: Cursor,
+): Promise<Result<InboxConversation[]>> {
+  const { data, error } = await supabase.rpc('list_inbox_conversations', {
+    p_workspace_id: workspaceId,
+    p_filters: filtersToJson(filters),
+    p_limit: limit,
+    p_before: cursor.before,
+    p_before_id: cursor.before_id,
+  });
+  return error ? fail(error) : ok((data ?? []) as InboxConversation[]);
+}
+
+export async function listMessages(conversationId: string, limit: number, cursor: Cursor): Promise<Result<InboxMessage[]>> {
+  const { data, error } = await supabase.rpc('list_inbox_messages', {
+    p_conversation_id: conversationId, p_limit: limit, p_before: cursor.before, p_before_id: cursor.before_id,
+  });
+  return error ? fail(error) : ok((data ?? []) as InboxMessage[]);
+}
+
+export async function updateConversation(id: string, changes: Record<string, unknown>): Promise<string | null> {
+  const { error } = await supabase.rpc('update_inbox_conversation', { p_conversation_id: id, p_changes: changes });
+  return error?.message ?? null;
+}
+
+export async function addNote(id: string, content: string): Promise<Result<string>> {
+  const { data, error } = await supabase.rpc('add_inbox_note', { p_conversation_id: id, p_content: content });
+  return error ? fail(error) : ok(data as string);
+}
+
+/** The same request id gives the same message, so this can be repeated after a network error. */
+export async function queueReply(id: string, requestId: string, content: string, replyTo: string | null): Promise<Result<string>> {
+  const { data, error } = await supabase.rpc('queue_inbox_reply', {
+    p_conversation_id: id, p_request_id: requestId, p_content: content, p_reply_to: replyTo,
+  });
+  return error ? fail(error) : ok(data as string);
+}
+
+export async function resolveReply(messageId: string, action: 'retry' | 'mark_sent'): Promise<string | null> {
+  const { error } = await supabase.rpc('resolve_inbox_reply', { p_message_id: messageId, p_action: action });
+  return error?.message ?? null;
+}
+
+/** Asks the edge function to send one queued message. An error here is not fatal: the message stays queued and the cron picks it up. */
+export async function sendMessage(messageId: string): Promise<string | null> {
+  const { error } = await supabase.functions.invoke('social-inbox', { body: { action: 'send', message_id: messageId } });
+  return error?.message ?? null;
+}
+
+export async function deleteConversation(id: string): Promise<string | null> {
+  const { error } = await supabase.rpc('delete_inbox_conversation', { p_conversation_id: id });
+  return error?.message ?? null;
+}
+
+export interface SavedReply { id: string; name: string; content: string }
+
+// Saved replies stay per workspace and are plain reads of their own table.
+export async function listSavedReplies(workspaceId: string): Promise<Result<SavedReply[]>> {
+  const { data, error } = await supabase
+    .from('inbox_saved_replies')
+    .select('id, name, content')
+    .eq('workspace_id', workspaceId)
+    .order('name')
+    .limit(200);
+  return error ? fail(error) : ok((data ?? []) as SavedReply[]);
+}

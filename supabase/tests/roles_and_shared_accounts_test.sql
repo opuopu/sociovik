@@ -498,7 +498,7 @@ BEGIN
       ['client', '0d', '0 0'], ['client with options', '1d', '1 1'], ['suspended', '0e', '0 0'], ['outsider', '0f', '0 0']] LOOP
     PERFORM pg_temp.expect('inbox and media: ' || who[1], who[2], who[3], 'SELECT (SELECT count(*) FROM inbox_labels WHERE workspace_id = ''#f1'') || '' '' || (SELECT count(*) FROM media_library WHERE workspace_id = ''#f1'')');
   END LOOP;
-  PERFORM pg_temp.expect('inbox: no write without the option', '0c', 'rls', 'INSERT INTO inbox_labels (workspace_id, name) VALUES (''#f1'', ''x'') RETURNING name');
+  PERFORM pg_temp.expect('inbox: no write without the option', '0c', 'rls', 'INSERT INTO inbox_saved_replies (workspace_id, name, content) VALUES (''#f1'', ''x'', ''y'') RETURNING name');
   PERFORM pg_temp.expect('media: the composer can still upload', '0c', 'mine', 'INSERT INTO media_library (workspace_id, name, file_url, file_type, uploaded_by) VALUES (''#f1'', ''mine'', ''u'', ''image'', ''#0c'') RETURNING name');
   PERFORM pg_temp.expect('media: not in the name of another person', '0c', 'rls', 'INSERT INTO media_library (workspace_id, name, file_url, file_type, uploaded_by) VALUES (''#f1'', ''x'', ''u'', ''image'', ''#0a'') RETURNING name');
   PERFORM pg_temp.expect('library: without the option', '0c', 'rls', 'INSERT INTO ai_content_library (user_id, workspace_id, title, content) VALUES (''#0c'', ''#f1'', ''t'', ''c'') RETURNING title');

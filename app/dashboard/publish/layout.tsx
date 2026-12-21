@@ -3,7 +3,9 @@ import { SectionTabs } from '@/components/shell/section-tabs';
 
 const TABS = [
   { href: '/dashboard/publish',             label: 'Planner' },
+  { href: '/dashboard/publish/posts',       label: 'All posts' },
   { href: '/dashboard/publish/compose',     label: 'Compose' },
+  { href: '/dashboard/publish/import',      label: 'Bulk import' },
   { href: '/dashboard/schedule',            label: 'Calendar' },
   { href: '/dashboard/drafts',              label: 'Drafts' },
   { href: '/dashboard/publish/queue',       label: 'Queue' },

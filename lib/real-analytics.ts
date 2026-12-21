@@ -1,4 +1,4 @@
-// Real analytics built only from publishing_posts and social_accounts rows.
+// Real analytics built only from rows of rpc('analytics_posts') and rpc('analytics_accounts').
 // All functions are pure: they take rows in and return plain data.
 
 import type { DateRange } from '@/lib/analytics';
@@ -7,39 +7,30 @@ export type PostStatus = 'draft' | 'scheduled' | 'publishing' | 'published' | 'f
 
 export interface PostRow {
   id: string;
-  user_id: string;
-  workspace_id: string | null;
   social_account_id: string | null;
   platform: string;
   content: string | null;
   title: string | null;
   content_type: string | null;
   hashtags: string[] | null;
-  media_urls: string[] | null;
   status: PostStatus | string;
   scheduled_at: string | null;
   published_at: string | null;
+  failed_at: string | null; // the last try of a failed post
   created_at: string;
   external_permalink: string | null;
 }
 
 export interface AccountRow {
   id: string;
-  user_id: string;
   platform: string;
   account_display_name: string | null;
   account_username: string | null;
-  followers_count: number | null;
-  posts_count: number | null;
+  followers_count: number | null; // null: no count from the network yet
   connection_status: string | null;
   is_active: boolean | null;
   last_synced_at: string | null;
 }
-
-export const POST_COLUMNS =
-  'id,user_id,workspace_id,social_account_id,platform,content,title,content_type,hashtags,media_urls,status,scheduled_at,published_at,created_at,external_permalink';
-export const ACCOUNT_COLUMNS =
-  'id,user_id,platform,account_display_name,account_username,followers_count,posts_count,connection_status,is_active,last_synced_at';
 
 // ---- figures read from the networks ---------------------------------------
 
@@ -48,10 +39,20 @@ export type MetricKey = (typeof METRIC_KEYS)[number];
 
 // null means the network did not give the figure. It is never shown as 0.
 export type PostMetricsRow = Record<MetricKey, number | null> & { post_id: string; synced_at: string | null };
-export interface AccountMetricsRow { account_id: string; followers: number | null; synced_at: string | null }
 
-export const POST_METRICS_COLUMNS = 'post_id,likes,comments,shares,views,synced_at';
-export const ACCOUNT_METRICS_COLUMNS = 'account_id,followers,synced_at';
+// One row of rpc('analytics_posts'): a post and its figures.
+export type AnalyticsPostRow = PostRow & Omit<PostMetricsRow, 'post_id'>;
+
+// A post can come back on two pages when a new one is saved in between, so each id is kept once.
+export function readAnalyticsPosts(rows: AnalyticsPostRow[]): { posts: PostRow[]; metrics: Map<string, PostMetricsRow> } {
+  const posts = new Map<string, PostRow>();
+  const metrics = new Map<string, PostMetricsRow>();
+  for (const { likes, comments, shares, views, synced_at, ...post } of rows) {
+    posts.set(post.id, post);
+    if (synced_at) metrics.set(post.id, { post_id: post.id, likes, comments, shares, views, synced_at });
+  }
+  return { posts: Array.from(posts.values()), metrics };
+}
 
 // What can be read from each network with the permissions the app asks for.
 const READABLE: Record<string, MetricKey[]> = {
@@ -88,18 +89,6 @@ export function lastMetricsSync(posts: PostRow[], metrics: Map<string, PostMetri
     const t = metrics.get(p.id)?.synced_at ?? null;
     return t && (!latest || Date.parse(t) > Date.parse(latest)) ? t : latest;
   }, null);
-}
-
-// Uses the follower count of the last sync. Without one, the count saved when the account was connected
-// is kept, except 0: connecting saves 0 when the network gave no count.
-export function withAccountMetrics(accounts: AccountRow[], rows: AccountMetricsRow[]): AccountRow[] {
-  const byId = new Map(rows.map((r) => [r.account_id, r]));
-  return accounts.map((a) => {
-    const m = byId.get(a.id);
-    return m?.synced_at
-      ? { ...a, followers_count: m.followers, last_synced_at: m.synced_at }
-      : { ...a, followers_count: a.followers_count || null };
-  });
 }
 
 export const STATUSES: PostStatus[] = ['draft', 'scheduled', 'publishing', 'published', 'failed'];
@@ -152,13 +141,15 @@ export function resolveWindow(range: DateRange, customStart?: string, customEnd?
   }
 }
 
-// The date a post counts toward: when it went out, when it is due, or when it was created.
+// The date a post counts toward: when it went out, when it is due, when it failed, or when it was created.
 export function postEventDate(p: PostRow): Date | null {
   const raw = p.status === 'published'
     ? (p.published_at ?? p.created_at)
     : p.status === 'scheduled'
       ? (p.scheduled_at ?? p.created_at)
-      : p.created_at;
+      : p.status === 'failed'
+        ? (p.failed_at ?? p.created_at)
+        : p.created_at;
   if (!raw) return null;
   const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? null : d;

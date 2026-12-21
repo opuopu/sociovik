@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { WorkspaceProvider } from '@/lib/workspace-context';
 import { Sidebar } from '@/components/sidebar';
+import { SupportChat } from '@/components/support/support-chat';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { PageContainer } from '@/components/ux/page-container';
 import { SkeletonStatsRow } from '@/components/ux/skeleton';
@@ -13,9 +14,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
 
+  const wasSignedIn = useRef(false);
+
   useEffect(() => {
+    if (user) wasSignedIn.current = true;
     if (!loading && !user) {
-      router.replace('/login');
+      // A link from an email opens again after signing in. After signing out there is nothing to go back to.
+      const path = window.location.pathname + window.location.search;
+      router.replace(wasSignedIn.current ? '/login' : `/login?next=${encodeURIComponent(path)}`);
     }
   }, [user, loading, router]);
 
@@ -48,6 +54,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <ErrorBoundary fallbackLabel="Dashboard section failed to load">
           {children}
         </ErrorBoundary>
+        <SupportChat className="px-4 pb-6 sm:px-6 [.page-scroller:has([data-full-bleed])_&]:hidden" />
       </main>
     </div>
   );

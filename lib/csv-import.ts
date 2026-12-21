@@ -2,8 +2,8 @@
 
 // Reads CSV text into rows of cells. Handles quoted cells, commas and line
 // breaks inside quotes, doubled quotes ("") and a leading byte order mark.
-// Rows that are completely empty are dropped.
-export function parseCsv(input: string): string[][] {
+// Rows that are completely empty are dropped. `delimiter` is one character (comma by default).
+export function parseCsv(input: string, delimiter: string = ','): string[][] {
   const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
   const rows: string[][] = [];
   let row: string[] = [];
@@ -32,7 +32,7 @@ export function parseCsv(input: string): string[][] {
       continue;
     }
     if (ch === '"' && cell === '') { quoted = true; i++; continue; }
-    if (ch === ',') { row.push(cell); cell = ''; i++; continue; }
+    if (ch === delimiter) { row.push(cell); cell = ''; i++; continue; }
     if (ch === '\r') { endRow(); i += text[i + 1] === '\n' ? 2 : 1; continue; }
     if (ch === '\n') { endRow(); i++; continue; }
     cell += ch;
@@ -40,6 +40,23 @@ export function parseCsv(input: string): string[][] {
   }
   if (cell !== '' || row.length > 0) endRow();
   return rows;
+}
+
+// Picks comma, semicolon or tab from the first line, ignoring anything inside quotes.
+// Excel in many regions saves CSV with semicolons. A tie goes to the comma.
+export function detectDelimiter(input: string): string {
+  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
+  const counts: Record<string, number> = { ',': 0, ';': 0, '\t': 0 };
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') { quoted = !quoted; continue; }
+    if (!quoted && (ch === '\n' || ch === '\r')) break;
+    if (!quoted && ch in counts) counts[ch]++;
+  }
+  let best = ',';
+  for (const d of [';', '\t']) if (counts[d] > counts[best]) best = d;
+  return best;
 }
 
 export interface ImportedCustomer {

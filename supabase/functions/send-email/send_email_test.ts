@@ -244,6 +244,33 @@ Deno.test("reports: saved recipients get real figures once, unsubscribed are ski
   assertEquals(w.mails.length, 1);
 });
 
+Deno.test("performance report: chosen figures and a link, sent once, also after a crash", async () => {
+  const w = world();
+  w.report = {
+    ...report(["a@x.test"]),
+    figures: undefined,
+    performance: {
+      kind: "post",
+      columns: ["likes"],
+      timezone: "Asia/Dhaka",
+      start_day: "2026-11-01",
+      end_day: "2026-11-30",
+      accounts: 1,
+      posts: 1,
+      failed: 0,
+      totals: { likes: [1200, 1] },
+      rows: [{ date: "2026-11-02", platform: "facebook", account: "Page", text: "Hello", likes: 1200 }],
+    },
+  };
+  assertEquals((await call(w, { action: "run-due" }, cron)).body.sent, 1);
+  assertStringIncludes(w.mails[0].text, "Likes: 1,200");
+  assertStringIncludes(w.mails[0].text, "https://app.test/dashboard/reports?schedule=r1&from=2026-11-01&to=2026-11-30");
+  assertEquals(w.runsFinished, 1);
+  w.report!.claimed = false;
+  await call(w, { action: "run-due" }, cron);
+  assertEquals(w.mails.length, 1);
+});
+
 Deno.test("service errors: a refusal frees the claim, an unknown result is never sent again", async () => {
   const refused = world();
   refused.service = () => Response.json({ name: "invalid_api_key" }, { status: 403 });
