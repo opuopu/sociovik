@@ -12,6 +12,7 @@ const footerLinks = {
     { label: 'FAQ', href: '/faq' },
     { label: 'Careers', href: '/careers' },
     { label: 'Contact Us', href: '/contact' },
+    { label: 'Request a Demo', href: '/request-demo' },
   ],
   features: [
     { label: 'AI Generation', href: '/integrations' },
