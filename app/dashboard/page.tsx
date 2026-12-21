@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase, PLAN_CONFIG } from '@/lib/supabase';
+import { listPostsToReview, listWorkspaceAccounts } from '@/lib/team-access';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -83,8 +84,9 @@ function ViewAll({ href }: { href: string }) {
 
 function ClientDashboard() {
   const { user, profile } = useAuth();
-  const { workspace } = useWorkspace();
+  const { workspace, canDo } = useWorkspace();
   const [accounts, setAccounts] = useState<any[]>([]);
+  const [accountTotal, setAccountTotal] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState<any[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [approvedCount, setApprovedCount] = useState(0);
@@ -95,21 +97,25 @@ function ClientDashboard() {
     if (!workspace || !user) return;
     setLoading(true);
     setError(null);
-    const [acctRes, apprRes, pendRes, okRes] = await Promise.all([
-      supabase.from('social_accounts').select('*').eq('user_id', user.id).eq('is_active', true),
+    const [acctRes, reviewRes, apprRes, pendRes, okRes] = await Promise.all([
+      listWorkspaceAccounts(workspace.id, {}, 10, 0),
+      listPostsToReview(workspace.id, 200),
       supabase.from('approval_workflows').select('*').eq('workspace_id', workspace.id).eq('status', 'pending_review').order('created_at', { ascending: false }).limit(5),
       supabase.from('approval_workflows').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'pending_review'),
       supabase.from('approval_workflows').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'approved'),
     ]);
-    const err = acctRes.error ?? apprRes.error ?? pendRes.error ?? okRes.error;
+    const err = acctRes.error ?? reviewRes.error ?? (apprRes.error ?? pendRes.error ?? okRes.error)?.message;
     if (err) {
-      setError(err.message);
+      setError(err);
       setLoading(false);
       return;
     }
-    setAccounts(acctRes.data ?? []);
-    setPendingApprovals(apprRes.data ?? []);
-    setPendingCount(pendRes.count ?? 0);
+    const review = reviewRes.posts.filter((p) => p.can_review)
+      .map((p) => ({ id: p.id, title: p.content || p.title || 'Post', platform: p.platform, status: 'pending_review' }));
+    setAccounts(acctRes.accounts);
+    setAccountTotal(acctRes.total);
+    setPendingApprovals([...review, ...(apprRes.data ?? [])].slice(0, 5));
+    setPendingCount(review.length + (pendRes.count ?? 0));
     setApprovedCount(okRes.count ?? 0);
     setLoading(false);
   }, [workspace, user]);
@@ -142,21 +148,24 @@ function ClientDashboard() {
   }
 
   const hasAccounts = accounts.length > 0;
+  const mayConnect = canDo('connect_accounts');
 
   if (!hasAccounts) {
     return (
       <PageContainer className="animate-fade-up">
         <Card className="grid overflow-hidden md:grid-cols-5">
           <div className="p-6 sm:p-10 md:col-span-3">
-            <h1 className="text-2xl font-bold text-foreground">Connect your first social account</h1>
+            <h1 className="text-2xl font-bold text-foreground">{mayConnect ? 'Connect your first social account' : 'No accounts are assigned to you yet'}</h1>
             <p className="mb-6 mt-3 max-w-lg text-base leading-relaxed text-muted-foreground">
-              Your scheduled content, approved posts and analytics will show here once an account is connected.
+              {mayConnect
+                ? 'Your scheduled content, approved posts and analytics will show here once an account is connected.'
+                : 'Ask an admin of this workspace to assign accounts to you. Their posts will show here.'}
             </p>
-            <Button size="lg" asChild>
+            {mayConnect && <Button size="lg" asChild>
               <Link href="/dashboard/accounts">
                 <Plus className="mr-2 h-5 w-5" aria-hidden="true" /> Connect Account
               </Link>
-            </Button>
+            </Button>}
           </div>
           <div className="flex flex-col items-center justify-center gap-4 bg-accent p-10 text-accent-foreground md:col-span-2">
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-card shadow-card">
@@ -201,7 +210,7 @@ function ClientDashboard() {
           </Card>
         )}
         <StatCard label="Approved posts" value={approvedCount} tone="success" />
-        <StatCard label="Connected accounts" value={accounts.length} tone="primary" />
+        <StatCard label="Connected accounts" value={accountTotal} tone="primary" />
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -241,12 +250,15 @@ function ClientDashboard() {
                 <li key={acct.id} className="flex items-center gap-3 px-5 py-4">
                   <PlatformIcon platform={acct.platform ?? ''} className="h-5 w-5 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-foreground">{acct.account_display_name || acct.account_username || 'Account'}</p>
+                    <p className="truncate text-sm font-semibold text-foreground">{acct.name || acct.username || 'Account'}</p>
                     <p className="text-xs capitalize text-muted-foreground">{acct.platform}</p>
                   </div>
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
+                  {acct.connection_status !== 'connected' && <span className="shrink-0 text-xs font-semibold text-destructive">Not connected</span>}
                 </li>
               ))}
+              {accountTotal > accounts.length && (
+                <li className="px-5 py-3 text-sm"><Link href="/dashboard/accounts" className="font-semibold text-primary underline-offset-2 hover:underline">View all {accountTotal.toLocaleString('en-IN')} accounts</Link></li>
+              )}
             </ul>
           </Card>
         </section>
@@ -259,7 +271,7 @@ function ClientDashboard() {
 
 export default function DashboardPage() {
   const { user, profile } = useAuth();
-  const { role, workspace } = useWorkspace();
+  const { role, workspace, canDo } = useWorkspace();
   const [stats, setStats] = useState<DashboardStats>({
     totalGenerations: 0, scheduledPosts: 0, socialAccounts: 0, tokensUsedThisMonth: 0,
   });
@@ -275,38 +287,39 @@ export default function DashboardPage() {
     const [genRes, schedRes, acctRes] = await Promise.all([
       supabase.from('ai_generations').select('id, platform, generation_type, content_type, created_at', { count: 'exact' }).eq('user_id', user.id).order('created_at', { ascending: false }).limit(6),
       supabase.from('publishing_posts').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'scheduled'),
-      supabase.from('social_accounts').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_active', true),
+      workspace ? listWorkspaceAccounts(workspace.id, {}, 1, 0) : Promise.resolve({ total: 0, error: null }),
     ]);
-    const firstErr = genRes.error ?? schedRes.error ?? acctRes.error;
+    const firstErr = genRes.error?.message ?? schedRes.error?.message ?? acctRes.error;
     if (firstErr) {
-      setLoadError(firstErr.message);
+      setLoadError(firstErr);
       setLoadingStats(false);
       return;
     }
     setStats({
       totalGenerations: genRes.count ?? 0,
       scheduledPosts: schedRes.count ?? 0,
-      socialAccounts: acctRes.count ?? 0,
+      socialAccounts: acctRes.total,
       tokensUsedThisMonth: profile?.tokens_used_this_month ?? 0,
     });
     setRecentGenerations(genRes.data ?? []);
 
     if (workspace) {
-      const [clientsRes, projectsRes, approvalsRes] = await Promise.all([
+      const [clientsRes, projectsRes, approvalsRes, reviewRes] = await Promise.all([
         supabase.from('clients').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id),
         supabase.from('projects').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'active'),
         supabase.from('approval_workflows').select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('status', 'pending_review'),
+        listPostsToReview(workspace.id, 200),
       ]);
-      const wsErr = clientsRes.error ?? projectsRes.error ?? approvalsRes.error;
+      const wsErr = (clientsRes.error ?? projectsRes.error ?? approvalsRes.error)?.message ?? reviewRes.error;
       if (wsErr) {
-        setLoadError(wsErr.message);
+        setLoadError(wsErr);
         setLoadingStats(false);
         return;
       }
       setWorkspaceStats({
         clients: clientsRes.count ?? 0,
         projects: projectsRes.count ?? 0,
-        pendingApprovals: approvalsRes.count ?? 0,
+        pendingApprovals: (approvalsRes.count ?? 0) + reviewRes.posts.filter((p) => p.can_review).length,
       });
     }
 
@@ -358,7 +371,7 @@ export default function DashboardPage() {
     {
       label: 'Connected accounts',
       value: noStats ? '—' : stats.socialAccounts.toLocaleString('en-IN'),
-      sub: 'Active social profiles',
+      sub: 'Accounts you can use',
       tone: 'default' as const,
       loading: loadingStats,
     },
@@ -377,7 +390,12 @@ export default function DashboardPage() {
     { href: '/dashboard/schedule', label: 'Schedule a post', icon: Calendar, variant: 'outline' as const },
     { href: '/dashboard/accounts', label: 'Connect account', icon: Globe, variant: 'outline' as const },
     { href: '/dashboard/analytics', label: 'View analytics', icon: BarChart3, variant: 'outline' as const },
-  ];
+  ].filter((action) => {
+    // Links to pages this member may not open are left out.
+    if (action.href === '/dashboard/analytics') return canDo('view_analytics');
+    if (action.href === '/dashboard/accounts') return canDo('connect_accounts');
+    return canDo('create_content');
+  });
 
   const primaryAction = quickActions.find((action) => action.variant === 'primary');
   const otherActions = quickActions.filter((action) => action.variant !== 'primary');

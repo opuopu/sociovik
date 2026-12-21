@@ -605,6 +605,12 @@ export default function ComposePage() {
   };
 
   const activePlatforms = Array.from(new Set(selectedAccounts.map((id) => accounts.find((a) => a.id === id)?.platform).filter(Boolean) as string[]));
+  // The preview never stays on a network whose accounts were all deselected.
+  const activeKey = activePlatforms.join(',');
+  useEffect(() => {
+    const active = activeKey ? activeKey.split(',') : [];
+    if (active.length > 0) setPreviewPlatform((p) => (active.includes(p) ? p : active[0]));
+  }, [activeKey]);
   const primaryPlatform = activePlatforms[0] ?? previewPlatform;
   // Networks that post the main text. One that is over its limit is shown first.
   const mainTextPlatforms = (activePlatforms.length > 0 ? activePlatforms : [primaryPlatform])
