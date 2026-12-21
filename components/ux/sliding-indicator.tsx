@@ -76,7 +76,7 @@ export function SlidingIndicator({ className, children, selector = ACTIVE }: Sli
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['data-state', 'aria-current', 'aria-pressed', 'aria-checked'],
+      attributeFilter: ['data-state', 'aria-current', 'aria-pressed', 'aria-checked', 'aria-selected'],
     });
     return () => {
       sizes.disconnect();
