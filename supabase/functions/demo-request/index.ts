@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { countWith } from "../_shared/public_request.ts";
+import { sendWithSmtp, smtpConfig } from "../_shared/smtp.ts";
 import { sendWithResend } from "../send-email/email.ts";
 import { handleDemo, isTimezone } from "./demo.ts";
 
@@ -22,11 +23,15 @@ Deno.serve((req: Request) =>
       if (error) throw new Error("admins could not be read");
       return (data ?? []).map((row) => row.email).filter((e): e is string => !!e);
     },
-    send: (to, sendId, content, replyTo) =>
-      sendWithResend(
+    // Through the admin's mailbox when it is set up, else through Resend.
+    send: (to, sendId, content, replyTo) => {
+      const smtp = smtpConfig((name) => Deno.env.get(name));
+      if (smtp) return sendWithSmtp(smtp, to, sendId, content, replyTo);
+      return sendWithResend(
         (Deno.env.get("RESEND_API_KEY") ?? "").trim(),
         Deno.env.get("EMAIL_FROM") ?? "SocioVik <no-reply@sociovik.com>",
         to, sendId, content, undefined, replyTo,
-      ),
+      );
+    },
   })
 );
