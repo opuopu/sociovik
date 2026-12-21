@@ -1,6 +1,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { encryptToken } from "../_shared/crypto.ts";
+import {
+  boardOnConnect, fetchPinterestProfile, fetchTikTokProfile, listPinterestBoards, pinterestBoards, PINTEREST_SCOPE, TIKTOK_SCOPE,
+} from "../_shared/pinterest_tiktok.ts";
 import { expiresAtFromSeconds, META_DIALOG_URL, META_GRAPH_URL, META_SCOPES } from "../_shared/tokens.ts";
 
 const corsHeaders = {
@@ -82,7 +85,7 @@ function getPlatformConfig(platform: string) {
         tokenUrl: "https://api.pinterest.com/v5/oauth/token",
         clientId: Deno.env.get("PINTEREST_APP_ID") ?? "",
         clientSecret: Deno.env.get("PINTEREST_APP_SECRET") ?? "",
-        scope: "boards:read,boards:write,pins:read,pins:write",
+        scope: PINTEREST_SCOPE,
       };
     case "tiktok":
       return {
@@ -90,7 +93,7 @@ function getPlatformConfig(platform: string) {
         tokenUrl: "https://open.tiktokapis.com/v2/oauth/token/",
         clientId: Deno.env.get("TIKTOK_CLIENT_KEY") ?? "",
         clientSecret: Deno.env.get("TIKTOK_CLIENT_SECRET") ?? "",
-        scope: "user.info.basic,video.publish",
+        scope: TIKTOK_SCOPE,
       };
     case "telegram":
       return null;
@@ -212,19 +215,8 @@ async function fetchPlatformProfile(platform: string, accessToken: string, extra
       const d = await res.json();
       return { external_id: d.id ?? "", username: d.username, display_name: d.name, avatar_url: d.threads_profile_picture_url ?? "" };
     }
-    if (platform === "pinterest") {
-      const res = await fetch("https://api.pinterest.com/v5/user_account", { headers: { Authorization: `Bearer ${accessToken}` } });
-      const d = await res.json();
-      return { external_id: d.username ?? "", username: d.username, display_name: `${d.first_name ?? ""} ${d.last_name ?? ""}`.trim(), avatar_url: d.profile_image ?? "" };
-    }
-    if (platform === "tiktok") {
-      const res = await fetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url,follower_count", {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      const d = await res.json();
-      const u = d.data?.user ?? {};
-      return { external_id: u.open_id ?? "", username: u.display_name, display_name: u.display_name, avatar_url: u.avatar_url ?? "", followers_count: u.follower_count ?? 0 };
-    }
+    if (platform === "pinterest") return await fetchPinterestProfile(accessToken);
+    if (platform === "tiktok") return await fetchTikTokProfile(accessToken);
     if (platform === "whatsapp") {
       return { external_id: extra?.phone_number_id ?? "", username: "WhatsApp Business", display_name: "WhatsApp Business" };
     }
@@ -360,19 +352,27 @@ Deno.serve(async (req: Request) => {
         followers_count: profile.followers_count ?? 0,
         profile_url: profile.profile_url ?? "",
         page_id: profile.page_id ?? "",
-        extra_data: {},
+        extra_data: {} as Record<string, unknown>,
         extra_data_encrypted: result.extra ? await encryptToken(JSON.stringify(result.extra)) : "",
         last_synced_at: now,
         updated_at: now,
       };
 
       const { data: existing, error: findErr } = await db.from("social_accounts")
-        .select("id")
+        .select("id, extra_data")
         .eq("user_id", user_id)
         .eq("platform", platform)
         .eq("external_id", profile.external_id)
         .maybeSingle();
       if (findErr) throw new ConnectError("save_failed");
+
+      if (platform === "pinterest") {
+        // A failed board list must not stop the connection: the user can choose later.
+        const previous = existing?.extra_data ?? {};
+        accountData.extra_data = await listPinterestBoards(result.accessToken)
+          .then((boards) => boardOnConnect(boards, previous.default_board_id))
+          .catch(() => previous);
+      }
 
       const { error: saveErr } = existing
         ? await db.from("social_accounts").update(accountData).eq("id", existing.id)
@@ -517,6 +517,22 @@ Deno.serve(async (req: Request) => {
       if (saveErr) return json({ error: "Could not save the account" }, 500);
 
       return json({ success: true, username: accountData.account_username });
+    }
+
+    // ── POST /pinterest-boards — list boards, or save one ────
+    if (req.method === "POST" && path === "pinterest-boards") {
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader) return json({ error: "Unauthorized" }, 401);
+
+      const { data: { user } } = await createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } }).auth.getUser();
+      if (!user) return json({ error: "Unauthorized" }, 401);
+
+      const { data: rl } = await db.rpc("check_rate_limit", { p_identifier: `user:${user.id}`, p_function_name: "pinterest-boards", p_max_requests: 30, p_window_seconds: 60 });
+      if (rl && !rl.allowed) return json({ error: "Rate limit exceeded" }, 429);
+
+      const body = await req.json().catch(() => ({}));
+      const result = await pinterestBoards(db, user.id, body?.accountId, body?.boardId);
+      return json(result.body, result.status);
     }
 
     // ── POST /disconnect ─────────────────────────────────────

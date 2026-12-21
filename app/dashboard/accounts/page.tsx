@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { initiateOAuth, connectWithToken, disconnectAccount, PLATFORM_META, ALL_PLATFORMS } from '@/lib/social';
+import { PinterestBoardPicker } from '@/components/accounts/pinterest-board-picker';
 import { PlatformIcon } from '@/components/marketing/platforms';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -355,6 +356,15 @@ export default function AccountsPage() {
                                 </p>
                               )}
                             </div>
+                          )}
+
+                          {account.platform === 'pinterest' && account.connection_status === 'connected' && (
+                            <PinterestBoardPicker
+                              accountId={account.id}
+                              boardId={account.extra_data?.default_board_id}
+                              boardName={account.extra_data?.default_board_name}
+                              onSaved={fetchData}
+                            />
                           )}
 
                           <div className="flex flex-wrap items-center gap-1.5 mt-3 -ml-2">
