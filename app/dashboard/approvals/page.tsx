@@ -25,6 +25,8 @@ import { MotionList } from '@/components/ux/motion-list';
 import { StatCard } from '@/components/ux/stat-card';
 import { StatGrid } from '@/components/ux/stat-grid';
 import { ApprovalsTabs } from '@/components/approvals/approvals-tabs';
+import { PostsToReview } from '@/components/approvals/posts-to-review';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { useToast } from '@/hooks/use-toast';
 
 type ApprovalStatus = 'draft' | 'pending_review' | 'needs_changes' | 'approved' | 'rejected' | 'scheduled' | 'published' | 'failed';
@@ -90,6 +92,7 @@ export default function ApprovalsPage() {
   const [selectedItem, setSelectedItem] = useState<ApprovalItem | null>(null);
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<'posts' | 'content'>('posts');
 
   const canApprove = canDo('approve_content');
   const canCreate = canDo('create_content');
@@ -224,7 +227,7 @@ export default function ApprovalsPage() {
       <PageHeader
         title="Approval workflow"
         description="Review and approve content before it goes live."
-        actions={canCreate && (
+        actions={tab === 'content' && canCreate && (
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-2 h-4 w-4" /> New Content
           </Button>
@@ -233,6 +236,14 @@ export default function ApprovalsPage() {
         <ApprovalsTabs />
       </PageHeader>
 
+      <Segmented label="Approval type" className="mb-6 w-full sm:w-fit">
+        <button type="button" aria-pressed={tab === 'posts'} onClick={() => setTab('posts')} className={segmentItem(tab === 'posts', 'flex-1 sm:flex-none')}>Posts to review</button>
+        <button type="button" aria-pressed={tab === 'content'} onClick={() => setTab('content')} className={segmentItem(tab === 'content', 'flex-1 sm:flex-none')}>Content workflow</button>
+      </Segmented>
+
+      {tab === 'posts' && <PostsToReview />}
+
+      {tab === 'content' && (<>
       {/* Summary cards */}
       <StatGrid columns={3} className="mb-6">
         <StatCard label="Pending review" value={statusCounts.pending_review} tone="warning" loading={loading} />
@@ -312,6 +323,7 @@ export default function ApprovalsPage() {
           </LoadingSwap>
         </CardContent>
       </Card>
+      </>)}
 
       {/* Create Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

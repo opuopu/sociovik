@@ -1,5 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  AccessError, authorizeConnect, type ConnectRequest, disconnectAccount, findConnectTarget, optionalId, saveConnection,
+} from "../_shared/account_access.ts";
 import { encryptToken } from "../_shared/crypto.ts";
 import {
   boardOnConnect, fetchPinterestProfile, fetchTikTokProfile, listPinterestBoards, pinterestBoards, PINTEREST_SCOPE, TIKTOK_SCOPE,
@@ -132,7 +135,8 @@ interface ConnectResult {
 const GRAPH = META_GRAPH_URL;
 
 // ── Facebook / Instagram: long-lived user token + non-expiring Page token ──
-async function metaConnect(platform: "facebook" | "instagram", shortToken: string): Promise<ConnectResult> {
+// `wantedId` is the network id of the account being reconnected: a user can manage several Pages.
+async function metaConnect(platform: "facebook" | "instagram", shortToken: string, wantedId?: string | null): Promise<ConnectResult> {
   const cfg = getPlatformConfig(platform)!;
   const qs = new URLSearchParams({ grant_type: "fb_exchange_token", client_id: cfg.clientId, client_secret: cfg.clientSecret, fb_exchange_token: shortToken });
   const llRes = await fetch(`${GRAPH}/oauth/access_token?${qs.toString()}`);
@@ -146,7 +150,7 @@ async function metaConnect(platform: "facebook" | "instagram", shortToken: strin
   if (!list.length) throw new ConnectError("no_facebook_page_found");
 
   if (platform === "facebook") {
-    const page = list[0];
+    const page = list.find((p) => String(p.id) === wantedId) ?? list[0];
     if (!page.id || !page.access_token) throw new ConnectError("no_facebook_page_found");
     return {
       profile: { external_id: String(page.id), username: page.name, display_name: page.name, avatar_url: page.picture?.data?.url ?? "", profile_url: page.link ?? "", page_id: String(page.id) },
@@ -157,22 +161,26 @@ async function metaConnect(platform: "facebook" | "instagram", shortToken: strin
     };
   }
 
+  let first: ConnectResult | null = null;
   for (const page of list) {
     if (!page.id || !page.access_token) continue;
     const igRes = await fetch(`${GRAPH}/${page.id}?fields=instagram_business_account&access_token=${encodeURIComponent(page.access_token)}`);
     const igData = await igRes.json().catch(() => ({}));
     const igId = igData.instagram_business_account?.id;
-    if (!igId) continue;
+    if (!igId || (first && String(igId) !== wantedId)) continue;
     const profRes = await fetch(`${GRAPH}/${igId}?fields=id,username,name,profile_picture_url&access_token=${encodeURIComponent(page.access_token)}`);
     const prof = await profRes.json().catch(() => ({}));
-    return {
+    const found: ConnectResult = {
       profile: { external_id: String(igId), username: prof.username, display_name: prof.name ?? prof.username, avatar_url: prof.profile_picture_url ?? "", page_id: String(page.id) },
       accessToken: userToken,
       refreshToken: "",
       expiresAt: null,
       extra: { page_access_token: page.access_token },
     };
+    if (!wantedId || String(igId) === wantedId) return found;
+    first = found;
   }
+  if (first) return first;
   throw new ConnectError("no_instagram_business_account_found");
 }
 
@@ -307,6 +315,14 @@ Deno.serve(async (req: Request) => {
       const { error: delErr } = await db.from("platform_oauth_state").delete().eq("state_token", state);
       if (delErr) throw new ConnectError("state_cleanup_failed");
 
+      const request: ConnectRequest = {
+        userId: user_id,
+        platform,
+        workspaceId: optionalId(metadata?.workspace_id),
+        accountId: optionalId(metadata?.account_id),
+      };
+      const reconnect = await authorizeConnect(db, request);
+
       const redirectUri = `${FUNCTION_BASE}/callback`;
       const codeVerifier = metadata?.code_verifier ?? undefined;
       const tokens = await exchangeCode(platform, code, redirectUri, codeVerifier);
@@ -314,7 +330,7 @@ Deno.serve(async (req: Request) => {
 
       let result: ConnectResult;
       if (platform === "facebook" || platform === "instagram") {
-        result = await metaConnect(platform, tokens.access_token);
+        result = await metaConnect(platform, tokens.access_token, reconnect?.external_id);
       } else if (platform === "threads") {
         const ll = await threadsLongLived(tokens.access_token);
         result = { profile: await fetchPlatformProfile(platform, ll.token), accessToken: ll.token, refreshToken: "", expiresAt: ll.expiresAt };
@@ -332,8 +348,6 @@ Deno.serve(async (req: Request) => {
 
       const now = new Date().toISOString();
       const accountData = {
-        user_id,
-        brand_id: brand_id ?? null,
         platform,
         external_id: profile.external_id,
         account_username: profile.username ?? platform,
@@ -358,13 +372,8 @@ Deno.serve(async (req: Request) => {
         updated_at: now,
       };
 
-      const { data: existing, error: findErr } = await db.from("social_accounts")
-        .select("id, extra_data")
-        .eq("user_id", user_id)
-        .eq("platform", platform)
-        .eq("external_id", profile.external_id)
-        .maybeSingle();
-      if (findErr) throw new ConnectError("save_failed");
+      // The user was away at the network: the rights are checked again here.
+      const existing = await findConnectTarget(db, request, profile.external_id);
 
       if (platform === "pinterest") {
         // A failed board list must not stop the connection: the user can choose later.
@@ -374,15 +383,14 @@ Deno.serve(async (req: Request) => {
           .catch(() => previous);
       }
 
-      const { error: saveErr } = existing
-        ? await db.from("social_accounts").update(accountData).eq("id", existing.id)
-        : await db.from("social_accounts").insert(accountData);
-      if (saveErr) throw new ConnectError("save_failed");
+      const saved = await saveConnection(db, request, existing, accountData, brand_id ?? null);
 
-      return Response.redirect(`${APP_URL}/dashboard/accounts?connected=${encodeURIComponent(platform)}`, 302);
+      const done = new URLSearchParams({ connected: platform });
+      if (request.workspaceId) done.set("shared", saved.shared ? "1" : "0");
+      return Response.redirect(`${APP_URL}/dashboard/accounts?${done}`, 302);
     } catch (err) {
-      const msg = err instanceof ConnectError ? err.message : "connection_failed";
-      if (!(err instanceof ConnectError)) console.error("social-oauth callback error:", err instanceof Error ? err.name : "unknown");
+      const msg = err instanceof AccessError ? err.code : err instanceof ConnectError ? err.message : "connection_failed";
+      if (msg === "connection_failed") console.error("social-oauth callback error:", err instanceof Error ? err.name : "unknown");
       return Response.redirect(`${APP_URL}/dashboard/accounts?error=${encodeURIComponent(msg)}`, 302);
     }
   }
@@ -400,7 +408,9 @@ Deno.serve(async (req: Request) => {
       const { data: rl } = await db.rpc("check_rate_limit", { p_identifier: `user:${user.id}`, p_function_name: "social-oauth", p_max_requests: 10, p_window_seconds: 60 });
       if (rl && !rl.allowed) return json({ error: "Rate limit exceeded" }, 429);
 
-      const { platform, brandId } = await req.json();
+      const { platform, brandId, workspaceId, accountId } = (await req.json().catch(() => null)) ?? {};
+      const request: ConnectRequest = { userId: user.id, platform, workspaceId: optionalId(workspaceId), accountId: optionalId(accountId) };
+      await authorizeConnect(db, request);
 
       if (platform === "telegram") {
         return json({ mode: "token", message: "Enter your Telegram bot token and channel (@username or ID)." });
@@ -436,6 +446,11 @@ Deno.serve(async (req: Request) => {
         params.set("code_challenge_method", "S256");
       }
 
+      const metadata = {
+        ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
+        ...(request.workspaceId ? { workspace_id: request.workspaceId } : {}),
+        ...(request.accountId ? { account_id: request.accountId } : {}),
+      };
       const { error: stateErr } = await db.from("platform_oauth_state").insert({
         user_id: user.id,
         state_token: stateToken,
@@ -443,7 +458,7 @@ Deno.serve(async (req: Request) => {
         brand_id: brandId ?? null,
         expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
         redirect_to: `/dashboard/accounts`,
-        metadata: codeVerifier ? { code_verifier: codeVerifier } : null,
+        metadata: Object.keys(metadata).length ? metadata : null,
       });
       if (stateErr) return json({ error: "Could not start the connection. Try again." }, 500);
 
@@ -472,6 +487,14 @@ Deno.serve(async (req: Request) => {
       if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(botToken)) return json({ error: "Invalid Telegram bot token format" }, 400);
       if (!channelId) return json({ error: "Channel @username or ID is required" }, 400);
 
+      const request: ConnectRequest = {
+        userId: user.id,
+        platform,
+        workspaceId: optionalId(body?.workspaceId),
+        accountId: optionalId(body?.accountId),
+      };
+      await authorizeConnect(db, request);
+
       const me = await telegramCall(botToken, "getMe");
       if (!me.ok || !me.result?.id) return json({ error: "Invalid Telegram bot token" }, 400);
 
@@ -488,8 +511,6 @@ Deno.serve(async (req: Request) => {
       const chatId = String(chat.result.id);
       const now = new Date().toISOString();
       const accountData = {
-        user_id: user.id,
-        brand_id: brandId ?? null,
         platform: "telegram",
         external_id: chatId,
         account_username: chat.result.username ? `@${chat.result.username}` : (chat.result.title ?? me.result.username),
@@ -508,15 +529,10 @@ Deno.serve(async (req: Request) => {
         updated_at: now,
       };
 
-      const { data: existing, error: findErr } = await db.from("social_accounts").select("id").eq("user_id", user.id).eq("platform", "telegram").eq("external_id", chatId).maybeSingle();
-      if (findErr) return json({ error: "Could not save the account" }, 500);
+      const existing = await findConnectTarget(db, request, chatId);
+      const saved = await saveConnection(db, request, existing, accountData, brandId ?? null);
 
-      const { error: saveErr } = existing
-        ? await db.from("social_accounts").update(accountData).eq("id", existing.id)
-        : await db.from("social_accounts").insert(accountData);
-      if (saveErr) return json({ error: "Could not save the account" }, 500);
-
-      return json({ success: true, username: accountData.account_username });
+      return json({ success: true, username: accountData.account_username, shared: saved.shared });
     }
 
     // ── POST /pinterest-boards — list boards, or save one ────
@@ -543,24 +559,14 @@ Deno.serve(async (req: Request) => {
       const { data: { user } } = await createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } }).auth.getUser();
       if (!user) return json({ error: "Unauthorized" }, 401);
 
-      const { accountId } = await req.json();
-      const { error } = await db.from("social_accounts").update({
-        access_token: "",
-        access_token_encrypted: "",
-        refresh_token: "",
-        refresh_token_encrypted: "",
-        encryption_iv: "",
-        extra_data_encrypted: "",
-        connection_status: "error",
-        is_active: false,
-      }).eq("id", accountId).eq("user_id", user.id);
-      if (error) return json({ error: "Could not disconnect the account" }, 500);
-
+      const body = await req.json().catch(() => null);
+      await disconnectAccount(db, user.id, body?.accountId);
       return json({ success: true });
     }
 
     return json({ error: "Not found" }, 404);
   } catch (err: any) {
+    if (err instanceof AccessError) return json({ error: err.message, code: err.code }, err.status);
     return json({ error: err?.message ?? "Internal error" }, 500);
   }
 });

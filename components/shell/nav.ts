@@ -2,13 +2,15 @@ import {
   BarChart3, FolderOpen, Layers, LayoutDashboard, MessageSquare, Send, PenLine,
   type LucideIcon,
 } from 'lucide-react';
-import type { WorkspaceRole } from '@/lib/workspace-context';
+import type { WorkspaceRole, Permission } from '@/lib/workspace-context';
 
 export interface NavItem {
   href: string;
   label: string;
   /** Another route that this item also stands for. */
   also?: string;
+  /** The item is hidden without this permission. */
+  require?: Permission;
 }
 
 /** A group with one item is shown as a plain link, without a heading. */
@@ -28,8 +30,8 @@ const INSIGHTS: NavGroup = {
   label: 'Insights',
   icon: BarChart3,
   items: [
-    { href: '/dashboard/analytics', label: 'Analytics' },
-    { href: '/dashboard/reports',   label: 'Reports' },
+    { href: '/dashboard/analytics', label: 'Analytics', require: 'view_analytics' },
+    { href: '/dashboard/reports',   label: 'Reports', require: 'view_reports' },
   ],
 };
 
@@ -38,7 +40,7 @@ const PUBLISHING: NavGroup = {
   icon: Send,
   items: [
     { href: '/dashboard/schedule',  label: 'Calendar' },
-    { href: '/dashboard/publish',   label: 'Publish hub' },
+    { href: '/dashboard/publish',   label: 'Publish hub', require: 'create_content' },
     { href: '/dashboard/approvals', label: 'Approvals', also: '/dashboard/collaboration/approvals' },
   ],
 };
@@ -47,7 +49,7 @@ const ENGAGEMENT: NavGroup = {
   label: 'Engagement',
   icon: MessageSquare,
   items: [
-    { href: '/dashboard/inbox',   label: 'Unified inbox' },
+    { href: '/dashboard/inbox',   label: 'Unified inbox', require: 'view_inbox' },
     { href: '/dashboard/reviews', label: 'Review center' },
   ],
 };
@@ -70,9 +72,9 @@ const NAV_MASTER_ADMIN: NavGroup[] = [
     items: [
       { href: '/dashboard/projects', label: 'Projects' },
       { href: '/dashboard/schedule', label: 'Calendar' },
-      { href: '/dashboard/library',  label: 'Content' },
+      { href: '/dashboard/library',  label: 'Content', require: 'view_library' },
       { href: '/dashboard/accounts', label: 'Social accounts' },
-      { href: '/dashboard/publish',  label: 'Publish hub' },
+      { href: '/dashboard/publish',  label: 'Publish hub', require: 'create_content' },
     ],
   },
   INSIGHTS,
@@ -97,7 +99,7 @@ const NAV_ADMIN: NavGroup[] = [
     icon: PenLine,
     items: [
       { href: '/dashboard/generate', label: 'AI Studio' },
-      { href: '/dashboard/library',  label: 'Content' },
+      { href: '/dashboard/library',  label: 'Content', require: 'view_library' },
       { href: '/dashboard/media',    label: 'Media library' },
     ],
   },
@@ -124,7 +126,7 @@ const NAV_MANAGER: NavGroup[] = [
     icon: PenLine,
     items: [
       { href: '/dashboard/generate', label: 'AI Studio' },
-      { href: '/dashboard/library',  label: 'Content' },
+      { href: '/dashboard/library',  label: 'Content', require: 'view_library' },
     ],
   },
   PUBLISHING,
@@ -139,7 +141,7 @@ const NAV_CONTENT_CREATOR: NavGroup[] = [
     icon: PenLine,
     items: [
       { href: '/dashboard/generate', label: 'AI Studio' },
-      { href: '/dashboard/library',  label: 'Content' },
+      { href: '/dashboard/library',  label: 'Content', require: 'view_library' },
       { href: '/dashboard/drafts',   label: 'Drafts' },
       { href: '/dashboard/history',  label: 'History' },
     ],
@@ -152,9 +154,10 @@ const NAV_CONTENT_CREATOR: NavGroup[] = [
       { href: '/dashboard/schedule',                label: 'Calendar' },
       { href: '/dashboard/media',                   label: 'Media library' },
       { href: '/dashboard/collaboration/approvals', label: 'Client links' },
-      { href: '/dashboard/inbox',                   label: 'Inbox' },
+      { href: '/dashboard/inbox',                   label: 'Inbox', require: 'view_inbox' },
     ],
   },
+  INSIGHTS,
 ];
 
 const NAV_CLIENT: NavGroup[] = [
@@ -164,15 +167,19 @@ const NAV_CLIENT: NavGroup[] = [
     icon: FolderOpen,
     items: [
       { href: '/dashboard/accounts',  label: 'Accounts' },
-      { href: '/dashboard/approvals', label: 'Approvals' },
+      { href: '/dashboard/approvals', label: 'Approvals', require: 'approve_content' },
+      { href: '/dashboard/inbox',     label: 'Inbox', require: 'view_inbox' },
+      { href: '/dashboard/library',   label: 'Content', require: 'view_library' },
+      { href: '/dashboard/publish',   label: 'Publish hub', require: 'create_content' },
     ],
   },
+  INSIGHTS,
 ];
 
 /** While the role is loading or unknown, only the link that every role has is shown. */
 const NAV_UNKNOWN: NavGroup[] = [DASHBOARD];
 
-export function getNavGroups(role: WorkspaceRole | null): NavGroup[] {
+function groupsFor(role: WorkspaceRole | null): NavGroup[] {
   switch (role) {
     case 'master_admin':    return NAV_MASTER_ADMIN;
     case 'admin':           return NAV_ADMIN;
@@ -183,12 +190,30 @@ export function getNavGroups(role: WorkspaceRole | null): NavGroup[] {
   }
 }
 
+/** With `access`, items that the member's options do not allow are left out, and so are empty groups. */
+export function getNavGroups(role: WorkspaceRole | null, can?: (action: Permission) => boolean): NavGroup[] {
+  const groups = groupsFor(role);
+  if (!can) return groups;
+  return groups
+    .map((g) => ({ ...g, items: g.items.filter((i) => !i.require || can(i.require)) }))
+    .filter((g) => g.items.length > 0);
+}
+
+export interface TopBarAccess {
+  /** The person who bought the subscription. */
+  isOwner: boolean;
+  /** The user belongs to no workspace, so there is nobody else to hide billing from. */
+  noWorkspace?: boolean;
+  /** The member may create posts (canDo('create_content')). */
+  canCreate: boolean;
+}
+
 /** Which links the top bar shows. An unknown role gets none of them. */
-export function getTopBarLinks(role: WorkspaceRole | null) {
+export function getTopBarLinks(role: WorkspaceRole | null, access: TopBarAccess) {
   return {
     notifications:     role !== null && role !== 'master_admin' && role !== 'client',
-    billing:           role !== null && role !== 'client',
-    createPost:        role !== null && role !== 'client',
+    billing:           access.noWorkspace === true || (role !== null && access.isOwner),
+    createPost:        role !== null && access.canCreate,
     workspaceSettings: role === 'admin' || role === 'master_admin',
   };
 }

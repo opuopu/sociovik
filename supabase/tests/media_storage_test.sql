@@ -54,8 +54,8 @@ BEGIN
   PERFORM pg_temp.attempt('anon cannot delete file', '', 'denied', format(del, o || '/one.jpg'));
   PERFORM pg_temp.attempt('can delete own file', o, 'allowed', format(del, o || '/one.jpg'));
 
-  INSERT INTO t_results SELECT 'bucket is public with a 50 MB limit',
-    EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'post-media' AND public AND file_size_limit = 52428800), '';
+  INSERT INTO t_results SELECT 'bucket is public with a 1 GB limit',
+    EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'post-media' AND public AND file_size_limit = 1073741824), '';
   INSERT INTO t_results SELECT 'bucket allows only the listed media types',
     COALESCE((SELECT allowed_mime_types @> t.m AND allowed_mime_types <@ t.m FROM storage.buckets,
       (SELECT ARRAY['image/jpeg','image/png','image/webp','image/gif','video/mp4','video/quicktime','audio/mpeg'] AS m) t

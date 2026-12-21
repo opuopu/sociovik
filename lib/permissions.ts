@@ -6,9 +6,16 @@ export const ROLE_LABELS: Record<WorkspaceRole, string> = {
   master_admin: 'Master Admin',
   admin: 'Admin',
   manager: 'Manager',
-  content_creator: 'Content Creator',
+  content_creator: 'Content scheduler',
   client: 'Client',
 };
+
+/** The owner bought the subscription, so they are shown as the admin with billing. */
+export function roleLabel(role: WorkspaceRole | null, isOwner = false): string {
+  if (!role) return '';
+  if (isOwner && (role === 'admin' || role === 'master_admin')) return 'Admin with billing';
+  return ROLE_LABELS[role];
+}
 
 export const ROLE_COLORS: Record<WorkspaceRole, { bg: string; text: string; border: string }> = {
   master_admin: { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
@@ -62,6 +69,71 @@ export function adminAccess(
   if (!userId) return 'signed-out';
   if (profileSettledFor !== userId) return 'wait';
   return isAdmin ? 'allowed' : 'denied';
+}
+
+const ADMIN_PERMISSIONS: Permission[] = [
+  'manage_billing', 'manage_subscription', 'manage_workspace', 'manage_members',
+  'manage_clients', 'manage_projects', 'manage_campaigns', 'manage_calendar',
+  'manage_approval', 'manage_brand_kits', 'manage_collections', 'manage_analytics',
+  'manage_reports', 'manage_ai_studio', 'publish_posts', 'schedule_posts',
+  'approve_content', 'create_content', 'upload_media', 'submit_approval',
+  'review_content', 'view_dashboard', 'view_analytics', 'view_calendar',
+  'view_reports', 'download_reports', 'upload_references',
+  'connect_accounts', 'view_inbox', 'view_library',
+];
+
+// What each role has before the options of the member are added (ADR-007).
+const ROLE_PERMISSIONS: Record<WorkspaceRole, Permission[]> = {
+  master_admin: [...ADMIN_PERMISSIONS, 'manage_platform'],
+  admin: ADMIN_PERMISSIONS,
+  manager: [
+    'manage_clients', 'manage_projects', 'manage_campaigns', 'manage_calendar',
+    'manage_approval', 'manage_collections', 'manage_analytics', 'manage_reports',
+    'manage_ai_studio', 'publish_posts', 'schedule_posts', 'approve_content',
+    'create_content', 'upload_media', 'submit_approval', 'review_content',
+    'view_dashboard', 'view_analytics', 'view_calendar', 'view_reports',
+    'download_reports', 'upload_references', 'connect_accounts', 'view_inbox', 'view_library',
+  ],
+  content_creator: [
+    'manage_ai_studio', 'create_content', 'upload_media', 'manage_collections',
+    'submit_approval', 'view_dashboard', 'view_calendar', 'view_analytics', 'view_reports',
+    'upload_references', 'view_inbox', 'view_library',
+  ],
+  client: [
+    'view_dashboard', 'view_analytics', 'view_calendar', 'view_reports',
+    'download_reports', 'review_content', 'upload_references',
+    'view_inbox', 'view_library',
+  ],
+};
+
+// These need the matching option of a manager, content scheduler or client.
+const NEEDS_ANALYTICS: Permission[] = ['view_analytics', 'manage_analytics', 'view_reports', 'manage_reports', 'download_reports'];
+const NEEDS_OPTION: Partial<Record<Permission, string>> = { view_inbox: 'inbox', view_library: 'library' };
+
+export interface MemberAccessState {
+  /** The options of the member (workspace_members.permissions). */
+  permissions: readonly string[];
+  /** The person who bought the subscription. */
+  isOwner: boolean;
+}
+
+/** Whether a member may do something. Pure, so it can be tested. The database decides again. */
+export function memberCan(role: WorkspaceRole | null, access: MemberAccessState, action: Permission): boolean {
+  if (!role) return false;
+  if (action === 'manage_billing' || action === 'manage_subscription') return access.isOwner;
+  const base = ROLE_PERMISSIONS[role] ?? [];
+  if (role === 'admin' || role === 'master_admin') return base.includes(action);
+
+  const has = (option: string) => access.permissions.includes(option);
+  if (NEEDS_ANALYTICS.includes(action)) return base.includes(action) && has('analytics');
+  const option = NEEDS_OPTION[action];
+  if (option) return base.includes(action) && has(option);
+  if (role === 'client') {
+    if (action === 'connect_accounts') return has('connect_accounts');
+    if (action === 'approve_content') return has('approve_posts');
+    if (['create_content', 'publish_posts', 'schedule_posts', 'upload_media'].includes(action)) return has('publish');
+  }
+  return base.includes(action);
 }
 
 export function roleCanApprove(role: WorkspaceRole | null): boolean {

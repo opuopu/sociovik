@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
-import { ROLE_LABELS } from '@/lib/permissions';
+import { roleLabel } from '@/lib/permissions';
 import { PLAN_CONFIG } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -57,8 +57,8 @@ interface TopBarProps {
 export function TopBar({ menu }: TopBarProps) {
   const pathname = usePathname();
   const { user, profile, signOut } = useAuth();
-  const { role } = useWorkspace();
-  const show = getTopBarLinks(role);
+  const { role, isOwner, workspace, loading, canDo } = useWorkspace();
+  const show = getTopBarLinks(role, { isOwner, noWorkspace: !loading && !workspace, canCreate: canDo('create_content') });
   const onNotifications = pathname.startsWith('/dashboard/notifications');
 
   const initials = profile?.full_name
@@ -136,7 +136,7 @@ export function TopBar({ menu }: TopBarProps) {
             <div className="px-2 py-2">
               <p className="truncate text-sm font-semibold text-foreground">{profile?.full_name || 'User'}</p>
               <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
-              {role && <p className="mt-1 text-xs font-medium text-accent-foreground">{ROLE_LABELS[role]}</p>}
+              {role && <p className="mt-1 text-xs font-medium text-accent-foreground">{roleLabel(role, isOwner)}</p>}
             </div>
             <DropdownMenuSeparator />
             {menuLinks.filter((link) => link.visible).map((link) => {

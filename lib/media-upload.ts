@@ -124,7 +124,7 @@ export async function deleteMedia(
     if (!data?.length) {
       // Nothing removed: fine if it was already gone, an error if it is still stored.
       const { data: left, error: listErr } = await bucket.list(userId, { search: path.split('/')[1] });
-      if (listErr || left?.length) throw new Error('Could not delete the file. Try again.');
+      if (listErr || left?.length) throw new Error('Could not delete the file. It may be used by a post that is waiting for approval or scheduled.');
     }
   }
 

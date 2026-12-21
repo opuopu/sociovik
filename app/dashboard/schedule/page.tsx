@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
+import { editResetsApproval, RESET_NOTICE } from '@/lib/compose-plan';
 import { PLATFORM_PUBLISH_CONFIG, STATUS_CONFIG, toLocalInputValue, localInputToUtcIso, calendarRange, textUsage, textLimitProblem, textWarning, type PublishingPost, type PostStatus } from '@/lib/publish';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
@@ -246,8 +247,10 @@ export default function CalendarPage() {
     if (!selected) return;
     setBusy(action);
     try {
-      const { error } = await supabase.from('publishing_posts').update(patch).eq('id', selected.id);
+      // The database may refuse a change, for example a post that needs approval first. Its message is shown as it is.
+      const { data, error } = await supabase.from('publishing_posts').update(patch).eq('id', selected.id).select('id');
       if (error) { toast({ title: 'Update failed', description: error.message, variant: 'destructive' }); return; }
+      if (!data?.length) { toast({ title: 'Update failed', description: 'The post was not changed. It may have been changed by someone else, or you may not have access to it.', variant: 'destructive' }); return; }
       toast({ title: okTitle, variant: 'success' });
       setSelected(null);
       await currentLoad.current();
@@ -566,6 +569,9 @@ export default function CalendarPage() {
                     </p>
                   )}
                   {warning && <p className="mt-2 animate-fade-in text-sm text-warning">{warning}</p>}
+                  {editable && shown.user_id === user?.id && editResetsApproval(shown) && (
+                    <p role="status" className="mt-2 text-sm text-warning">{RESET_NOTICE}</p>
+                  )}
                   {editable && (
                     <Button variant="outline" className="mt-3 w-full sm:w-auto" pending={busy === 'save'} disabled={!!busy || editContent === shown.content} onClick={handleSaveEdit}>Save changes</Button>
                   )}

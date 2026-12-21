@@ -1,6 +1,7 @@
 // Scopes and profile reads used when connecting Pinterest and TikTok, and the
 // Pinterest board that new Pins go to.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { AccessError, canManageConnection } from "./account_access.ts";
 import { getValidAccessToken, ReconnectRequiredError, type SocialAccountRow } from "./tokens.ts";
 
 // user_accounts:read is needed for GET /v5/user_account.
@@ -73,7 +74,7 @@ export interface BoardResult {
 }
 
 /**
- * Lists the boards of the caller's own Pinterest account, or, with `boardId`, stores
+ * Lists the boards of a Pinterest account the caller may connect, or, with `boardId`, stores
  * that board as the target for new Pins. The board must be one Pinterest returns.
  */
 export async function pinterestBoards(admin: SupabaseClient, userId: string, accountId: unknown, boardId?: unknown): Promise<BoardResult> {
@@ -81,8 +82,15 @@ export async function pinterestBoards(admin: SupabaseClient, userId: string, acc
   if (boardId !== undefined && (typeof boardId !== "string" || !boardId)) return { status: 400, body: { error: "Choose a board" } };
 
   const { data: account, error } = await admin.from("social_accounts").select("*")
-    .eq("id", accountId).eq("user_id", userId).eq("platform", "pinterest").maybeSingle();
-  if (error || !account) return { status: 404, body: { error: "Pinterest account not found" } };
+    .eq("id", accountId).eq("platform", "pinterest").maybeSingle();
+  const notFound = { status: 404, body: { error: "Pinterest account not found" } };
+  if (error || !account) return notFound;
+  try {
+    if (!(await canManageConnection(admin, userId, accountId))) return notFound;
+  } catch (err) {
+    if (err instanceof AccessError) return { status: err.status, body: { error: err.message, code: err.code } };
+    throw err;
+  }
 
   let boards: PinterestBoard[];
   try {
@@ -99,7 +107,7 @@ export async function pinterestBoards(admin: SupabaseClient, userId: string, acc
   const { error: saveErr } = await admin.from("social_accounts").update({
     extra_data: { ...(account.extra_data ?? {}), default_board_id: board.id, default_board_name: board.name },
     updated_at: new Date().toISOString(),
-  }).eq("id", accountId).eq("user_id", userId);
+  }).eq("id", accountId);
   if (saveErr) return { status: 500, body: { error: "Could not save the board" } };
   return { status: 200, body: { success: true, board } };
 }

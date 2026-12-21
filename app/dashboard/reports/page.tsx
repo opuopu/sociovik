@@ -26,6 +26,9 @@ import { MotionList } from '@/components/ux/motion-list';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import { useToast } from '@/hooks/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { PerformanceReportBuilder } from '@/components/reports/performance-report-builder';
+import { PerformanceReportView } from '@/components/reports/performance-report-view';
+import { csvFor, isPerformanceData } from '@/lib/performance-report';
 import {
   AreaChart, Area, BarChart, Bar,
   XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
@@ -33,7 +36,7 @@ import {
 import {
   FileBarChart, Plus, Download, Clock, CheckCircle2, AlertCircle, Trash2, Eye,
   Printer, Settings, TrendingUp, Users, BarChart3, Globe, Star,
-  Bell, BookOpen, Layers, Save, Hash, Info, Check,
+  Bell, BookOpen, Layers, Save, Hash, Info, Check, LineChart,
 } from 'lucide-react';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -432,11 +435,15 @@ function ReportPreview({ snap }: { snap: ReportSnapshot }) {
 
 export default function ReportsPage() {
   const { user } = useAuth();
-  const { workspace, canDo } = useWorkspace();
+  const { workspace, canDo, role } = useWorkspace();
   const analytics = useRealAnalytics();
   const { toast } = useToast();
 
-  const [tab, setTab] = useState<'reports' | 'builder' | 'scheduled'>('reports');
+  const [tabState, setTab] = useState<'performance' | 'reports' | 'builder' | 'scheduled'>('performance');
+  // Clients do not get performance reports; they see the saved reports only.
+  const showPerformance = role !== 'client';
+  const tab = !showPerformance && tabState === 'performance' ? 'reports' : tabState;
+  const [openReport, setOpenReport] = useState<Report | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
   const [scheduled, setScheduled] = useState<ScheduledReport[]>([]);
   const [loading, setLoading] = useState(true);
@@ -590,7 +597,9 @@ export default function ReportsPage() {
 
   const handleExportCSV = (report: Report) => {
     if (!isRealReport(report)) return;
-    const csv = reportCsv(report.data as unknown as ReportSnapshot);
+    const csv = isPerformanceData(report.data)
+      ? csvFor(report.data.kind, report.data.rows, report.data.columns)
+      : reportCsv(report.data as unknown as ReportSnapshot);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -605,6 +614,7 @@ export default function ReportsPage() {
   };
 
   const tabs = [
+    ...(showPerformance ? [{ id: 'performance', label: 'Performance report', icon: LineChart }] : []),
     { id: 'reports',   label: 'All reports',    icon: FileBarChart },
     ...(canManage ? [{ id: 'builder', label: 'Report builder', icon: Settings }] : []),
     { id: 'scheduled', label: 'Scheduled',      icon: Clock },
@@ -652,6 +662,11 @@ export default function ReportsPage() {
         </SlidingIndicator>
       </div>
 
+      {/* ── Performance Tab ────────────────────────────────────── */}
+      {tab === 'performance' && workspace && user && (
+        <PerformanceReportBuilder workspaceId={workspace.id} userId={user.id} canManage={canManage} onSaved={loadData} />
+      )}
+
       {/* ── Reports Tab ────────────────────────────────────────── */}
       {tab === 'reports' && (
         <>
@@ -677,7 +692,8 @@ export default function ReportsPage() {
                 const sc = statusConfig[report.status] ?? statusConfig.ready;
                 const StatusIcon = sc.icon;
                 const real = isRealReport(report);
-                const totals = real ? (report.data as unknown as ReportSnapshot).totals : null;
+                const perf = real && isPerformanceData(report.data);
+                const totals = real && !perf ? ((report.data as unknown as ReportSnapshot).totals ?? null) : null;
                 return (
                   <div key={report.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:flex-nowrap">
                     <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg bg-accent">
@@ -722,6 +738,12 @@ export default function ReportsPage() {
                     </span>
 
                     <div className="ml-auto flex flex-shrink-0 items-center gap-1">
+                      <button onClick={() => setOpenReport(report)} disabled={!real}
+                        title={real ? 'Open report' : 'Cannot open: made with sample data'}
+                        aria-label={real ? 'Open report' : 'Cannot open: made with sample data'}
+                        className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground">
+                        <Eye className="h-4 w-4" />
+                      </button>
                       <button onClick={() => handleExportCSV(report)} disabled={!real}
                         title={real ? 'Download CSV' : 'Cannot export: made with sample data'}
                         aria-label={real ? 'Download CSV' : 'Cannot export: made with sample data'}
@@ -999,6 +1021,16 @@ export default function ReportsPage() {
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Saved report, old or new */}
+      <Dialog open={!!openReport} onOpenChange={(o) => { if (!o) setOpenReport(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto print:static print:max-h-none print:max-w-none print:!transform-none print:overflow-visible print:border-0 print:p-0 print:shadow-none">
+          <DialogHeader><DialogTitle>{openReport?.name ?? 'Report'}</DialogTitle></DialogHeader>
+          {openReport && (isPerformanceData(openReport.data)
+            ? <PerformanceReportView data={openReport.data} />
+            : isRealReport(openReport) && <ReportPreview snap={openReport.data as unknown as ReportSnapshot} />)}
         </DialogContent>
       </Dialog>
 

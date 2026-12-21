@@ -3,6 +3,7 @@
 // status 'publishing' (or 'draft'); everything else is read from that row.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { publishRefusal } from "../_shared/account_access.ts";
 import { blockUnsafeRetry, MAY_BE_LIVE, publishPost, type PublishResult } from "../_shared/publisher.ts";
 
 const corsHeaders = {
@@ -72,7 +73,12 @@ Deno.serve(async (req: Request) => {
       p_post_id: postId,
       p_user_id: user.id,
     });
-    if (claimErr) return json({ error: "Could not start publishing" }, 500);
+    if (claimErr) {
+      // The database refuses posts that may not be published: tell the author why.
+      const refusal = await publishRefusal(admin, postId);
+      if (refusal && !refusal.retryable) return json({ error: refusal.error }, 403);
+      return json({ error: "Could not start publishing" }, 500);
+    }
     if (!claimed) {
       return json({ error: "Post is already being published or is not in draft/publishing status" }, 409);
     }

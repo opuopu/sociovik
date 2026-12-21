@@ -10,8 +10,8 @@ const TOKEN = "tok_plain_123";
 const BOARDS = [{ id: "b1", name: "Recipes" }, { id: "b2", name: "Travel" }];
 type Row = Record<string, unknown>;
 
-/** Applies the eq() filters, so a missing owner check makes the tests fail. */
-async function makeAdmin(over: Row = {}) {
+/** Only the person who connected the account may use it here, so a missing check makes the tests fail. */
+async function makeAdmin(over: Row = {}, rpcError = false) {
   const row: Row = {
     id: "acc-1", user_id: "user-1", platform: "pinterest", connection_status: "connected",
     access_token_encrypted: await encryptToken(TOKEN), token_expires_at: null, extra_data: { kept: "yes" }, ...over,
@@ -28,6 +28,10 @@ async function makeAdmin(over: Row = {}) {
     return q;
   };
   const admin = {
+    rpc: (name: string, a: Row) => {
+      assertEquals([name, a.p_action], ["can_use_account", "connect"]);
+      return Promise.resolve(rpcError ? { data: null, error: {} } : { data: a.p_user_id === row.user_id && a.p_account_id === row.id, error: null });
+    },
     from: () => ({
       select: () => filtered((hit) => ({ data: hit ? row : null, error: null })),
       update: (v: Row) => filtered((hit) => { if (hit) updates.push(v); return { error: null }; }),
@@ -101,6 +105,14 @@ Deno.test("pinterest boards: another user's account is not found and never reach
     assertEquals(calls.length, 0);
   });
   assertEquals(updates.length, 0);
+});
+
+Deno.test("pinterest boards: a failed rights check stops before Pinterest", async () => {
+  const { admin } = await makeAdmin({}, true);
+  await withFetch([], async (calls) => {
+    assertEquals((await pinterestBoards(admin, "user-1", "acc-1")).body.code, "access_check_failed");
+    assertEquals(calls.length, 0);
+  });
 });
 
 Deno.test("pinterest boards: refuses other networks, unknown boards and bad input", async () => {

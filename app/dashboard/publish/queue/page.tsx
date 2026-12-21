@@ -15,6 +15,10 @@ import { PageHeader } from '@/components/ux/page-header';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { MotionList } from '@/components/ux/motion-list';
 import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
+import { AccountPicker } from '@/components/publish/account-picker';
+import { useNeedsApproval } from '@/components/publish/use-approval';
+import { listAllWorkspaceAccounts, submitPostsForApproval } from '@/lib/team-access';
+import { APPROVAL_NOTICE } from '@/lib/compose-plan';
 import {
   AlignLeft, Plus, Trash2, ChevronUp, ChevronDown, Clock,
   Play, Pause,
@@ -40,6 +44,8 @@ export default function QueuePage() {
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [postInfo, setPostInfo] = useState<Record<string, { status: PostStatus; error_message: string | null }>>({});
   const [saving, setSaving] = useState(false);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  const approval = useNeedsApproval();
 
   const loadQueues = async () => {
     if (!workspace) return;
@@ -79,11 +85,26 @@ export default function QueuePage() {
 
   useEffect(() => { loadQueues(); }, [workspace]);
 
-  useEffect(() => {
-    if (!user) return;
-    supabase.from('social_accounts').select('*').eq('user_id', user.id).eq('is_active', true).eq('connection_status', 'connected')
-      .then(({ data }) => setAccounts(((data ?? []) as SocialAccount[]).filter((a) => a.platform !== 'whatsapp')));
-  }, [user]);
+  // Accounts the user may post to. A failed load shows an error with Retry, never another source.
+  const loadAccounts = async () => {
+    if (!workspace) return;
+    setAccountsError(null);
+    const res = await listAllWorkspaceAccounts(workspace.id);
+    if (res.error) { setAccounts([]); setAccountsError(res.error); return; }
+    setAccounts(res.accounts
+      .filter((a) => a.can_post && a.is_active !== false && a.platform !== 'whatsapp' && (!a.connection_status || a.connection_status === 'connected'))
+      .map((a) => ({
+        id: a.id,
+        platform: a.platform,
+        account_username: a.username ?? '',
+        account_display_name: a.name ?? '',
+        is_active: true,
+        connection_status: a.connection_status ?? undefined,
+        user_id: a.connected_by ?? '',
+      })));
+  };
+
+  useEffect(() => { loadAccounts(); }, [workspace]);
 
   const handleCreate = async () => {
     if (!workspace || !form.name.trim()) return;
@@ -128,6 +149,7 @@ export default function QueuePage() {
     const acct = accounts.find((a) => a.id === newItem.accountId);
     const q = queues.find((x) => x.id === activeQueue);
     if (!acct || !q) { toast({ title: 'Choose an account', variant: 'destructive' }); return; }
+    if (!approval.ready) { toast({ title: 'Your role is still loading', description: 'Try again in a moment.', variant: 'destructive' }); return; }
     setSaving(true);
     try {
       const items = queueItems[activeQueue] ?? [];
@@ -143,7 +165,8 @@ export default function QueuePage() {
         platform: acct.platform,
         content: newItem.content,
         title: newItem.content.slice(0, 80),
-        status: 'scheduled',
+        // A post that needs approval waits as a draft with its wanted time.
+        status: approval.needs ? 'draft' : 'scheduled',
         scheduled_at: slotIso,
       }).select('id').single();
       if (postErr || !row) { toast({ title: 'Could not add post', description: postErr?.message, variant: 'destructive' }); return; }
@@ -167,8 +190,16 @@ export default function QueuePage() {
       }
       setAddItemOpen(false);
       setNewItem({ content: '', accountId: '' });
+      let submitError: string | null = null;
+      if (approval.needs) submitError = await submitPostsForApproval([row.id]);
       await loadQueues();
-      toast({ title: 'Post added to queue', variant: 'success', description: `Scheduled for ${slot.toLocaleString('en-IN')}` });
+      if (submitError) {
+        toast({ title: 'Added to the queue as a draft, not sent for approval', description: `${submitError} The draft is kept. Open Drafts and select Send for approval.`, variant: 'destructive' });
+      } else if (approval.needs) {
+        toast({ title: 'Sent for approval', variant: 'success', description: `${APPROVAL_NOTICE} Wanted time: ${slot.toLocaleString('en-IN')}` });
+      } else {
+        toast({ title: 'Post added to queue', variant: 'success', description: `Scheduled for ${slot.toLocaleString('en-IN')}` });
+      }
     } finally {
       setSaving(false);
     }
@@ -428,15 +459,23 @@ export default function QueuePage() {
 
       {/* Add Item Dialog */}
       <Dialog open={addItemOpen} onOpenChange={setAddItemOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader><DialogTitle>Add post to queue</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div>
-              <label className="text-sm font-semibold text-foreground mb-1.5 block">Account *</label>
-              <Select value={newItem.accountId} onValueChange={(v) => setNewItem({ ...newItem, accountId: v })}>
-                <SelectTrigger className="h-10 text-sm"><SelectValue placeholder="Select connected account" /></SelectTrigger>
-                <SelectContent>{accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.account_display_name || a.account_username} ({PLATFORM_PUBLISH_CONFIG[a.platform]?.label ?? a.platform})</SelectItem>)}</SelectContent>
-              </Select>
+              <p id="queue-account-label" className="text-sm font-semibold text-foreground mb-1.5 block">Account *</p>
+              {accountsError ? (
+                <div role="alert" className="flex flex-col items-start gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
+                  <p className="break-words">Could not load your accounts. {accountsError}</p>
+                  <Button variant="outline" size="sm" onClick={loadAccounts}>Retry</Button>
+                </div>
+              ) : accounts.length === 0 ? (
+                <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">No connected accounts you can post to.</p>
+              ) : (
+                <AccountPicker single idPrefix="queue-accounts" accounts={accounts.map((a) => ({
+                  id: a.id, platform: a.platform, name: a.account_display_name, handle: a.account_username, connection_status: a.connection_status,
+                }))} selected={newItem.accountId ? [newItem.accountId] : []} onChange={(ids) => setNewItem({ ...newItem, accountId: ids[0] ?? '' })} />
+              )}
             </div>
             <div>
               <label className="text-sm font-semibold text-foreground mb-1.5 block">Content *</label>
@@ -444,10 +483,11 @@ export default function QueuePage() {
                 placeholder="Write your post content…"
                 className="w-full px-3 py-2 border border-input bg-background rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring min-h-[100px]" />
             </div>
+            {approval.needs && <p role="status" className="rounded-lg bg-info-soft p-3 text-sm text-info">{APPROVAL_NOTICE}</p>}
             <div className="flex gap-2">
               <Button variant="outline" className="h-10 flex-1" onClick={() => setAddItemOpen(false)}>Cancel</Button>
-              <Button className="h-10 flex-1" onClick={handleAddItem} pending={saving} disabled={!newItem.content.trim() || !newItem.accountId}>
-                Add to Queue
+              <Button className="h-10 flex-1" onClick={handleAddItem} pending={saving} disabled={!newItem.content.trim() || !newItem.accountId || !approval.ready}>
+                {approval.needs ? 'Send for approval' : 'Add to Queue'}
               </Button>
             </div>
           </div>
