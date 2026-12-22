@@ -14,7 +14,7 @@ export type ImageTask = "generate" | "edit" | "remove-background" | "upscale";
 // The model reads images too, which the alt text mode needs.
 export const FAL_TEXT = {
   baseUrl: "https://fal.run/openrouter/router/openai/v1",
-  model: "google/gemini-2.5-flash",
+  model: "google/gemini-3.8-flash",
 };
 
 // Speech to text with timestamps, used for transcripts and subtitles. Billed by GPU time.
