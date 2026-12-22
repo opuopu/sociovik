@@ -14,6 +14,17 @@ export const PLAN_PRICES: Record<string, PlanPrice> = {
   ultimate: { amount: 499900, name: "Ultimate" },
 };
 
+// ── GST ───────────────────────────────────────────────────────
+/** Plan prices include GST at this rate. Nothing is added at checkout. */
+export const GST_PERCENT = 18;
+
+/** Splits a GST-inclusive amount in paise into the base amount and the GST in it. */
+export function splitInclusiveGst(amount: number): { base: number; gst: number } {
+  if (!Number.isInteger(amount) || amount < 0) throw new Error("Amount must be a whole number of paise");
+  const base = Math.round((amount * 100) / (100 + GST_PERCENT));
+  return { base, gst: amount - base };
+}
+
 /** Looks up a plan by key; safe for user input such as "constructor". */
 export function getPlanPrice(plan: unknown): PlanPrice | null {
   return typeof plan === "string" && Object.hasOwn(PLAN_PRICES, plan) ? PLAN_PRICES[plan] : null;
@@ -478,4 +489,74 @@ export async function cancelAtProvider(
   } catch {
     return false;
   }
+}
+
+// ── Plan setup at the provider ────────────────────────────────
+export type RazorpayMode = "test" | "live";
+
+export function razorpayMode(keyId: string): RazorpayMode {
+  return keyId.startsWith("rzp_live_") ? "live" : "test";
+}
+
+/** Compares two secrets in time that does not depend on where they differ. */
+export async function secretsMatch(given: string, expected: string): Promise<boolean> {
+  if (!given || !expected) return false;
+  const digest = async (s: string) =>
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+  const [a, b] = await Promise.all([digest(given), digest(expected)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+/**
+ * Decides whether a plan setup request may run. Only the service role key is accepted;
+ * live keys also need confirmLive: true in the body.
+ */
+export async function setupPlansRefusal(
+  authHeader: string | null,
+  serviceKey: string,
+  keyId: string,
+  body: unknown,
+): Promise<{ status: 401 | 409 | 503; error: string } | null> {
+  const token = /^Bearer\s+(.+)$/i.exec(authHeader?.trim() ?? "")?.[1]?.trim() ?? "";
+  if (!(await secretsMatch(token, serviceKey))) return { status: 401, error: "Unauthorized" };
+  if (!keyId) return { status: 503, error: "Payment provider keys are not set" };
+  const confirmed = typeof body === "object" && body !== null && (body as { confirmLive?: unknown }).confirmLive === true;
+  if (razorpayMode(keyId) === "live" && !confirmed) {
+    return { status: 409, error: "Live keys are set. Send confirmLive: true to create live plans." };
+  }
+  return null;
+}
+
+export interface RegistryRow {
+  plan_key: string;
+  amount: number | null;
+  razorpay_plan_id: string | null;
+  is_active: boolean | null;
+}
+
+/** For each paid plan: keep it when an active row already has today's price and a provider plan, otherwise create it. */
+export function planSetupSteps(rows: RegistryRow[]): { plan: string; action: "exists" | "create" }[] {
+  return Object.entries(PLAN_PRICES).map(([plan, price]) => ({
+    plan,
+    action: rows.some((r) => r.plan_key === plan && r.is_active === true && r.amount === price.amount && !!r.razorpay_plan_id)
+      ? "exists"
+      : "create",
+  }));
+}
+
+/** Body for the provider's create plan call. */
+export function providerPlanBody(plan: string) {
+  const price = PLAN_PRICES[plan];
+  return {
+    period: "monthly",
+    interval: 1,
+    item: {
+      name: `SocioVik ${price.name}`,
+      amount: price.amount,
+      currency: CURRENCY,
+      description: `Monthly plan, price includes ${GST_PERCENT}% GST`,
+    },
+  };
 }

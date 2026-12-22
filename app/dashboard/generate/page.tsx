@@ -6,12 +6,14 @@ import { useWorkspace } from '@/lib/workspace-context';
 import { saveToDrafts } from '@/lib/ai-engine';
 import {
   studioGenerate, saveToStudioLibrary, fetchStudioHistory,
-  AGENTS, TEXT_TOOLS, STUDIO_PLATFORMS, STYLE_PRESETS, COMMON_NEGATIVES, ASPECT_RATIOS,
+  AGENTS, TEXT_TOOLS, STUDIO_PLATFORMS, STYLE_PRESETS, COMMON_NEGATIVES, ASPECT_RATIOS, TRANSLATE_LANGUAGES,
   type StudioType, type StudioGenerateResult, type TextToolId,
 } from '@/lib/studio';
 import { supabase } from '@/lib/supabase';
+import { uploadMedia } from '@/lib/media-upload';
 import {
-  DEFAULT_MEDIA_MODEL, MEDIA_MODELS, MEDIA_VOICES, SPEECH_SPEED, findMediaModel,
+  DEFAULT_IMAGE_TASK_MODEL, DEFAULT_MEDIA_MODEL, MEDIA_MODELS, MEDIA_VOICES, SPEECH_SPEED, findMediaModel,
+  imageTaskOf, mediaTokenCost, textModeCost, type ImageTask,
 } from '@/supabase/functions/ai-generate/models';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
@@ -46,7 +48,20 @@ const ICON_MAP: Record<string, any> = {
   Layout, Newspaper, Lightbulb, Star, BarChart3,
 };
 
-const TOKEN_COST: Record<StudioType, number> = { agent: 50, image: 50, video: 300, audio: 100 };
+const IMPROVE_COST = textModeCost('improve_prompt');
+
+// What the image studio can do, and the content type the server expects for it
+const IMAGE_TASKS: { id: ImageTask; label: string; contentType: string; needsPrompt: boolean }[] = [
+  { id: 'generate', label: 'Create', contentType: 'ai_image', needsPrompt: true },
+  { id: 'edit', label: 'Edit photo', contentType: 'image_edit', needsPrompt: true },
+  { id: 'remove-background', label: 'Remove background', contentType: 'remove_background', needsPrompt: false },
+  { id: 'upscale', label: 'Upscale', contentType: 'upscale', needsPrompt: false },
+];
+
+// Text tools that work on a file and need no written prompt
+const NO_PROMPT_TOOLS = new Set<TextToolId>(['alt_text', 'subtitles']);
+// Tools whose input is a whole text, so the box takes more
+const LONG_TEXT_TOOLS = new Set<TextToolId>(['rewrite', 'translate', 'repurpose', 'brand_voice']);
 
 // What produced the output on screen. The form can change after that, so saving uses this.
 interface LastRun {
@@ -137,11 +152,24 @@ export default function GeneratePage() {
   const [platform, setPlatform] = useState('instagram');
   const [tone, setTone] = useState('Professional');
   const [brandVoice, setBrandVoice] = useState('');
+  const [targetLanguage, setTargetLanguage] = useState('Hindi');
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
+  const [srt, setSrt] = useState('');
+
+  // Image task
+  const [imageTask, setImageTask] = useState<ImageTask>('generate');
+  const imageTaskInfo = IMAGE_TASKS.find((t) => t.id === imageTask)!;
 
   const tokenBank = profile?.token_bank ?? 0;
 
-  const models = MEDIA_MODELS.filter((m) => m.kind === activeStudio);
+  const models = MEDIA_MODELS.filter((m) => m.kind === activeStudio && (activeStudio !== 'image' || imageTaskOf(m) === imageTask));
   const model = findMediaModel(activeStudio, selectedModel);
+  const tool = selectedTool ? TEXT_TOOLS.find((t) => t.id === selectedTool) : undefined;
+  const promptOptional = activeStudio === 'agent'
+    ? !!selectedTool && NO_PROMPT_TOOLS.has(selectedTool)
+    : activeStudio === 'image' && !imageTaskInfo.needsPrompt;
+  const hasPrompt = !!prompt.trim() || promptOptional;
 
   const chooseModel = (studio: StudioType, key: string) => {
     setSelectedModel(key);
@@ -164,6 +192,7 @@ export default function GeneratePage() {
 
   const clearOutput = () => {
     setOutput('');
+    setSrt('');
     setOutputUrl('');
     setOutputItems([]);
     setErrorMsg('');
@@ -176,13 +205,41 @@ export default function GeneratePage() {
     setPromptError('');
     setPreviousPrompt(null);
     setSearchQuery('');
-    if (studio !== 'agent') chooseModel(studio, DEFAULT_MEDIA_MODEL[studio]);
+    if (studio === 'image') chooseModel(studio, DEFAULT_IMAGE_TASK_MODEL[imageTask]);
+    else if (studio !== 'agent') chooseModel(studio, DEFAULT_MEDIA_MODEL[studio]);
     setActiveStudio(studio);
   };
 
-  const tokenCost = TOKEN_COST[activeStudio];
+  const changeImageTask = (task: ImageTask) => {
+    clearOutput();
+    setImageTask(task);
+    chooseModel('image', DEFAULT_IMAGE_TASK_MODEL[task]);
+  };
+
+  const tokenCost = activeStudio === 'agent'
+    ? textModeCost(selectedTool ?? '', selectedTool ? undefined : selectedAgent || undefined)
+    : model ? mediaTokenCost(model) : 0;
   const canGenerate = tokenBank >= tokenCost;
-  const needsStartImage = activeStudio === 'video' && videoMode === 'image-to-video' && !referenceImage;
+  const needsStartImage = (activeStudio === 'video' && videoMode === 'image-to-video' && !referenceImage)
+    || (activeStudio === 'image' && !!model?.needsImage && !referenceImage);
+  const needsTextInput = activeStudio === 'agent' && (
+    (tool?.input === 'image' && !referenceImage) || (tool?.input === 'media' && !mediaFile)
+  );
+
+  const handleMediaFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      toast({ title: 'File too large', description: 'Max size is 50MB.', variant: 'destructive' });
+      return;
+    }
+    setMediaFile(file);
+  };
+
+  const clearMediaFile = () => {
+    setMediaFile(null);
+    if (mediaInputRef.current) mediaInputRef.current.value = '';
+  };
 
   const handleReferenceImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -221,13 +278,14 @@ export default function GeneratePage() {
     }
 
     setOutput(result.text ?? '');
+    setSrt(result.srt ?? '');
     setOutputItems(result.items ?? []);
     setOutputUrl(result.imageUrl ?? result.videoUrl ?? result.audioUrl ?? '');
     setGenerationId(result.generationId);
     setLastRun(run);
     toast(result.warning
       ? { title: 'Done, but not saved to history', description: result.warning, variant: 'destructive' }
-      : { title: 'Generation complete', description: `${result.tokensUsed ?? TOKEN_COST[studio]} tokens used`, variant: 'success' });
+      : { title: 'Generation complete', description: result.tokensUsed !== undefined ? `${result.tokensUsed} tokens used` : undefined, variant: 'success' });
     await refreshProfile();
     setHistory(await fetchStudioHistory(user.id, studio === 'agent' ? 'text' : studio, 30));
   };
@@ -264,31 +322,42 @@ export default function GeneratePage() {
   }, [user?.id]);
 
   const handleGenerate = async () => {
-    if (!prompt.trim() || !canGenerate || !user || needsStartImage || busy.current) return;
+    if (!hasPrompt || !canGenerate || !user || needsStartImage || needsTextInput || busy.current) return;
     busy.current = true;
     setLoading(true);
     clearOutput();
 
-    const contentType = activeStudio === 'image' ? 'ai_image'
+    const contentType = activeStudio === 'image' ? imageTaskInfo.contentType
       : activeStudio === 'video' ? 'video_concept'
       : activeStudio === 'audio' ? 'description'
       : selectedTool ?? 'post';
     const common = { prompt, contentType, platform, userId: user.id, workspaceId: workspace?.id };
 
     try {
+      // Subtitles read a video the user uploads to their media library first
+      let mediaUrl: string | undefined;
+      if (activeStudio === 'agent' && tool?.input === 'media' && mediaFile) {
+        if (!workspace) throw new Error('Choose a workspace before uploading a video.');
+        const upload = await uploadMedia([mediaFile], user.id, workspace.id);
+        if (!upload.uploaded.length) throw new Error(upload.errors[0] ?? 'The video could not be uploaded.');
+        mediaUrl = upload.uploaded[0].file_url;
+      }
       const result = activeStudio === 'agent'
         ? await studioGenerate({
           ...common, studioType: 'text', tone,
           keywords: keywords.trim() || undefined,
           brandVoice: brandVoice.trim() || undefined,
           agentType: selectedTool ? undefined : selectedAgent,
+          targetLanguage: tool?.input === 'language' ? targetLanguage : undefined,
+          referenceImageBase64: tool?.input === 'image' ? referenceImage ?? undefined : undefined,
+          mediaUrl,
         })
         : activeStudio === 'image'
         ? await studioGenerate({
           ...common, studioType: 'image', falModelId: selectedModel, imageSize, seed,
           guidanceScale: model?.hasGuidance ? guidanceScale : undefined,
           negativePrompt: negativePrompt.trim() || undefined,
-          referenceImageBase64: model?.imageEndpoint ? referenceImage ?? undefined : undefined,
+          referenceImageBase64: model?.imageEndpoint || model?.needsImage ? referenceImage ?? undefined : undefined,
         })
         : activeStudio === 'video'
         ? await studioGenerate({
@@ -422,9 +491,9 @@ export default function GeneratePage() {
         className="h-10 px-3"
         pending={improving}
         onClick={handleImprove}
-        disabled={!prompt.trim() || improving || loading || tokenBank < TOKEN_COST.agent}
+        disabled={!prompt.trim() || improving || loading || tokenBank < IMPROVE_COST}
       >
-        <PenLine className="mr-1.5 h-4 w-4 text-primary" aria-hidden="true" />Improve prompt · {TOKEN_COST.agent} tokens
+        <PenLine className="mr-1.5 h-4 w-4 text-primary" aria-hidden="true" />Improve prompt · {IMPROVE_COST} tokens
       </Button>
       {previousPrompt !== null && !improving && (
         <Button
@@ -472,7 +541,7 @@ export default function GeneratePage() {
           placeholder={o.placeholder}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          maxLength={4000}
+          maxLength={activeStudio === 'agent' && selectedTool && LONG_TEXT_TOOLS.has(selectedTool) ? 12000 : 4000}
           disabled={improving}
           rows={o.rows}
           aria-describedby={promptError ? 'studio-prompt-error' : undefined}
@@ -579,7 +648,55 @@ export default function GeneratePage() {
     </div>
   );
 
-  const mediaBlocked = !prompt.trim() || !canGenerate || loading || improving || needsStartImage;
+  const mediaBlocked = !hasPrompt || !canGenerate || loading || improving || needsStartImage;
+
+  // What the chosen text tool needs besides the text box
+  const textToolInput = tool?.input === 'language' ? (
+    <div className="animate-fade-in">
+      <Label htmlFor="studio-language" className={FIELD_LABEL}>Translate into</Label>
+      <Select value={targetLanguage} onValueChange={setTargetLanguage}>
+        <SelectTrigger id="studio-language"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {TRANSLATE_LANGUAGES.map((l) => <SelectItem key={l} value={l} className="text-sm">{l}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  ) : tool?.input === 'image' ? (
+    <div className="animate-fade-in">
+      <p className={FIELD_LABEL}>Image</p>
+      {imagePicker('image/jpeg,image/png,image/webp', 'Upload image (max 4MB)')}
+    </div>
+  ) : tool?.input === 'media' ? (
+    <div className="animate-fade-in">
+      <p className={FIELD_LABEL}>Video (MP4, max 50MB)</p>
+      {mediaFile ? (
+        <div className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-muted pl-3">
+          <Video className="h-4 w-4 flex-shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-sm text-foreground">{mediaFile.name}</span>
+          <Button type="button" variant="ghost" size="icon" onClick={clearMediaFile} aria-label="Remove video"><X className="h-4 w-4" /></Button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => mediaInputRef.current?.click()}
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border px-3 text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Upload className="h-4 w-4" aria-hidden="true" />Upload video
+        </button>
+      )}
+      <input ref={mediaInputRef} type="file" accept="video/mp4" className="hidden" onChange={handleMediaFile} />
+      <p className="mt-1.5 text-xs text-muted-foreground">The video is also saved to your media library.</p>
+    </div>
+  ) : null;
+
+  const downloadSrt = () => {
+    const url = URL.createObjectURL(new Blob([srt], { type: 'application/x-subrip' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'subtitles.srt';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const OPTIONS = 'space-y-5 rounded-xl border border-border/70 bg-card p-5 shadow-card lg:self-start';
 
   return (
@@ -618,12 +735,16 @@ export default function GeneratePage() {
         {/* ═══════════════ TEXT STUDIO ═══════════════ */}
         <TabsContent value="agent" className="space-y-6">
           {composer({
-            label: 'Brief / Instructions',
-            placeholder: 'What is it about? Include the facts you want mentioned.',
-            rows: 4,
+            label: selectedTool && LONG_TEXT_TOOLS.has(selectedTool) ? 'Your text'
+              : selectedTool && NO_PROMPT_TOOLS.has(selectedTool) ? 'Note (optional)' : 'Brief / Instructions',
+            placeholder: selectedTool && LONG_TEXT_TOOLS.has(selectedTool) ? 'Paste the text to work on...'
+              : selectedTool && NO_PROMPT_TOOLS.has(selectedTool) ? 'Anything the result should mention (optional)'
+              : 'What is it about? Include the facts you want mentioned.',
+            rows: selectedTool && LONG_TEXT_TOOLS.has(selectedTool) ? 8 : 4,
             button: 'Generate',
             icon: PenLine,
-            disabled: !prompt.trim() || !canGenerate || loading || improving || !selected,
+            disabled: !hasPrompt || needsTextInput || !canGenerate || loading || improving || !selected,
+            extra: textToolInput,
             header: selected && (
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-accent">
@@ -646,7 +767,7 @@ export default function GeneratePage() {
                     <button
                       key={tool.id}
                       type="button"
-                      title={tool.description}
+                      title={`${tool.description} · ${textModeCost(tool.id)} tokens`}
                       aria-pressed={selectedTool === tool.id}
                       onClick={() => { setSelectedTool(tool.id); setSelectedAgent(''); }}
                       className={choice(selectedTool === tool.id, 'flex min-h-11 items-center gap-2 px-3 py-2 text-left text-sm font-medium')}
@@ -751,6 +872,11 @@ export default function GeneratePage() {
               {resultPanel({ icon: Bot, empty: 'Your text will appear here', hint: 'Choose a tool or an agent, then describe what you need' }, output && (
                 <div className="space-y-4 rounded-xl border border-border/70 bg-card p-5 shadow-card animate-fade-up sm:p-6">
                   <h2 className="text-lg font-semibold text-foreground">Result <span className="text-xs font-normal text-muted-foreground">· {output.length} characters</span></h2>
+                  {srt && (
+                    <Button variant="outline" size="sm" onClick={downloadSrt}>
+                      <Download className="mr-2 h-4 w-4" aria-hidden="true" />Download subtitles (.srt)
+                    </Button>
+                  )}
                   {lastRun?.contentType === 'title' && outputItems.length > 0 ? (
                     <ul className="divide-y divide-border/70">
                       {outputItems.map((item) => (
@@ -799,13 +925,35 @@ export default function GeneratePage() {
         {/* ═══════════════ IMAGE STUDIO ═══════════════ */}
         <TabsContent value="image" className="space-y-6">
           {composer({
-            label: 'Prompt',
-            placeholder: 'Describe the image you want to create...',
-            rows: 4,
-            button: 'Generate Image',
+            label: imageTask === 'edit' ? 'What to change' : imageTaskInfo.needsPrompt ? 'Prompt' : 'Note (optional)',
+            placeholder: imageTask === 'edit' ? 'e.g. Replace the background with a beach at sunset'
+              : imageTaskInfo.needsPrompt ? 'Describe the image you want to create...' : 'Not needed for this tool',
+            rows: imageTaskInfo.needsPrompt ? 4 : 2,
+            button: imageTask === 'generate' ? 'Generate Image' : imageTaskInfo.label,
             icon: ImageIcon,
             disabled: mediaBlocked,
-            extra: (
+            header: (
+              <Segmented label="Image tool" className="w-full flex-wrap sm:w-fit">
+                {IMAGE_TASKS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={imageTask === t.id}
+                    disabled={loading || improving}
+                    onClick={() => changeImageTask(t.id)}
+                    className={segmentItem(imageTask === t.id, 'flex-1 sm:flex-none')}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </Segmented>
+            ),
+            extra: model?.needsImage ? (
+              <div className="animate-fade-in">
+                <p className={FIELD_LABEL}>Image to work on</p>
+                {imagePicker('image/jpeg,image/png,image/webp', 'Upload image (max 4MB)')}
+              </div>
+            ) : (
               <div>
                 <p className="mb-2 text-xs text-muted-foreground">Add style words to the prompt</p>
                 <div className="flex flex-wrap gap-2">
@@ -828,6 +976,7 @@ export default function GeneratePage() {
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <div className={OPTIONS}>
+              {imageTask === 'generate' && (
               <div>
                 <p className={FIELD_LABEL}>Aspect ratio</p>
                 <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect ratio">
@@ -845,10 +994,11 @@ export default function GeneratePage() {
                   ))}
                 </div>
               </div>
+              )}
 
               {modelSelect('image')}
 
-              {moreOptions('image-options', !!negativePrompt.trim() || seed !== undefined || (!!model?.imageEndpoint && !!referenceImage), (
+              {imageTask === 'generate' && moreOptions('image-options', !!negativePrompt.trim() || seed !== undefined || (!!model?.imageEndpoint && !!referenceImage), (
                 <>
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">

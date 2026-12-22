@@ -170,10 +170,12 @@ interface ClosingCtaProps {
   title: string;
   text: string;
   actions: React.ReactNode;
+  /** Small line under the buttons. */
+  note?: string;
   visual?: React.ReactNode;
 }
 
-export function ClosingCta({ title, text, actions, visual }: ClosingCtaProps) {
+export function ClosingCta({ title, text, actions, note, visual }: ClosingCtaProps) {
   const buttons = (
     <div className={cn('mt-8 flex flex-col gap-3 sm:flex-row', !visual && 'lg:mt-0 lg:shrink-0')}>{actions}</div>
   );
@@ -191,6 +193,7 @@ export function ClosingCta({ title, text, actions, visual }: ClosingCtaProps) {
               <h2 className="text-3xl font-bold leading-tight sm:text-4xl">{title}</h2>
               <p className="mt-4 text-lg">{text}</p>
               {visual && buttons}
+              {note && <p className="mt-4 text-sm">{note}</p>}
             </div>
             {visual ?? buttons}
           </div>

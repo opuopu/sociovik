@@ -10,9 +10,8 @@ import { ClosingCta, FeatureRow, PhotoStage, Wrap, photoUrl } from '@/components
 import { PlatformMark, type PlatformKey } from '@/components/marketing/platforms';
 import {
   AnalyticsCard, ApprovalCard, ApprovedChip, ComposeCard, PostCard,
-  ReviewRequestCard, ScheduleChip, StatusList, WeekCalendar,
+  ScheduleChip, StatusList, WeekCalendar,
 } from '@/components/marketing/mockups';
-import type { CmsContent } from '@/lib/cms-server';
 import { ArrowRight } from 'lucide-react';
 
 const platforms: { key: PlatformKey; name: string }[] = [
@@ -22,32 +21,28 @@ const platforms: { key: PlatformKey; name: string }[] = [
   { key: 'telegram', name: 'Telegram' },
 ];
 
-const figures = [
-  { value: '4', text: 'social networks to post to from one dashboard' },
-  { value: '150', text: 'free tokens every day on the free plan' },
-  { value: '1', text: 'queue where your team and clients approve every post' },
-];
-
-// The stages of a post, in the order the page explains them.
-const stages = ['written.', 'scheduled.', 'approved.', 'published.', 'measured.'];
-
 const steps = [
-  { step: '1', title: 'Connect your accounts', description: 'Link your social media accounts to a workspace.' },
-  { step: '2', title: 'Create with AI', description: 'Generate post content from a prompt.' },
-  { step: '3', title: 'Schedule & analyze', description: 'Schedule posts and review their performance.' },
+  { step: '1', title: 'Connect one brand', description: 'Choose a workspace and link the social accounts you manage.' },
+  { step: '2', title: 'Draft your post', description: 'Write the caption or start with an AI draft. Add your image and invite a reviewer if you need one.' },
+  { step: '3', title: 'Schedule and check', description: 'Pick a time, check the publishing status afterward and review the results in your report.' },
 ];
 
-// Plain text only: non-strings are ignored and the value is rendered as a text node.
-function cmsText(v: unknown, max = 300): string | null {
-  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
-}
+const audiences = [
+  { title: 'Social media tools for creators', text: 'Turn one shoot into a teaser, a release announcement and a follow-up. Give each post its own caption and time slot.' },
+  { title: 'Social media scheduling for small businesses', text: 'Schedule your weekend offer before Friday gets busy. Let the posts go out while you look after customers.' },
+  { title: 'Social media management for agencies', text: 'Give each client a workspace. As your team grows, choose who can draft, review and publish for each brand.' },
+];
 
-export function HomeView({ cms }: { cms: CmsContent }) {
-  const heroTitle = cmsText(cms.hero_title, 120);
-  const heroSubtitle = cmsText(cms.hero_subtitle, 300);
-  const heroCta = cmsText(cms.hero_cta, 40);
-  const featuresTitle = cmsText(cms.features_title, 120);
-  const featuresSubtitle = cmsText(cms.features_subtitle, 300);
+const faqs = [
+  { q: 'How do I schedule social media posts in advance?', a: 'Select the account, add your caption and media, then choose a future date and time. Check the calendar to make sure the post appears under the right brand.' },
+  { q: 'Can clients approve social media posts before publishing?', a: 'Yes. On plans with client review, invite a client to their workspace. They can approve the draft or request edits in the review queue.' },
+  { q: 'Which social networks does SocioVik support?', a: 'Connect Facebook, Instagram, YouTube and Telegram. Check the publishing options for your selected account before planning a specific format.' },
+  { q: 'How do I track social media performance?', a: 'Open analytics, choose a date range and filter by platform. Compare similar posts over the same period. Check failed posts separately so a publishing issue doesn’t skew your conclusions.' },
+];
+
+const TRIAL_NOTE = '14-day free trial · Credit card required · Paid plans renew automatically.';
+
+export function HomeView() {
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
@@ -87,41 +82,32 @@ export function HomeView({ cms }: { cms: CmsContent }) {
 
             <Wrap className="relative">
               <div className="stagger pb-14 pt-4 [--stagger-step:110ms] lg:max-w-[36rem] lg:py-20">
-                {heroTitle && <p className="mb-4 text-base font-medium sm:text-lg">{heroTitle}</p>}
                 <h1 className="text-4xl font-medium leading-[1.12] sm:text-5xl xl:text-6xl">
-                  <span className="sr-only">Your next post, written, scheduled, approved, published and measured. All in one place.</span>
-                  <span aria-hidden="true">
-                    <span className="block">Your next post,</span>
-                    <span className="word-swap font-bold">
-                      {stages.map((word, i) => (
-                        <span key={word} style={{ '--i': i } as React.CSSProperties}>{word}</span>
-                      ))}
-                    </span>
-                    <span className="block">All in one place.</span>
-                  </span>
+                  Social Media Management Tool for Creators and Agencies
                 </h1>
                 <p className="mt-6 max-w-md text-lg font-medium leading-relaxed">
-                  {heroSubtitle ?? 'Create content with AI, schedule posts, and review performance from one workspace.'}
+                  Plan a week of posts. See which are ready, which need a client’s approval and which are already live. SocioVik keeps each brand’s calendar, drafts and results together.
                 </p>
                 <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                   <Button size="lg" asChild>
                     <Link href="/signup">
-                      {heroCta ?? 'Start for free'} <ArrowRight className="ml-2 h-4 w-4" />
+                      Start your free trial <ArrowRight className="ml-2 h-4 w-4" />
                     </Link>
                   </Button>
                   <Button size="lg" variant="secondary" asChild>
                     <Link href="/pricing">View pricing</Link>
                   </Button>
                 </div>
+                <p className="mt-4 max-w-md text-sm">{TRIAL_NOTE}</p>
               </div>
             </Wrap>
           </div>
         </section>
 
         {/* Platforms */}
-        <section aria-labelledby="platforms-title" className="border-b py-10">
+        <section aria-label="Supported social networks" className="border-b py-10">
           <Wrap className="flex flex-col gap-6 xl:flex-row xl:items-center xl:justify-between">
-            <h2 id="platforms-title" className="text-lg font-semibold">Connect and manage several social accounts from one dashboard</h2>
+            <p className="text-lg font-semibold">Connect Facebook, Instagram, YouTube and Telegram</p>
             <ul className="stagger grid grid-cols-2 gap-x-8 gap-y-4 [--stagger-step:80ms] sm:flex sm:flex-wrap">
               {platforms.map((p) => (
                 <li key={p.key} className="flex items-center gap-2.5 text-sm font-semibold">
@@ -133,18 +119,15 @@ export function HomeView({ cms }: { cms: CmsContent }) {
           </Wrap>
         </section>
 
-        {/* Key figures */}
-        <section aria-label="SocioVik in numbers" className="pt-20 sm:pt-28">
-          <Wrap>
-            <Reveal>
-              <ul className="grid gap-10 text-center md:grid-cols-3 md:gap-0 md:divide-x">
-                {figures.map((figure, i) => (
-                  <li key={figure.text} className="md:px-8">
-                    <span style={{ '--i': i * 2 } as React.CSSProperties} className="seq-pop block text-5xl font-bold leading-none text-brand sm:text-6xl">{figure.value}</span>
-                    <span className="mx-auto mt-4 block max-w-[17rem] text-base leading-relaxed">{figure.text}</span>
-                  </li>
-                ))}
-              </ul>
+        {/* Opening scenario */}
+        <section className="pt-20 sm:pt-28">
+          <Wrap className="grid gap-8 lg:grid-cols-12 lg:gap-16">
+            <Reveal className="lg:col-span-5">
+              <h2 className="text-3xl font-bold leading-tight sm:text-4xl">The launch moves to Friday. Three posts still say Tuesday.</h2>
+            </Reveal>
+            <Reveal delay={120} className="space-y-5 text-base leading-relaxed sm:text-lg lg:col-span-7">
+              <p>One date is in the caption. Another is on the artwork. The third is in a reminder scheduled for tonight.</p>
+              <p>Open your social media calendar to find the posts that need attention. Update the details, get the revised drafts approved and move them to Friday. Then check the rest of the week for anything you missed.</p>
             </Reveal>
           </Wrap>
         </section>
@@ -152,21 +135,17 @@ export function HomeView({ cms }: { cms: CmsContent }) {
         {/* Features: the pictures follow one post through the product. */}
         <section id="features" className="scroll-mt-16 py-20 sm:py-28">
           <Wrap>
-            <Reveal stagger className="mx-auto max-w-3xl text-center [--stagger-step:100ms]">
+            <Reveal className="mx-auto max-w-3xl text-center">
               <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:text-5xl">
-                {featuresTitle ?? 'Everything you need to manage social media'}
+                One social media management tool, from first draft to final report
               </h2>
-              <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed">
-                {featuresSubtitle ?? 'AI content creation, scheduling, publishing, analytics and team collaboration in one platform.'}
-              </p>
             </Reveal>
 
             <div className="mt-16 space-y-24 sm:mt-20 lg:space-y-32">
               <FeatureRow
                 id="create"
-                title="Start with a prompt, not a blank page"
-                description="Generate posts, captions and hashtags with AI, tailored to each platform."
-                points={['Choose the tone and the platform', 'Create images for your posts too']}
+                title="Turn a brief into a first draft"
+                description="Give the AI caption generator a product, an audience and a tone. Then add the detail a customer would ask about, like whether the jacket has inside pockets or when the bakery takes its last order."
                 visual={
                   <PhotoStage photo="1515378791036-0648a3ef77b2" alt="Hands typing on a laptop at a wooden desk" position="object-[35%_50%] sm:object-center">
                     <ComposeCard className="absolute inset-x-4 bottom-4 sm:inset-x-auto sm:-bottom-8 sm:right-6 sm:w-80" />
@@ -177,9 +156,8 @@ export function HomeView({ cms }: { cms: CmsContent }) {
               <FeatureRow
                 flip
                 id="schedule"
-                title="Pick a time. It publishes itself."
-                description="Schedule posts for a time you choose. They are published automatically at the time you set."
-                points={['See the plan by month, week or list', 'Publish to your accounts from one place']}
+                title="Spot gaps in your schedule"
+                description="Use the social media scheduler to map out the month. Switch to the weekly view to catch two posts competing for the same hour or a launch day with nothing planned."
                 visual={
                   <div className="contour-panel rounded-2xl px-3 py-8 sm:px-10 sm:py-14">
                     <WeekCalendar />
@@ -189,9 +167,8 @@ export function HomeView({ cms }: { cms: CmsContent }) {
 
               <FeatureRow
                 id="approvals"
-                title="Get a yes before it goes live"
-                description="Invite teammates and clients with role-based access to each workspace, then review and approve content in one queue."
-                points={['Approve a post or ask for changes', 'Access follows each person’s role']}
+                title="Keep feedback with the draft"
+                description="With SocioVik’s social media approval workflow, clients can approve a draft or request changes in one queue. Your team can see what’s ready without scrolling through a group chat."
                 visual={
                   <PhotoStage photo="1752650732713-44ea50ef8bba" alt="Two colleagues looking at a phone beside a laptop" position="object-[45%_50%] sm:object-center">
                     <ApprovalCard className="absolute inset-x-4 bottom-4 sm:inset-x-auto sm:-bottom-8 sm:left-6 sm:w-72" />
@@ -202,9 +179,8 @@ export function HomeView({ cms }: { cms: CmsContent }) {
               <FeatureRow
                 flip
                 id="analytics"
-                title="See how your posts are doing"
-                description="Review post performance in the analytics dashboard and reports."
-                points={['Filter by date and platform', 'Spot failed posts and try them again']}
+                title="Find the posts worth repeating"
+                description="Filter social media analytics by platform and date. Compare posts from the same campaign, then use what you learn to choose next week’s topic."
                 visual={
                   <div className="relative contour-panel rounded-2xl px-3 pb-24 pt-8 sm:py-14 sm:pl-8 sm:pr-32">
                     <AnalyticsCard />
@@ -212,27 +188,44 @@ export function HomeView({ cms }: { cms: CmsContent }) {
                   </div>
                 }
               />
+            </div>
+          </Wrap>
+        </section>
 
-              <FeatureRow
-                id="reviews"
-                title="Ask your customers for a review"
-                description="Keep your customers, message templates and review campaigns together, and send review requests by email."
-                visual={
-                  <PhotoStage photo="1790750541233-3481ce66fbb9" alt="A smiling cafe owner in a checked apron" position="object-[50%_30%]">
-                    <ReviewRequestCard className="absolute inset-x-4 bottom-4 sm:inset-x-auto sm:-bottom-8 sm:right-6 sm:w-64" />
-                  </PhotoStage>
-                }
-              />
+        {/* Who it is for */}
+        <section className="bg-muted py-20 sm:py-28">
+          <Wrap className="grid gap-12 lg:grid-cols-12 lg:gap-16">
+            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-28 lg:col-span-4 lg:self-start">How do you run your social accounts?</h2>
+            <div className="lg:col-span-8">
+              <ul className="divide-y border-b">
+                {audiences.map((a) => (
+                  <li key={a.title} className="py-6 first:pt-0">
+                    <Reveal className="grid gap-2 sm:grid-cols-[14rem_1fr] sm:gap-8">
+                      <span className="text-lg font-semibold">{a.title}</span>
+                      <span className="text-base leading-relaxed text-muted-foreground sm:text-lg">{a.text}</span>
+                    </Reveal>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-10 grid gap-10 md:grid-cols-2">
+                <Reveal>
+                  <h3 className="text-xl font-bold">One campaign, two markets</h3>
+                  <p className="mt-3 text-base leading-relaxed text-muted-foreground">Launching in India and the United States? Give each market its own caption, currency and launch time. When you manage multiple social media accounts, check the destination and local launch time together before you schedule.</p>
+                </Reveal>
+                <Reveal delay={120}>
+                  <h3 className="text-xl font-bold">Make the next client meeting easier</h3>
+                  <p className="mt-3 text-base leading-relaxed text-muted-foreground">Keep social media reporting for clients focused on the decision ahead. If a client wants to know which launch post to promote, compare the results for that week on the same network. Show which post met the campaign goal and why you’d back it.</p>
+                </Reveal>
+              </div>
             </div>
           </Wrap>
         </section>
 
         {/* How it works */}
-        <section id="how-it-works" className="scroll-mt-16 bg-muted py-20 sm:py-28">
+        <section id="how-it-works" className="scroll-mt-16 py-20 sm:py-28">
           <Wrap>
             <Reveal stagger className="[--stagger-step:100ms]">
-              <h2 className="text-3xl font-bold leading-tight sm:text-4xl">How SocioVik works</h2>
-              <p className="mt-4 text-lg text-muted-foreground">Three steps from setup to published posts.</p>
+              <h2 className="text-3xl font-bold leading-tight sm:text-4xl">How it works</h2>
             </Reveal>
             <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-8 lg:gap-12">
               {steps.map((step, i) => (
@@ -250,20 +243,31 @@ export function HomeView({ cms }: { cms: CmsContent }) {
           </Wrap>
         </section>
 
+        {/* Questions */}
+        <section id="faq" className="scroll-mt-16 bg-muted py-20 sm:py-28">
+          <Wrap className="grid gap-12 lg:grid-cols-12 lg:gap-16">
+            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:col-span-4">Frequently asked questions</h2>
+            <div className="divide-y lg:col-span-8">
+              {faqs.map((f) => (
+                <Reveal key={f.q} className="py-6 first:pt-0 last:pb-0">
+                  <h3 className="text-xl font-bold">{f.q}</h3>
+                  <p className="mt-2 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">{f.a}</p>
+                </Reveal>
+              ))}
+            </div>
+          </Wrap>
+        </section>
+
         <div className="pt-20 sm:pt-28">
           <ClosingCta
-            title="Start with the free plan"
-            text="Create an account and try SocioVik at no cost."
+            title="Put next week’s posts on the calendar"
+            text="Start with one brand and a post you already have in mind. Write the caption, choose your time and see how it fits alongside the rest of your week."
             actions={
-              <>
-                <Button size="lg" asChild>
-                  <Link href="/signup">Get started for free <ArrowRight className="ml-2 h-4 w-4" /></Link>
-                </Button>
-                <Button size="lg" variant="outline" asChild>
-                  <Link href="/pricing">See pricing</Link>
-                </Button>
-              </>
+              <Button size="lg" asChild>
+                <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
+              </Button>
             }
+            note={TRIAL_NOTE}
             visual={<PostCard published className="absolute right-12 top-14 hidden w-72 lg:block xl:right-24 xl:w-80" />}
           />
         </div>

@@ -35,6 +35,8 @@ export interface InboxConversation {
   reply_block_reason: string | null;
   permalink: string | null;
   post_permalink: string | null;
+  /** WhatsApp: an approved template can be sent, also after the 24 hours. */
+  can_send_template?: boolean;
 }
 
 export interface InboxMessage {
@@ -50,6 +52,9 @@ export interface InboxMessage {
   send_status: SendStatus | null;
   send_error: string | null;
   is_hidden: boolean;
+  /** WhatsApp: what Meta reported after sending. */
+  delivery_status?: 'sent' | 'delivered' | 'read' | 'failed' | null;
+  is_template?: boolean;
 }
 
 export interface InboxFilters {
@@ -234,6 +239,7 @@ export const NOTE_LIMIT = 5000;
 const REPLY_LIMITS: Record<string, Record<InboxKind, number>> = {
   facebook: { message: 2000, comment: 8000, mention: 8000 },
   instagram: { message: 1000, comment: 2200, mention: 2200 },
+  whatsapp: { message: 4096, comment: 4096, mention: 4096 },
 };
 export function charLimit(platform: string, kind: InboxKind, isNote: boolean): number {
   if (isNote) return NOTE_LIMIT;
@@ -253,6 +259,61 @@ export function usedLength(text: string, bytes: boolean): number {
 export function canSubmit(text: string, limit: number, busy: boolean, bytes = false): boolean {
   const t = text.trim();
   return !busy && t.length > 0 && usedLength(t, bytes) <= limit;
+}
+
+// ── WhatsApp (ADR-013) ────────────────────────────────────────────────────────
+
+/** Time left to send free text, like "23h 5m left". Null when the 24 hours are over or unknown. */
+export function windowLeft(replyUntil: string | null | undefined, now = Date.now()): string | null {
+  const left = Date.parse(replyUntil ?? '') - now;
+  if (!Number.isFinite(left) || left <= 0) return null;
+  const minutes = Math.max(1, Math.floor(left / 60000));
+  const h = Math.floor(minutes / 60);
+  return h > 0 ? `${h}h ${minutes % 60}m left` : `${minutes}m left`;
+}
+
+export function deliveryLabel(status: InboxMessage['delivery_status']): string | null {
+  switch (status) {
+    case 'delivered': return 'Delivered';
+    case 'read': return 'Read';
+    case 'failed': return 'Not delivered';
+    default: return null;
+  }
+}
+
+/** An approved template as the server lists it. */
+export interface WaTemplate {
+  name: string;
+  language: string;
+  category: string;
+  header: string | null;
+  body: string;
+  footer: string | null;
+  params: string[];
+  named: boolean;
+}
+
+/** The body with the values in place; an empty value stays as {{name}}. */
+export function fillTemplate(body: string, values: Record<string, string>): string {
+  return body.replace(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g, (all, name: string) => values[name]?.trim() || all);
+}
+
+/** Meta refuses empty values, line breaks, tabs and more than 4 spaces in a row. Null = fine. */
+export function templateValueProblem(value: string): string | null {
+  if (!value.trim()) return 'Fill in this value';
+  if (/[\n\r\t]/.test(value) || / {5,}/.test(value)) return 'No line breaks, tabs or long runs of spaces';
+  if (value.length > 1024) return 'Up to 1024 characters';
+  return null;
+}
+
+/** What queue_inbox_template stores and the server sends. */
+export function templateChoice(t: WaTemplate, values: Record<string, string>) {
+  return { name: t.name, language: t.language, named: t.named, params: t.params.map((name) => ({ name, text: (values[name] ?? '').trim() })) };
+}
+
+/** The text the team sees in the thread. */
+export function templatePreview(t: WaTemplate, values: Record<string, string>): string {
+  return [t.header, fillTemplate(t.body, values), t.footer].filter(Boolean).join('\n\n');
 }
 
 // ── Safety and errors ─────────────────────────────────────────────────────────

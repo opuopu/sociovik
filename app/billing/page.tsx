@@ -11,6 +11,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
+import { GST_NOTE, gstBreakdown } from '@/lib/gst';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { SkeletonList } from '@/components/ux/skeleton';
@@ -158,7 +159,7 @@ export default function BillingPage() {
         amount: order.amount,
         currency: order.currency,
         name: 'SocioVik',
-        description: `${PLAN_CONFIG[plan].name} Plan — Monthly`,
+        description: `${PLAN_CONFIG[plan].name} Plan — Monthly, ${GST_NOTE}`,
         prefill: { email: user.email },
         theme: { color: '#1F60C9' },
         handler: async () => {
@@ -239,7 +240,7 @@ export default function BillingPage() {
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   {currentPlan === 'free'
                     ? '150 Fast Tokens/day · Token Bank: 150 · Free forever'
-                    : `${currentPlanConfig.monthlyTokens.toLocaleString()} Fast Tokens/month · Token Bank: ${currentPlanConfig.tokenBank.toLocaleString()} · ${formatCharge(currentPlanConfig.price)}/month`}
+                    : `${currentPlanConfig.monthlyTokens.toLocaleString()} Fast Tokens/month · Token Bank: ${currentPlanConfig.tokenBank.toLocaleString()} · ${formatCharge(currentPlanConfig.price)}/month ${GST_NOTE}`}
                 </p>
               </div>
             </div>
@@ -300,6 +301,11 @@ export default function BillingPage() {
                   </span>
                   {plan !== 'free' && <span className="text-sm text-muted-foreground">/mo</span>}
                 </div>
+                {plan !== 'free' && (
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    {GST_NOTE} <span className="tabular-nums">({gstBreakdown(config.price)})</span>
+                  </p>
+                )}
                 <p className="mb-1 text-sm text-muted-foreground">
                   {plan === 'free' ? '150 Fast Tokens/day' : `${config.monthlyTokens.toLocaleString()} Fast Tokens/mo`}
                 </p>

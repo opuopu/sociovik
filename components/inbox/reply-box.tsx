@@ -4,10 +4,13 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { type InboxConversation, type ReplyMode, canSubmit, charLimit, countsBytes, safeHttpUrl, usedLength } from '@/lib/inbox';
+import { type InboxConversation, type ReplyMode, type WaTemplate, canSubmit, charLimit, countsBytes, safeHttpUrl, usedLength, windowLeft } from '@/lib/inbox';
 import type { SavedReply } from './api';
+import { TemplatePicker } from './template-picker';
 import { cn } from '@/lib/utils';
-import { Bookmark, ExternalLink, Lock, Send } from 'lucide-react';
+import { Bookmark, Clock, ExternalLink, Lock, Send, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import { useAiAssist } from '@/components/ai/use-ai-assist';
 
 interface Props {
   conv: InboxConversation;
@@ -19,9 +22,11 @@ interface Props {
   error: string | null;
   saved: SavedReply[];
   onSubmit: () => void;
+  /** WhatsApp: send an approved template. */
+  onTemplate: (t: WaTemplate, values: Record<string, string>) => void;
 }
 
-export function ReplyBox({ conv, text, onText, mode, onMode, busy, error, saved, onSubmit }: Props) {
+export function ReplyBox({ conv, text, onText, mode, onMode, busy, error, saved, onSubmit, onTemplate }: Props) {
   // The mode is the person's choice. A refresh that changes can_reply never changes it.
   const note = mode === 'note';
   const blocked = !conv.can_reply;
@@ -30,6 +35,31 @@ export function ReplyBox({ conv, text, onText, mode, onMode, busy, error, saved,
   const bytes = countsBytes(conv.platform, conv.kind, isNote);
   const used = usedLength(text.trim(), bytes);
   const link = safeHttpUrl(conv.permalink) ?? safeHttpUrl(conv.post_permalink);
+  const whatsapp = conv.platform === 'whatsapp';
+  const left = whatsapp ? windowLeft(conv.reply_until) : null;
+  const assist = useAiAssist('reply_suggestion');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+
+  const suggest = async () => {
+    const incoming = (conv.last_message ?? '').trim();
+    if (!incoming) return;
+    const who = conv.contact_name || conv.contact_handle || 'a customer';
+    const res = await assist.run({
+      prompt: incoming.slice(0, 2000), platform: conv.platform,
+      context: `A ${conv.kind} on ${conv.platform} from ${who}.`,
+    });
+    if (res) setSuggestions((res.items ?? (res.text ? [res.text] : [])).slice(0, 3));
+  };
+
+  if (blocked && !note && whatsapp && conv.can_send_template) {
+    return (
+      <div className="space-y-3 border-t border-border/70 bg-background p-4 sm:px-6">
+        <p className="text-sm text-foreground">{conv.reply_block_reason || 'Send an approved template.'}</p>
+        <TemplatePicker accountId={conv.account_id} busy={busy} error={error} onSend={onTemplate} />
+        <Button variant="ghost" size="sm" onClick={() => onMode('note')}>Write an internal note</Button>
+      </div>
+    );
+  }
 
   if (blocked && !note) {
     return (
@@ -61,6 +91,11 @@ export function ReplyBox({ conv, text, onText, mode, onMode, busy, error, saved,
             Internal note
           </label>
         )}
+        {!note && left && (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground" title="WhatsApp allows free text for 24 hours after the customer's last message">
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />Reply window: {left}
+          </p>
+        )}
         {!blocked && saved.length > 0 && !note && (
           <Popover>
             <PopoverTrigger asChild>
@@ -88,6 +123,26 @@ export function ReplyBox({ conv, text, onText, mode, onMode, busy, error, saved,
         placeholder={isNote ? 'Write a note for your team' : 'Write a reply (Ctrl+Enter to send)'}
         aria-label={isNote ? 'Internal note' : 'Reply'} aria-describedby="inbox-reply-count"
         className={cn('min-h-[72px] resize-none', isNote && 'border-warning/50 bg-background')} />
+      {!note && (
+        <div className="space-y-2">
+          <Button type="button" variant="outline" size="sm" pending={assist.loading}
+            disabled={assist.loading || !(conv.last_message ?? '').trim()} onClick={suggest}>
+            <Sparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />Suggest replies with AI · {assist.cost} tokens
+          </Button>
+          {suggestions.length > 0 && (
+            <ul className="space-y-1" aria-label="Suggested replies">
+              {suggestions.map((r, i) => (
+                <li key={i}>
+                  <button type="button" onClick={() => onText(r)}
+                    className="w-full rounded-lg border border-border/70 p-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {r}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="flex items-center justify-between gap-3">
         <p id="inbox-reply-count" className={cn('text-xs tabular-nums', used > limit ? 'font-semibold text-destructive' : 'text-muted-foreground')}>

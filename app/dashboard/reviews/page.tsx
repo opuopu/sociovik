@@ -17,7 +17,10 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { Users, FileText, Megaphone, TrendingUp, Plus, ArrowRight } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { useAiAssist } from '@/components/ai/use-ai-assist';
+import { Users, FileText, Megaphone, TrendingUp, Plus, ArrowRight, Sparkles } from 'lucide-react';
 
 export default function ReviewsPage() {
   const { user } = useAuth();
@@ -28,6 +31,17 @@ export default function ReviewsPage() {
   const [recentCampaigns, setRecentCampaigns] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const assist = useAiAssist('review_reply');
+  const [reviewText, setReviewText] = useState('');
+  const [rating, setRating] = useState(5);
+  const [replyText, setReplyText] = useState('');
+  const draftReply = async () => {
+    const res = await assist.run({
+      prompt: reviewText.trim().slice(0, 2000), rating, platform: 'general',
+      context: workspace?.name ? `Reply on behalf of ${workspace.name}.` : undefined,
+    });
+    if (res?.text) setReplyText(res.text);
+  };
 
   useEffect(() => {
     const load = async () => {
@@ -132,6 +146,33 @@ export default function ReviewsPage() {
             ))}
           </div>
         </section>
+
+        {/* Reply to a review */}
+        <Card>
+          <CardHeader><CardTitle>Reply to a review</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+              <div className="space-y-1.5">
+                <Label htmlFor="review-text">Review</Label>
+                <Textarea id="review-text" value={reviewText} onChange={(e) => setReviewText(e.target.value)} placeholder="Paste the customer's review" className="min-h-[88px]" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="review-rating">Stars</Label>
+                <select id="review-rating" value={rating} onChange={(e) => setRating(Number(e.target.value))}
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+                  {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="review-reply">Your reply</Label>
+              <Textarea id="review-reply" value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Write a reply or use AI reply" className="min-h-[88px]" />
+            </div>
+            <Button variant="outline" pending={assist.loading} disabled={assist.loading || !reviewText.trim()} onClick={draftReply}>
+              <Sparkles className="mr-1.5 h-4 w-4" aria-hidden="true" />AI reply · {assist.cost} tokens
+            </Button>
+          </CardContent>
+        </Card>
 
         {/* Recent campaigns */}
         <Card>

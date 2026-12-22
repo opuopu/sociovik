@@ -18,7 +18,7 @@ const sections = [
   },
   {
     title: 'Confirmation',
-    content: 'After a successful purchase, you will receive a confirmation email at your registered email address. This email serves as your receipt and contains details of your subscription. If you do not receive this email within a few minutes, please check your spam folder or contact us at billing@sociovik.com.',
+    content: 'After a successful purchase, you will receive a confirmation email at your registered email address. This email serves as your receipt and contains details of your subscription. If you do not receive this email within a few minutes, please check your spam folder or contact us at support@sociovik.com.',
   },
 ];
 

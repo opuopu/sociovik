@@ -1,52 +1,74 @@
 'use client';
 
 import { LegalPage } from '@/components/legal/legal-page';
+import { Button } from '@/components/ui/button';
+
+const details = [
+  { label: 'Service operator', value: 'Edworld Advertising Private Limited' },
+  { label: 'Principal place of business', value: '1104, Tower 3J, Orris Aster Court, Narsinghpur, Sector 85, Gurugram, Haryana 122012, India' },
+  { label: 'GSTIN', value: '06AAICE2238D1Z0' },
+  { label: 'Legal contact', value: 'legal@sociovik.com' },
+];
 
 const sections = [
   {
-    title: '1. Acceptance of Terms',
-    content: 'By accessing or using SocioVik ("Service"), you agree to be bound by these Terms and Conditions. If you do not agree to these terms, please do not use our Service. These terms apply to all visitors, users, and others who access the Service.',
+    title: '1. Accepting these terms',
+    content: 'By using SocioVik, you agree to these terms. If you do not agree, do not use the service. If you act for an organization, you must have authority to accept these terms on its behalf.\n\nSocioVik sets no platform-wide minimum age. You must have legal capacity to accept these terms or have a parent or legal guardian act for you where required. Connected networks set their own age requirements.',
   },
   {
-    title: '2. Description of Service',
-    content: 'SocioVik provides an AI-powered social media management platform that includes content generation, scheduling, publishing, and analytics tools. We reserve the right to modify, suspend, or discontinue any aspect of the Service at any time.',
+    title: '2. The service',
+    content: 'SocioVik provides tools for creating, reviewing, scheduling, publishing and analyzing social media content. Available features depend on your plan and the connected network. We may change, suspend or discontinue features.',
   },
   {
-    title: '3. User Accounts',
-    content: 'You are responsible for maintaining the confidentiality of your account credentials. You agree to notify us immediately of any unauthorized use of your account. SocioVik is not liable for any loss resulting from unauthorized use of your credentials.',
+    title: '3. Account access',
+    content: 'Keep your sign-in details private and tell us promptly if you suspect unauthorized use. Only connect accounts you have permission to manage. Review access when a teammate leaves or a client relationship ends.',
   },
   {
-    title: '4. Acceptable Use',
-    content: 'You agree not to use the Service to generate or publish content that is illegal, harmful, defamatory, or violates the terms of any third-party social media platform. SocioVik reserves the right to terminate accounts that violate these policies.',
+    title: '4. Acceptable use',
+    content: 'You must not use SocioVik to create or distribute unlawful, harmful, defamatory or infringing content. Follow the rules of each connected network. Do not impersonate others, bypass access controls or use contact lists without the necessary permissions.\n\nWe may suspend or terminate accounts that violate these rules.',
   },
   {
-    title: '5. Intellectual Property',
-    content: 'Content generated using SocioVik\'s AI tools is owned by you, the user. SocioVik retains ownership of the platform, its code, branding, and underlying AI systems. You grant SocioVik a limited license to process your content solely to provide the Service.',
+    title: '5. Your content and AI output',
+    content: 'You retain your rights in content you provide. As between you and SocioVik, you own the AI output generated for you to the extent permitted by law. You grant us a limited license to process your content solely to provide the service, including publishing it as directed.\n\nCheck facts, permissions and brand claims before publishing. AI output may contain errors or resemble material created for others.',
   },
   {
-    title: '6. Payments & Subscriptions',
-    content: 'Paid plans are billed in advance on a monthly or annual basis. All payments are processed securely through Razorpay. Prices are subject to change with 30 days\' notice. Subscriptions automatically renew unless cancelled before the renewal date.',
+    title: '6. Our software and brand',
+    content: 'SocioVik retains its rights in the service, code, branding and underlying systems. Your subscription gives you access under these terms. It does not transfer ownership of the software.',
   },
   {
-    title: '7. Limitation of Liability',
-    content: 'To the maximum extent permitted by law, SocioVik shall not be liable for any indirect, incidental, special, or consequential damages arising from your use of the Service, including but not limited to loss of revenue, loss of data, or service interruptions.',
+    title: '7. Trials, fees and renewal',
+    content: 'The free trial lasts 14 days and requires a credit card.\n\nWe bill paid subscriptions in advance each month or year through Razorpay. Paid plans renew automatically unless you cancel before renewal. We give 30 days’ notice of price changes.',
   },
   {
-    title: '8. Governing Law',
-    content: 'These Terms are governed by the laws of India. Any disputes arising from or related to these Terms shall be subject to the exclusive jurisdiction of the courts in Bengaluru, Karnataka, India.',
+    title: '8. Cancellation and refunds',
+    content: 'To cancel, open Billing and submit a cancellation request. Cancellation takes effect at month-end. For questions about your next renewal or the last day of access, email support@sociovik.com.\n\nSubscription payments are non-refundable except where applicable law requires otherwise. If you spot a duplicate or incorrect charge, email support@sociovik.com with your account email and order ID. Never send your full card number.',
   },
   {
-    title: '9. Changes to Terms',
-    content: 'We reserve the right to update these Terms at any time. We will notify you of significant changes via email or in-app notification. Continued use of the Service after changes constitutes acceptance of the new Terms.',
+    title: '9. Connected services and privacy',
+    content: 'Third-party networks may change their permissions, formats or availability. Check the publishing status of time-sensitive posts. Our Privacy Policy explains how we handle account information, AI prompts and social connections.',
   },
   {
-    title: '10. Contact',
-    content: 'If you have questions about these Terms, please contact us at legal@sociovik.com or through our Contact page.',
+    title: '10. Liability',
+    content: 'To the extent permitted by law, SocioVik excludes liability for indirect, incidental, special or consequential losses arising from your use of the service, including lost revenue, lost data or interruptions. This exclusion does not apply where the law prohibits it.',
+  },
+  {
+    title: '11. Governing law and disputes',
+    content: 'Indian law governs these terms. Subject to mandatory rights under applicable law, the courts in Gurugram, Haryana, India have exclusive jurisdiction over disputes arising from these terms.',
+  },
+  {
+    title: '12. Changes and notices',
+    content: 'We may update these terms. We will notify you of significant changes by email or in the service. Where permitted by law, continued use after the changes take effect means you accept them.\n\nFor questions about these terms or to raise a grievance, contact DEEPAK SINGH RAWAT, Grievance Officer, at legal@sociovik.com.',
   },
 ];
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms & Conditions" updated="Last updated: June 1, 2026" sections={sections} />
+    <LegalPage title="SocioVik Terms of Use" details={details} sections={sections}>
+      <div className="mt-12 border-t border-border pt-8">
+        <Button size="lg" asChild>
+          <a href="mailto:legal@sociovik.com">Contact the Legal Team</a>
+        </Button>
+      </div>
+    </LegalPage>
   );
 }

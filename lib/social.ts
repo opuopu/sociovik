@@ -59,14 +59,13 @@ export const PLATFORM_META: Record<string, {
   },
   whatsapp: {
     label: 'WhatsApp', color: '#25D366', bgColor: 'bg-green-500', textColor: 'text-green-600',
-    borderColor: 'border-green-100', oauthSupported: true, tokenBased: false,
+    borderColor: 'border-green-100', oauthSupported: false, tokenBased: true,
     requiresMedia: false, maxChars: 4096, icon: '✆',
   },
 };
 
-// WhatsApp has no publisher yet, so it cannot be newly connected. Existing
-// WhatsApp accounts still render through PLATFORM_META and can be removed.
-export const ALL_PLATFORMS = Object.keys(PLATFORM_META).filter((p) => p !== 'whatsapp');
+// WhatsApp is connected for the Social Inbox only (ADR-013): it has no feed posts, so it is no publish target.
+export const ALL_PLATFORMS = Object.keys(PLATFORM_META);
 
 export type EdgeResult<T = Record<string, any>> = T & { error?: string; code?: string };
 
@@ -122,6 +121,15 @@ export async function connectWithToken(
     return callEdge('social-oauth/connect-token', { platform: 'telegram', botToken: token, channelId, brandId, workspaceId, accountId });
   }
   return callEdge('social-oauth/connect-token', { platform, token, username, displayName, brandId, workspaceId, accountId });
+}
+
+/** A WhatsApp Business number. Without a token the server tries the user's own Facebook login. */
+export async function connectWhatsApp(
+  phoneNumberId: string, businessAccountId: string, accessToken: string, brandId?: string, scope: ConnectScope = {},
+): Promise<EdgeResult<{ shared?: boolean; warning?: string | null }>> {
+  return callEdge('social-oauth/connect-whatsapp', {
+    phoneNumberId, businessAccountId, accessToken, brandId, workspaceId: scope.workspaceId, accountId: scope.accountId,
+  });
 }
 
 export async function disconnectAccount(accountId: string): Promise<EdgeResult> {

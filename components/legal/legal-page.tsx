@@ -16,7 +16,11 @@ export interface LegalSection {
 
 interface LegalPageProps {
   title: string;
-  updated: string;
+  updated?: string;
+  /** Labelled lines shown above the first section, such as the service operator. */
+  details?: { label: string; value: string }[];
+  /** Opening paragraph under the details. */
+  lead?: string;
   sections: LegalSection[];
   intro?: { title: string; content: string };
   children?: ReactNode;
@@ -31,7 +35,7 @@ const legalPages = [
 
 const sectionId = (title: string) => `section-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
-export function LegalPage({ title, updated, sections, intro, children }: LegalPageProps) {
+export function LegalPage({ title, updated, details, lead, sections, intro, children }: LegalPageProps) {
   const pathname = usePathname();
   return (
     <div className="min-h-screen bg-background">
@@ -39,7 +43,7 @@ export function LegalPage({ title, updated, sections, intro, children }: LegalPa
 
       <main id="main-content">
         <PageHero compact title={title}>
-          <p className="mt-4 text-sidebar-foreground">{updated}</p>
+          {updated && <p className="mt-4 text-sidebar-foreground">{updated}</p>}
           <nav aria-label="Legal pages" className="mt-8 flex flex-wrap gap-1 sm:-ml-4">
             {legalPages.map((page) => {
               const active = pathname === page.href;
@@ -87,11 +91,24 @@ export function LegalPage({ title, updated, sections, intro, children }: LegalPa
                 </div>
               </Reveal>
             )}
+            {details && (
+              <dl className="mb-8 space-y-2 border-b pb-8 text-base leading-7">
+                {details.map((d) => (
+                  <div key={d.label} className="sm:flex sm:gap-3">
+                    <dt className="shrink-0 text-muted-foreground">{d.label}</dt>
+                    <dd className="break-words text-foreground">{d.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {lead && <p className="mb-10 text-base leading-7 text-muted-foreground">{lead}</p>}
             <div className="space-y-10">
               {sections.map((section) => (
                 <section key={section.title} id={sectionId(section.title)} className="scroll-mt-24">
                   <h2 className="mb-3 text-xl font-bold text-foreground">{section.title}</h2>
-                  <p className="text-base leading-7 text-muted-foreground">{section.content}</p>
+                  {section.content.split('\n\n').map((para) => (
+                    <p key={para} className="mt-3 text-base leading-7 text-muted-foreground first:mt-0">{para}</p>
+                  ))}
                 </section>
               ))}
             </div>

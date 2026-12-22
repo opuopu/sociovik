@@ -5,7 +5,9 @@ import { flushSync } from 'react-dom';
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
-import { ArrowDown, ArrowUp, Download, Info, Printer } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Info, Printer, Sparkles } from 'lucide-react';
+import { useAiAssist } from '@/components/ai/use-ai-assist';
+import { buildReportText } from '@/lib/report-summary-text';
 import { Button } from '@/components/ui/button';
 import { AXIS_TICK, CHART_COLORS, ChartTip, CURSOR_STYLE, GRID_STROKE, platformLabel } from '@/components/analytics/analytics-shared';
 import {
@@ -99,6 +101,12 @@ export function PerformanceReportView({ data, allRows }: PerformanceReportViewPr
   const [columns, setColumns] = useState<string[]>(data.columns.length ? data.columns : columnDefs.map((c) => c.id));
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
   const [shown, setShown] = useState(SHOW_STEP);
+  const assist = useAiAssist('report_summary');
+  const [summary, setSummary] = useState('');
+  const summarise = async () => {
+    const res = await assist.run({ prompt: buildReportText(data), context: 'Summarise this social media performance report for the account owner.' });
+    if (res?.text) setSummary(res.text);
+  };
 
   const rows = allRows ?? data.rows;
   // A printed report or PDF holds every row, not only the ones shown so far.
@@ -210,11 +218,16 @@ export function PerformanceReportView({ data, allRows }: PerformanceReportViewPr
               {isPost ? 'Post performance' : 'Profile performance'} · {data.period.label} · {data.scope} · {data.accounts} account{data.accounts === 1 ? '' : 's'}
             </p>
           </div>
-          {custom && (
-            <Button variant="outline" size="sm" className="print:hidden" onClick={() => window.print()}>
-              <Printer className="mr-1.5 h-4 w-4" /> Print / PDF
+          <div className="flex flex-wrap gap-2 print:hidden">
+            <Button variant="outline" size="sm" pending={assist.loading} disabled={assist.loading} onClick={summarise}>
+              <Sparkles className="mr-1.5 h-4 w-4" /> AI summary · {assist.cost} tokens
             </Button>
-          )}
+            {custom && (
+              <Button variant="outline" size="sm" onClick={() => window.print()}>
+                <Printer className="mr-1.5 h-4 w-4" /> Print / PDF
+              </Button>
+            )}
+          </div>
         </div>
         {data.notes.map((n) => (
           <p key={n} className="mt-2 flex items-start gap-2 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />{n}</p>
@@ -227,6 +240,13 @@ export function PerformanceReportView({ data, allRows }: PerformanceReportViewPr
           </p>
         )}
       </header>
+
+      {summary && (
+        <section className="rounded-xl border border-border bg-secondary p-4 sm:p-5" aria-label="Summary">
+          <h3 className="mb-2 text-base font-semibold text-foreground">Summary</h3>
+          <p className="whitespace-pre-wrap text-foreground">{summary}</p>
+        </section>
+      )}
 
       {(!custom || has('summary')) && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">

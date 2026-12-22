@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import type { InboxItem, InboxPlatform, Json } from "./inbox_events.ts";
+import type { InboxItem, InboxPlatform, Json, MetaPlatform } from "./inbox_events.ts";
 import {
   classifyMetaError, metaScopes, readMention, readRecent, type ReplyClaim, replyWindowHours, sendReply, setUpInbox, type SyncJob,
 } from "./inbox_meta.ts";
@@ -112,7 +112,7 @@ Deno.test("permissions: the inbox ones are asked only when the switch is exactly
   });
 });
 
-async function setUp(platform: InboxPlatform, granted: string[], apps: Json[] = [], answer?: (c: Call) => Response | null, saveFails = false) {
+async function setUp(platform: MetaPlatform, granted: string[], apps: Json[] = [], answer?: (c: Call) => Response | null, saveFails = false) {
   const saved: Json[] = [];
   // deno-lint-ignore no-explicit-any
   const db = { rpc: (fn: string, args: Json) => (saved.push({ fn, ...args }), saveFails ? Promise.reject(new Error("down")) : Promise.resolve({ error: null })) } as any;

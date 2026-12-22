@@ -25,6 +25,7 @@ import {
   Layers, Plus, ExternalLink, RefreshCw, RotateCcw, XCircle, type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
+import { holidaysOn } from '@/lib/holidays';
 
 type DrawerAction = 'save' | 'reschedule' | 'cancel' | 'retry';
 type CalendarView = 'month' | 'week' | 'list';
@@ -177,6 +178,7 @@ export default function CalendarPage() {
   const [editContent, setEditContent] = useState('');
   const [rescheduleAt, setRescheduleAt] = useState('');
   const [busy, setBusy] = useState<DrawerAction | null>(null);
+  const [showHolidays, setShowHolidays] = useState(true);
   const [slideClass, setSlideClass] = useState('animate-fade-in');
 
   const range = calendarRange({ view, year: current.year, month: current.month, today, weekOffset });
@@ -378,6 +380,10 @@ export default function CalendarPage() {
           ))}
         </Segmented>
         <div className="grid grid-cols-2 gap-3 md:flex">
+          <label className="col-span-2 flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium text-foreground md:col-span-1">
+            <input type="checkbox" checked={showHolidays} onChange={(e) => setShowHolidays(e.target.checked)} className="h-4 w-4 rounded border-input accent-primary" />
+            Holidays &amp; festivals
+          </label>
           <Select value={filterPlatform} onValueChange={setFilterPlatform}>
             <SelectTrigger className="h-10 w-full bg-card md:w-44" aria-label="Filter by platform"><SelectValue placeholder="All platforms" /></SelectTrigger>
             <SelectContent>
@@ -439,6 +445,9 @@ export default function CalendarPage() {
                           <span aria-current={isToday ? 'date' : undefined} className={`mb-1 flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${isToday ? 'bg-primary text-primary-foreground' : 'text-foreground'}`}>
                             {day}
                           </span>
+                          {showHolidays && holidaysOn(date).map((h) => (
+                            <p key={h.name} title={h.name} className="mb-1 truncate rounded bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium text-warning">{h.name}</p>
+                          ))}
                           {loading ? (
                             i % 3 === 0 && <Skeleton className="h-12 rounded-lg" />
                           ) : dayPosts.length > 0 && (
@@ -475,6 +484,9 @@ export default function CalendarPage() {
                         <div className="border-b border-border/70 px-3 py-3">
                           <p className={`text-xs font-semibold ${isToday ? 'text-primary' : 'text-muted-foreground'}`}>{DAY_NAMES[d.getDay()]}</p>
                           <p aria-current={isToday ? 'date' : undefined} className={`text-xl font-bold tabular-nums ${isToday ? 'text-primary' : 'text-foreground'}`}>{d.getDate()}</p>
+                          {showHolidays && holidaysOn(d).map((h) => (
+                            <p key={h.name} title={h.name} className="mt-1 truncate rounded bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium text-warning">{h.name}</p>
+                          ))}
                         </div>
                         <div className="p-1.5">
                           {loading ? (

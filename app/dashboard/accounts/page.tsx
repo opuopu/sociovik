@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { AccountGroups } from '@/components/accounts/account-groups';
 import { supabase } from '@/lib/supabase';
-import { initiateOAuth, connectWithToken, PLATFORM_META, ALL_PLATFORMS } from '@/lib/social';
+import { initiateOAuth, connectWithToken, connectWhatsApp, PLATFORM_META, ALL_PLATFORMS } from '@/lib/social';
 import { listAccountGroups, type AccountGroup } from '@/lib/account-groups';
 import type { WorkspaceAccount } from '@/lib/team-access';
 import { canConnectAccounts, oauthErrorText } from '@/lib/account-list';
@@ -57,7 +57,7 @@ export default function AccountsPage() {
   const [showConnectDialog, setShowConnectDialog] = useState(false);
   const [showBrandDialog, setShowBrandDialog] = useState(false);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('');
-  const [tokenForm, setTokenForm] = useState({ platform: '', token: '', username: '', displayName: '', channelId: '', accountId: '' });
+  const [tokenForm, setTokenForm] = useState({ platform: '', token: '', username: '', displayName: '', channelId: '', accountId: '', businessId: '' });
   const [tokenMode, setTokenMode] = useState(false);
   const [activeTab, setActiveTab] = useState('accounts');
   const [brandForm, setBrandForm] = useState({ name: '', description: '', brand_color: '#2563eb' });
@@ -153,7 +153,7 @@ export default function AccountsPage() {
         return;
       }
       if (result.mode === 'token') {
-        setTokenForm({ platform, token: '', username: '', displayName: '', channelId: '', accountId: accountId ?? '' });
+        setTokenForm({ platform, token: '', username: '', displayName: '', channelId: '', accountId: accountId ?? '', businessId: '' });
         setTokenMode(true);
         setShowConnectDialog(true);
         return;
@@ -175,11 +175,18 @@ export default function AccountsPage() {
     handleOAuthConnect(platform);
   };
 
+  const isWhatsApp = tokenForm.platform === 'whatsapp';
+  // WhatsApp: the two ids are needed, the token is optional (the server tries the user's Facebook login).
+  const tokenFormReady = isWhatsApp ? !!tokenForm.channelId.trim() && !!tokenForm.businessId.trim() : !!tokenForm.token;
+
   const handleTokenConnect = async () => {
-    if (!tokenForm.token || !tokenForm.platform) return;
+    if (!tokenFormReady || !tokenForm.platform) return;
     setConnectingPlatform(tokenForm.platform);
     try {
-      const result = await connectWithToken(
+      const result = isWhatsApp ? await connectWhatsApp(
+        tokenForm.channelId.trim(), tokenForm.businessId.trim(), tokenForm.token.trim(),
+        selectedBrandId || undefined, { workspaceId, accountId: tokenForm.accountId || undefined },
+      ) : await connectWithToken(
         tokenForm.platform, tokenForm.token,
         tokenForm.username || tokenForm.platform,
         tokenForm.displayName || tokenForm.platform,
@@ -189,7 +196,10 @@ export default function AccountsPage() {
       );
       if (result.error) throw new Error(oauthErrorText(result.code ?? '') ?? result.error);
       const label = PLATFORM_META[tokenForm.platform]?.label;
-      if (result.shared === false || result.shared === 0) {
+      const warning = (result as { warning?: string | null }).warning;
+      if (warning) {
+        toast({ title: `${label} connected`, description: warning, variant: 'destructive' });
+      } else if (result.shared === false || result.shared === 0) {
         toast({ title: `${label} connected, but it stayed private`, description: 'Only you can use it. Find it in the list and choose Share with team.' });
       } else {
         toast({ title: `${label} connected`, variant: 'success' });
@@ -389,9 +399,26 @@ export default function AccountsPage() {
           </DialogHeader>
           {tokenMode ? (
             <div className="space-y-4 pt-2">
+              {isWhatsApp && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    WhatsApp is used in the Social Inbox: customer messages come in there and your team replies. Find both IDs in WhatsApp Manager or under WhatsApp, API Setup in the Meta app dashboard.
+                  </p>
+                  <div>
+                    <Label htmlFor="wa-phone-id" className="text-sm font-medium text-foreground mb-1.5 block">Phone number ID</Label>
+                    <Input id="wa-phone-id" inputMode="numeric" placeholder="e.g. 106540352242922" value={tokenForm.channelId}
+                      onChange={(e) => setTokenForm({ ...tokenForm, channelId: e.target.value })} className="h-10" />
+                  </div>
+                  <div>
+                    <Label htmlFor="wa-business-id" className="text-sm font-medium text-foreground mb-1.5 block">WhatsApp Business account ID</Label>
+                    <Input id="wa-business-id" inputMode="numeric" placeholder="e.g. 102290129340398" value={tokenForm.businessId}
+                      onChange={(e) => setTokenForm({ ...tokenForm, businessId: e.target.value })} className="h-10" />
+                  </div>
+                </>
+              )}
               <div>
                 <Label className="text-sm font-medium text-foreground mb-1.5 block">
-                  {tokenForm.platform === 'telegram' ? 'Bot Token' : 'Access Token'}
+                  {tokenForm.platform === 'telegram' ? 'Bot Token' : isWhatsApp ? 'Access token (optional)' : 'Access Token'}
                 </Label>
                 <Input
                   type="password"
@@ -400,6 +427,9 @@ export default function AccountsPage() {
                   onChange={(e) => setTokenForm({ ...tokenForm, token: e.target.value })}
                   className="h-10"
                 />
+                {isWhatsApp && (
+                  <p className="text-xs text-muted-foreground mt-1">A system user token with the whatsapp_business_management and whatsapp_business_messaging permissions. Leave empty to use your Facebook login. It is stored encrypted.</p>
+                )}
                 {tokenForm.platform === 'telegram' && (
                   <p className="text-xs text-muted-foreground mt-1">Create a bot via <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" className="text-primary underline">@BotFather</a> to get your token.</p>
                 )}
@@ -417,7 +447,7 @@ export default function AccountsPage() {
               )}
               <Button
                 onClick={handleTokenConnect}
-                disabled={!tokenForm.token || !!connectingPlatform}
+                disabled={!tokenFormReady || !!connectingPlatform}
                 pending={!!connectingPlatform}
                 className="w-full"
               >

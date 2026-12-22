@@ -25,6 +25,15 @@ export interface PublishingPost {
   retry_count?: number;
   approval_status?: 'none' | 'pending' | 'approved' | 'rejected' | null;
   approval_note?: string | null;
+  recurrence?: { freq: 'daily' | 'weekly' | 'monthly'; interval: number; until?: string; count?: number; timezone?: string } | null;
+  first_comment?: string | null;
+  media_alt_texts?: string[] | null;
+  video_thumbnail_url?: string | null;
+  publish_extras?: {
+    first_comment?: { status: string; error?: string };
+    thumbnail?: { status: string; error?: string };
+    recurrence?: { status: string; error?: string; next_post_id?: string };
+  } | null;
 }
 
 export interface SocialAccount {

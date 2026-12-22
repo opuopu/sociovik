@@ -12,8 +12,8 @@ import { SkeletonList } from '@/components/ux/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import {
   EMPTY_DRAFT, EMPTY_FILTERS, LIST_PAGE, MESSAGE_PAGE, REFRESH_MS,
-  type InboxAccount, type InboxConversation, type InboxFilters, type InboxMessage, type ReplyDraft, type ReplyMode,
-  afterAttempt, afterQueued, clearStoredDrafts, draftKey, inboxHref, kindFromParam, loadStored, saveStored, storageKey, submitMode, appendPage, cursorOf, isNetworkError, makeGuard, mergeFirstPage, mergeMessages,
+  type InboxAccount, type InboxConversation, type InboxFilters, type InboxMessage, type ReplyDraft, type ReplyMode, type WaTemplate,
+  templateChoice, templatePreview, afterAttempt, afterQueued, clearStoredDrafts, draftKey, inboxHref, kindFromParam, loadStored, saveStored, storageKey, submitMode, appendPage, cursorOf, isNetworkError, makeGuard, mergeFirstPage, mergeMessages,
   olderMessagesCursor, prependOlderMessages, requestIdFor, resolveAction, shouldRefresh, sortMessages,
 } from '@/lib/inbox';
 import * as api from './api';
@@ -352,6 +352,41 @@ export function InboxScreen() {
     }
   };
 
+  // WhatsApp templates (ADR-013). The same choice is the same request, so a retry after a network error makes no second message.
+  const templateRequests = useRef<Record<string, { key: string; id: string }>>({});
+  const sendTemplate = async (t: WaTemplate, values: Record<string, string>) => {
+    const conv = selected;
+    if (!conv || sendLock.current.has(conv.id)) return;
+    const id = conv.id;
+    const choice = templateChoice(t, values);
+    const key = JSON.stringify(choice);
+    const prev = templateRequests.current[id];
+    const requestId = prev && prev.key === key ? prev.id : makeId();
+    templateRequests.current[id] = { key, id: requestId };
+    sendLock.current.add(id);
+    setSendingIds((s) => ({ ...s, [id]: true }));
+    setSendError((s) => ({ ...s, [id]: null }));
+    try {
+      const queued = await api.queueTemplate(id, requestId, choice, templatePreview(t, values));
+      if (queued.error || !queued.data) {
+        setSendError((s) => ({
+          ...s,
+          [id]: isNetworkError({ message: queued.error ?? '' }) ? 'No connection. Try again.' : `Not sent: ${queued.error ?? 'no answer'}`,
+        }));
+        return;
+      }
+      delete templateRequests.current[id];
+      setJumpKey((k) => k + 1);
+      await loadMessages(id, 'refresh');
+      const sendErr = await api.sendMessage(queued.data);
+      if (sendErr) toast({ title: 'Template is queued', description: 'It will be sent shortly. Check the status in the thread.' });
+      refreshThread(id);
+    } finally {
+      sendLock.current.delete(id);
+      setSendingIds((s) => ({ ...s, [id]: false }));
+    }
+  };
+
   const resolve = async (m: InboxMessage, action: 'retry' | 'mark_sent' | 'send_again') => {
     const id = selectedIdRef.current;
     if (!id || resolvingId) return;
@@ -380,7 +415,7 @@ export function InboxScreen() {
   }
   const list = accounts.list;
   if (list.length === 0) {
-    return <EmptyState icon={Inbox} title="No accounts yet" description="Connect a Facebook or Instagram account to get its messages and comments here."
+    return <EmptyState icon={Inbox} title="No accounts yet" description="Connect a Facebook, Instagram or WhatsApp Business account to get its messages and comments here."
       actionLabel="Go to accounts" actionHref="/dashboard/accounts" className="h-full" />;
   }
   const disabled = list.filter((a) => !a.is_enabled);
@@ -457,7 +492,7 @@ export function InboxScreen() {
               onText={(t) => setDraft(selected.id, modeOf(selected.id), (d) => ({ ...d, text: t }))}
               mode={modeOf(selected.id)} onMode={(m) => setMode(selected.id, m)}
               busy={!!sendingIds[selected.id]} error={sendError[selected.id] ?? null}
-              saved={saved} onSubmit={submit}
+              saved={saved} onSubmit={submit} onTemplate={sendTemplate}
             />
           </div>
           <aside aria-label="Conversation details" className="hidden w-72 flex-shrink-0 overflow-y-auto border-l border-border bg-background xl:block">

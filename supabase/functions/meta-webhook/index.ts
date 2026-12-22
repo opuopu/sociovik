@@ -1,9 +1,10 @@
-// Receives the events of Facebook Pages and Instagram accounts from Meta (ADR-008): answers the
+// Receives the events of Facebook Pages, Instagram accounts and WhatsApp numbers from Meta (ADR-008, ADR-013): answers the
 // verification request, checks the signature, stores the events and answers 200. Nothing else:
 // social-inbox handles the stored events. Deployed with verify_jwt = false.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { splitWebhook, verifyMetaSignature } from "../_shared/inbox_events.ts";
+import { splitWhatsApp } from "../_shared/inbox_whatsapp.ts";
 import { constantTimeEqual } from "../_shared/publisher.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -56,7 +57,7 @@ Deno.serve(async (req: Request) => {
     return text("Invalid JSON", 400);
   }
   try {
-    const events = await splitWebhook(parsed);
+    const events = [...await splitWebhook(parsed), ...splitWhatsApp(parsed)];
     if (events.length) {
       const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
       const { error } = await db.rpc("store_inbox_events", { p_events: events });

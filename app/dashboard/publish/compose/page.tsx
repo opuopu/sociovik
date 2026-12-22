@@ -18,6 +18,12 @@ import {
 import { ACCEPTED_MEDIA, isVideoUrl, mediaProblems } from '@/lib/media-checks';
 import { PostingTimes } from '@/components/ai/posting-times';
 import { uploadMedia } from '@/lib/media-upload';
+import {
+  FIRST_COMMENT_MAX, FIRST_COMMENT_NETWORKS, ALT_TEXT_MAX, appendSaved, altMapFrom, buildAltTexts, buildRecurrence, checkFirstComment,
+  cleanFirstComment, cleanThumbnail, repeatInputFrom, thumbnailProblem,
+  type RepeatEnd, type RepeatFreq, type Recurrence,
+} from '@/lib/post-options';
+import { SavedCaptions } from '@/components/publish/saved-captions';
 import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
@@ -230,8 +236,21 @@ function Composer() {
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState('');
 
+  // Post options
+  const [repeatFreq, setRepeatFreq] = useState<RepeatFreq>('none');
+  const [repeatInterval, setRepeatInterval] = useState('1');
+  const [repeatEnd, setRepeatEnd] = useState<RepeatEnd>('never');
+  const [repeatUntil, setRepeatUntil] = useState('');
+  const [repeatCount, setRepeatCount] = useState('5');
+  const [firstComment, setFirstComment] = useState('');
+  const [altTexts, setAltTexts] = useState<Record<string, string>>({});
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
+  const [thumbUploading, setThumbUploading] = useState(false);
+  const [thumbError, setThumbError] = useState('');
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const thumbInputRef = useRef<HTMLInputElement>(null);
 
   // Only accounts the user may post to: shared ones and their own private ones. A failed load
   // shows an error with Retry. It never falls back to another way of reading accounts.
@@ -377,6 +396,13 @@ function Composer() {
       setMediaUrls(data.media_urls ?? []);
       setLinkUrl(data.link_url ?? '');
       if (data.link_url) setShowAdvanced(true);
+      setFirstComment(data.first_comment ?? '');
+      setAltTexts(altMapFrom(data.media_urls, data.media_alt_texts));
+      setThumbnailUrl(data.video_thumbnail_url ?? null);
+      if (data.recurrence) {
+        const r = repeatInputFrom(data.recurrence);
+        setRepeatFreq(r.freq); setRepeatInterval(r.interval); setRepeatEnd(r.end); setRepeatUntil(r.until); setRepeatCount(r.count);
+      }
       if (data.scheduled_at) {
         setScheduleMode('schedule');
         setScheduledAt(toLocalInputValue(new Date(data.scheduled_at)));
@@ -439,6 +465,24 @@ function Composer() {
     setMediaUrls((prev) => [...prev, ...result.uploaded.map((m) => m.file_url)]);
   };
 
+  const handleThumbnail = async (file: File | undefined) => {
+    if (!file || thumbUploading) return;
+    if (!user || !workspace) { setThumbError('Your workspace is still loading. Try again in a moment.'); return; }
+    const problem = thumbnailProblem(file);
+    if (problem) { setThumbError(problem); return; }
+    setThumbError('');
+    setThumbUploading(true);
+    const result = await uploadMedia([file], user.id, workspace.id);
+    setThumbUploading(false);
+    if (result.errors.length > 0 || result.uploaded.length === 0) { setThumbError(result.errors[0] ?? 'The upload failed.'); return; }
+    setThumbnailUrl(result.uploaded[0].file_url);
+  };
+
+  const insertSaved = (text: string, kind: 'caption' | 'hashtag_group') => {
+    if (kind === 'hashtag_group') setHashtags((h) => appendSaved(h, text, 'hashtag_group').replace(/\n/g, ' '));
+    else setContent((c) => appendSaved(c, text, 'caption'));
+  };
+
   const openLibrary = async () => {
     if (!workspace) return;
     setShowLibrary(true);
@@ -478,6 +522,8 @@ function Composer() {
     }
   };
 
+  const hasVideo = mediaUrls.some(isVideoUrl);
+  const hasImage = mediaUrls.some((u) => !isVideoUrl(u));
   const mediaItems = mediaUrls.map((url) => ({ url, sizeBytes: mediaSizes[url] ?? null }));
   const captionByPlatform: Record<string, string> = {};
   for (const id of selectedAccounts) {
@@ -534,6 +580,17 @@ function Composer() {
       toast({ title: 'Choose a queue', variant: 'destructive' });
       return;
     }
+    const commentCheck = checkFirstComment(firstComment, targets.map((a) => a.platform));
+    if (commentCheck.error) { toast({ title: 'First comment', description: commentCheck.error, variant: 'destructive' }); return; }
+    let recurrence: Recurrence | null = null;
+    if (scheduleMode === 'schedule') {
+      const rec = buildRecurrence({
+        freq: repeatFreq, interval: repeatInterval, end: repeatEnd, until: repeatUntil, count: repeatCount,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: scheduledAt.slice(0, 10),
+      });
+      if (!rec.ok) { toast({ title: 'Repeat', description: rec.error, variant: 'destructive' }); return; }
+      recurrence = rec.value;
+    }
 
     setPublishing(true);
     const nameOf = (a: SocialAccount) =>
@@ -581,6 +638,10 @@ function Composer() {
           scheduled_at: rowScheduledAt(scheduleMode, scheduledIso, slotIso),
           media_urls: mediaUrls,
           link_url: finalLink,
+          recurrence,
+          first_comment: cleanFirstComment(firstComment),
+          media_alt_texts: buildAltTexts(mediaUrls, altTexts, isVideoUrl),
+          video_thumbnail_url: cleanThumbnail(thumbnailUrl, hasVideo),
         };
 
         let rowId: string;
@@ -672,6 +733,10 @@ function Composer() {
       setHashtags('');
       setLinkUrl('');
       setScheduledAt('');
+      setFirstComment('');
+      setAltTexts({});
+      setThumbnailUrl(null);
+      setRepeatFreq('none');
       if (storeKey) clearSnapshot(storeKey);
     }
   };
@@ -796,9 +861,14 @@ function Composer() {
             done={!!content.trim() && !textBlocked}
             title="Content"
             aside={
-              <Button variant="outline" onClick={() => setShowTemplates(true)}>
-                <Layers className="mr-2 h-4 w-4" aria-hidden="true" />Templates
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {user && workspace && (
+                  <SavedCaptions userId={user.id} workspaceId={workspace.id} captionText={content} hashtagText={hashtags} onInsert={insertSaved} />
+                )}
+                <Button variant="outline" onClick={() => setShowTemplates(true)}>
+                  <Layers className="mr-2 h-4 w-4" aria-hidden="true" />Templates
+                </Button>
+              </div>
             }
           >
             <div className="space-y-5">
@@ -858,6 +928,23 @@ function Composer() {
                 <Input id="compose-hashtags" value={hashtags} onChange={(e) => setHashtags(e.target.value)}
                   aria-describedby="compose-hashtags-hint" placeholder="#marketing #socialmedia #content" />
                 <p id="compose-hashtags-hint" className="mt-1.5 text-xs text-muted-foreground">Added below the text on every network and counted in its limit.</p>
+              </div>
+
+              {/* First comment */}
+              <div>
+                <label htmlFor="compose-first-comment" className="mb-2 flex items-center justify-between gap-3 text-sm font-semibold text-foreground">
+                  <span className="flex items-center gap-1.5"><MessageCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />First comment</span>
+                  <span className="text-xs font-medium tabular-nums text-muted-foreground">{firstComment.length}/{FIRST_COMMENT_MAX}</span>
+                </label>
+                <Textarea id="compose-first-comment" value={firstComment} maxLength={FIRST_COMMENT_MAX} onChange={(e) => setFirstComment(e.target.value)}
+                  aria-describedby="compose-first-comment-hint" className="min-h-[80px] resize-y text-sm" placeholder="Optional. Posted as the first comment right after the post." />
+                <p id="compose-first-comment-hint" className="mt-1.5 text-xs text-muted-foreground">
+                  Works on {FIRST_COMMENT_NETWORKS.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}. Other networks skip it. LinkedIn takes up to 1250 characters.
+                </p>
+                {(() => {
+                  const w = checkFirstComment(firstComment, activePlatforms).warning;
+                  return w ? <div className="mt-2"><Notice tone="warning">{w}</Notice></div> : null;
+                })()}
               </div>
 
               {/* Link and tracking: few posts need them */}
@@ -954,6 +1041,37 @@ function Composer() {
                   </div>
                 ))}
               </MotionList>
+              {hasImage && (
+                <div className="space-y-3 rounded-lg bg-muted p-4">
+                  <p className="text-sm font-semibold text-foreground">Alt text</p>
+                  <p className="text-xs text-muted-foreground">Describes each image for people who use screen readers. Used on Facebook, Instagram, X, LinkedIn and Pinterest.</p>
+                  {mediaUrls.map((url, i) => isVideoUrl(url) ? null : (
+                    <div key={`${url}#${i}`} className="flex items-center gap-3">
+                      <img src={url} alt="" className="h-11 w-11 shrink-0 rounded-md object-cover" />
+                      <Input value={altTexts[url] ?? ''} maxLength={ALT_TEXT_MAX} onChange={(e) => setAltTexts((prev) => ({ ...prev, [url]: e.target.value }))}
+                        aria-label={`Alt text for image ${i + 1}`} placeholder="Describe this image" className="min-w-0 flex-1 bg-background" />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {hasVideo && (
+                <div className="space-y-3 rounded-lg bg-muted p-4">
+                  <p className="text-sm font-semibold text-foreground">Video thumbnail</p>
+                  <p className="text-xs text-muted-foreground">Optional cover for the video. JPEG or PNG, up to 2 MB. Used on YouTube and Instagram reels.</p>
+                  <input ref={thumbInputRef} type="file" accept="image/jpeg,image/png" className="hidden" aria-label="Upload video thumbnail"
+                    onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; handleThumbnail(f); }} />
+                  {thumbnailUrl && (
+                    <div className="flex items-center gap-3">
+                      <img src={thumbnailUrl} alt="Video thumbnail" className="h-16 w-28 rounded-md object-cover" />
+                      <Button type="button" variant="outline" onClick={() => setThumbnailUrl(null)}>Remove</Button>
+                    </div>
+                  )}
+                  <Button type="button" variant="outline" onClick={() => thumbInputRef.current?.click()} pending={thumbUploading}>
+                    <Upload className="mr-2 h-4 w-4" aria-hidden="true" />{thumbnailUrl ? 'Replace thumbnail' : 'Upload thumbnail'}
+                  </Button>
+                  {thumbError && <Notice tone="destructive">{thumbError}</Notice>}
+                </div>
+              )}
               {Object.entries(problems).map(([p, v]) => (
                 <div key={p} role="alert" className="space-y-2 empty:hidden">
                   {v.blocking.map((m, i) => (
@@ -1015,6 +1133,58 @@ function Composer() {
                     <label htmlFor="compose-schedule-at" className="mb-2 block text-sm font-semibold text-foreground">Date & time</label>
                     <input id="compose-schedule-at" type="datetime-local" value={scheduledAt} min={toLocalInputValue(new Date())} onChange={(e) => setScheduledAt(e.target.value)}
                       className={`h-11 w-full rounded-lg border border-input bg-background px-3 text-base text-foreground sm:text-sm ${FOCUS}`} />
+                  </div>
+                  <div className="space-y-3 rounded-lg bg-muted p-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_6rem]">
+                      <div>
+                        <p id="compose-repeat-label" className="mb-1.5 text-sm font-semibold text-foreground">Repeat</p>
+                        <Select value={repeatFreq} onValueChange={(v) => setRepeatFreq(v as RepeatFreq)}>
+                          <SelectTrigger className="h-11 bg-background" aria-labelledby="compose-repeat-label"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Does not repeat</SelectItem>
+                            <SelectItem value="daily">Daily</SelectItem>
+                            <SelectItem value="weekly">Weekly</SelectItem>
+                            <SelectItem value="monthly">Monthly</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {repeatFreq !== 'none' && (
+                        <div>
+                          <label htmlFor="compose-repeat-interval" className="mb-1.5 block text-sm font-semibold text-foreground">Every</label>
+                          <Input id="compose-repeat-interval" inputMode="numeric" value={repeatInterval} maxLength={2} className="bg-background"
+                            onChange={(e) => setRepeatInterval(e.target.value.replace(/\D/g, ''))} />
+                        </div>
+                      )}
+                    </div>
+                    {repeatFreq !== 'none' && (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <p id="compose-repeat-end-label" className="mb-1.5 text-sm font-semibold text-foreground">Ends</p>
+                          <Select value={repeatEnd} onValueChange={(v) => setRepeatEnd(v as RepeatEnd)}>
+                            <SelectTrigger className="h-11 bg-background" aria-labelledby="compose-repeat-end-label"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="never">Never</SelectItem>
+                              <SelectItem value="date">On a date</SelectItem>
+                              <SelectItem value="count">After a number of posts</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        {repeatEnd === 'date' && (
+                          <div>
+                            <label htmlFor="compose-repeat-until" className="mb-1.5 block text-sm font-semibold text-foreground">Last date</label>
+                            <input id="compose-repeat-until" type="date" value={repeatUntil} min={scheduledAt.slice(0, 10) || undefined} onChange={(e) => setRepeatUntil(e.target.value)}
+                              className={`h-11 w-full rounded-lg border border-input bg-background px-3 text-base text-foreground sm:text-sm ${FOCUS}`} />
+                          </div>
+                        )}
+                        {repeatEnd === 'count' && (
+                          <div>
+                            <label htmlFor="compose-repeat-count" className="mb-1.5 block text-sm font-semibold text-foreground">Number of posts (2 to 1000)</label>
+                            <Input id="compose-repeat-count" inputMode="numeric" value={repeatCount} maxLength={4} className="bg-background"
+                              onChange={(e) => setRepeatCount(e.target.value.replace(/\D/g, ''))} />
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                   {user && (
                     <PostingTimes

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
+import { DashboardLogo } from '@/components/ux/logo';
 import type { LucideIcon } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
@@ -11,7 +11,7 @@ import { focusOnDark } from './nav-link';
 
 const railItem = (active: boolean) =>
   cn(
-    'group/rail relative flex w-full flex-col items-center gap-1.5 rounded-lg px-0.5 py-2.5 text-center text-xs leading-tight tracking-tight transition-colors duration-150 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-foreground',
+    'group/rail relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors duration-150 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-foreground',
     focusOnDark,
     active
       ? 'bg-sidebar-accent font-semibold text-sidebar-foreground'
@@ -22,8 +22,8 @@ function RailMark({ icon: Icon, label, active }: { icon: LucideIcon; label: stri
   return (
     <>
       {active && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] animate-scale-in rounded-full bg-brand" />}
-      <Icon aria-hidden="true" className="h-5 w-5 flex-shrink-0" />
-      <span className="max-w-full">{label}</span>
+      <Icon aria-hidden="true" className="h-[18px] w-[18px] flex-shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
     </>
   );
 }
@@ -31,11 +31,9 @@ function RailMark({ icon: Icon, label, active }: { icon: LucideIcon; label: stri
 /** The narrow dark menu on large screens: an icon with a short name under it. */
 export function Rail({ label, footer, children }: { label: string; footer?: ReactNode; children: ReactNode }) {
   return (
-    <aside className="hidden w-24 flex-shrink-0 flex-col bg-sidebar text-sidebar-foreground lg:flex">
-      <div className="flex h-14 flex-shrink-0 items-center justify-center">
-        <Link href="/" aria-label="SocioVik home" className={cn('rounded-lg', focusOnDark)}>
-          <Image src="/logo.png" alt="" width={34} height={34} />
-        </Link>
+    <aside className="hidden w-60 flex-shrink-0 flex-col bg-sidebar text-sidebar-foreground lg:flex">
+      <div className="flex h-14 flex-shrink-0 items-center px-5">
+        <DashboardLogo />
       </div>
       <nav
         aria-label={label}

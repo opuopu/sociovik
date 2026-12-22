@@ -47,12 +47,18 @@ export interface StudioGenerateOptions {
   agentType?: string;
   brandVoice?: string;
   referenceImageBase64?: string;
+  targetLanguage?: string;
+  context?: string;
+  rating?: number;
+  mediaUrl?: string;
 }
 
 export interface StudioGenerateResult {
   success: boolean;
   text?: string;
   items?: string[];
+  srt?: string;
+  language?: string;
   warning?: string;
   imageUrl?: string;
   videoUrl?: string;
@@ -113,13 +119,33 @@ export const STUDIO_PLATFORMS = [
 ];
 
 // ── Single-purpose text tools ─────────────────────────────────
-export type TextToolId = 'caption' | 'title' | 'hashtags' | 'description';
+export type TextToolId =
+  | 'caption' | 'title' | 'hashtags' | 'description'
+  | 'content_ideas' | 'long_form' | 'ad_copy' | 'video_script'
+  | 'rewrite' | 'translate' | 'repurpose' | 'brand_voice'
+  | 'alt_text' | 'subtitles';
 
-export const TEXT_TOOLS: { id: TextToolId; name: string; icon: string; description: string }[] = [
+/** `input` says what else the tool needs besides the text box. */
+export const TEXT_TOOLS: { id: TextToolId; name: string; icon: string; description: string; input?: 'language' | 'image' | 'media' }[] = [
   { id: 'caption', name: 'Caption', icon: 'MessageCircle', description: 'One caption for the chosen platform' },
   { id: 'title', name: 'Titles', icon: 'PenTool', description: 'Up to 5 title options to pick from' },
   { id: 'hashtags', name: 'Hashtags', icon: 'Hash', description: 'Relevant hashtags, sized for the platform' },
   { id: 'description', name: 'Description', icon: 'FileText', description: 'A clear, informative description' },
+  { id: 'content_ideas', name: 'Content ideas', icon: 'Lightbulb', description: '10 post ideas with a format and angle' },
+  { id: 'long_form', name: 'Long-form', icon: 'Newspaper', description: 'A blog post or article with sections' },
+  { id: 'ad_copy', name: 'Ad copy', icon: 'Megaphone', description: 'Headline, body and call to action' },
+  { id: 'video_script', name: 'Video script', icon: 'FileText', description: 'Hook, scenes and closing for a short video' },
+  { id: 'rewrite', name: 'Rewrite', icon: 'PenTool', description: 'Paste your text to make it clearer' },
+  { id: 'translate', name: 'Translate', icon: 'Share2', description: 'Translate and localise your text', input: 'language' },
+  { id: 'repurpose', name: 'Repurpose', icon: 'Layers', description: 'Turn your text into a post for the chosen platform' },
+  { id: 'brand_voice', name: 'Brand voice', icon: 'Palette', description: 'Rewrite your text in your brand voice and tone' },
+  { id: 'alt_text', name: 'Alt text', icon: 'Eye', description: 'Describe an image for screen readers', input: 'image' },
+  { id: 'subtitles', name: 'Subtitles', icon: 'FileText', description: 'Transcript and SRT subtitles from a video', input: 'media' },
+];
+
+export const TRANSLATE_LANGUAGES = [
+  'English', 'Hindi', 'Bengali', 'Tamil', 'Telugu', 'Marathi', 'Gujarati', 'Kannada', 'Malayalam', 'Punjabi', 'Urdu',
+  'Odia', 'Arabic', 'Spanish', 'French', 'German', 'Portuguese', 'Indonesian', 'Japanese', 'Chinese (Simplified)',
 ];
 
 // ── Style words for images: plain text added to the prompt, no AI call ──

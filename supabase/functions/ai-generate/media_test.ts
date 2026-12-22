@@ -246,7 +246,11 @@ Deno.test("requests use only inputs the models document", () => {
   };
   const png = "iVBORw0KGgoAAAA=";
 
-  for (const m of MEDIA_MODELS) assert(typeof build(m.kind, { falModelId: m.key }) === "object", m.key);
+  const taskType: Record<string, string> = { edit: "image_edit", "remove-background": "remove_background", upscale: "upscale" };
+  for (const m of MEDIA_MODELS) {
+    const extra: Partial<GenerateInput> = m.needsImage ? { contentType: taskType[m.task!], referenceImageBase64: png } : {};
+    assert(typeof build(m.kind, { falModelId: m.key, ...extra }) === "object", m.key);
+  }
   assertEquals(build("image", { guidanceScale: 0, imageSize: "4:5" }), {
     endpoint: "fal-ai/flux/dev", payload: { prompt: "styled", num_images: 1, output_format: "jpeg", guidance_scale: 1, image_size: { width: 896, height: 1120 } },
   });

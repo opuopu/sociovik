@@ -8,12 +8,25 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
 import { PLATFORM_PUBLISH_CONFIG } from '@/lib/publish';
 import {
-  type InboxAccount, type InboxConversation, type InboxFilters, KIND_LABELS, activeFilterCount, timeAgo,
+  type InboxAccount, type InboxConversation, type InboxFilters, KIND_LABELS, activeFilterCount, timeAgo, windowLeft,
 } from '@/lib/inbox';
+import { PLATFORM_META } from '@/lib/social';
 import { cn } from '@/lib/utils';
 import { ChevronDown, Inbox, Search, Star } from 'lucide-react';
 
 export const platformLabel = (p: string) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p;
+
+/** A small mark in the network's color, next to its name. */
+export function PlatformMark({ platform }: { platform: string }) {
+  const meta = PLATFORM_META[platform];
+  if (!meta) return null;
+  return (
+    <span aria-hidden="true" className="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded text-[10px] font-bold leading-none text-white"
+      style={{ backgroundColor: meta.color === '#000000' ? '#1a1a1a' : meta.color }}>
+      {meta.icon}
+    </span>
+  );
+}
 
 const FIELD =
   'h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm text-foreground transition-colors hover:border-muted-foreground/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -173,8 +186,13 @@ function Row({ c, active, onClick }: { c: InboxConversation; active: boolean; on
             </div>
             <p className={cn('line-clamp-2 break-words text-sm', !c.is_read ? 'text-foreground' : 'text-muted-foreground')}>{c.last_message}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              <span>{platformLabel(c.platform)}</span>
+              <span className="inline-flex items-center gap-1"><PlatformMark platform={c.platform} />{platformLabel(c.platform)}</span>
               <span>{KIND_LABELS[c.kind] ?? c.kind}</span>
+              {c.platform === 'whatsapp' && (
+                <span className={cn('rounded px-1.5', windowLeft(c.reply_until) ? 'bg-success-soft text-success' : 'bg-muted text-muted-foreground')}>
+                  {windowLeft(c.reply_until) ?? 'Template only'}
+                </span>
+              )}
               {c.account_name && <span className="truncate">{c.account_name}</span>}
               {c.is_starred && <Star className="h-3.5 w-3.5 fill-warning text-warning" aria-label="Starred" />}
               {(c.tags ?? []).slice(0, 2).map((t) => <span key={t} className="rounded bg-info-soft px-1.5 text-info">{t}</span>)}

@@ -10,23 +10,12 @@ import { ClosingCta, PageHero, Wrap, photoUrl } from '@/components/marketing/sec
 import { ArrowRight } from 'lucide-react';
 
 const values = [
-  {
-    title: 'AI that saves real work',
-    description: 'We use AI where it helps creators and marketers most, from the first draft to the picture that goes with it.',
-  },
-  {
-    title: 'Creators come first',
-    description: 'Everything we build starts with one question: does this genuinely help our users grow their audience?',
-  },
-  {
-    title: 'Judged by results',
-    description: 'We measure success by the engagement, reach and business growth our users achieve.',
-  },
-  {
-    title: 'Built for India and beyond',
-    description: 'Designed for creators and businesses everywhere, with support for the major social platforms.',
-  },
+  { title: 'Keep the writer in charge', description: 'AI can suggest a starting line. You decide whether it sounds like your brand.' },
+  { title: 'Make the next step obvious', description: 'A reviewer should know what needs a decision. A publisher should know which version is ready.' },
+  { title: 'Respect the boundaries between brands', description: 'A client should be able to review their campaign without sorting through another client’s work. That’s why workspaces and roles matter to us.' },
 ];
+
+const TRIAL_NOTE = '14-day free trial · Credit card required · Paid plans renew automatically.';
 
 export default function AboutPage() {
   return (
@@ -36,11 +25,17 @@ export default function AboutPage() {
       <main id="main-content">
         {/* The photo sits half on the teal and half on the page. */}
         <PageHero
-          title="Social media tools for businesses of every size"
+          title="About SocioVik"
           aside={
-            <p className="text-lg leading-relaxed text-sidebar-foreground">
-              SocioVik was founded with a simple belief: every creator and business, regardless of size, deserves good social media tools. Writing with AI, scheduling, publishing and analytics all sit in one workspace.
-            </p>
+            <div>
+              <p className="text-lg leading-relaxed text-sidebar-foreground">
+                A post can take ten minutes to write and a day to get approved. We build tools for everything that happens between those two moments.
+              </p>
+              <Button size="lg" className="mt-8" asChild>
+                <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
+              </Button>
+              <p className="mt-3 text-sm text-sidebar-foreground">{TRIAL_NOTE}</p>
+            </div>
           }
           overlap="deep"
         />
@@ -61,7 +56,28 @@ export default function AboutPage() {
 
         <section className="py-20 sm:py-28">
           <Wrap className="grid gap-12 lg:grid-cols-12 lg:gap-16">
-            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-28 lg:col-span-4 lg:self-start">What drives us</h2>
+            <div className="space-y-12 lg:col-span-5">
+              <Reveal>
+                <h2 className="text-3xl font-bold leading-tight sm:text-4xl">Who’s behind SocioVik?</h2>
+                <p className="mt-4 text-base leading-relaxed text-muted-foreground sm:text-lg">
+                  SocioVik is owned and operated by Edworld Advertising Private Limited, based in Gurugram, Haryana, India. Edwin Philips is our founder and CEO.
+                </p>
+              </Reveal>
+            </div>
+            <Reveal delay={120} className="lg:col-span-7">
+              <h2 className="text-3xl font-bold leading-tight sm:text-4xl">Why we built SocioVik</h2>
+              <div className="mt-4 space-y-4 text-base leading-relaxed text-muted-foreground sm:text-lg">
+                <p>A creator may write, edit and publish every post alone. An agency might pass the same draft between a writer, a designer, an account lead and a client.</p>
+                <p>At publishing time, everyone needs the same answer. Which version did we approve?</p>
+                <p>SocioVik brings the draft, the decision and the publishing schedule into one workspace. After the post goes live, you can see how it performed.</p>
+              </div>
+            </Reveal>
+          </Wrap>
+        </section>
+
+        <section className="bg-muted py-20 sm:py-28">
+          <Wrap className="grid gap-12 lg:grid-cols-12 lg:gap-16">
+            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-28 lg:col-span-4 lg:self-start">What guides our decisions</h2>
             <div className="divide-y lg:col-span-8">
               {values.map((v) => (
                 <Reveal key={v.title} className="grid gap-2 py-8 first:pt-0 last:pb-0 sm:grid-cols-[14rem_1fr] sm:gap-8">
@@ -73,15 +89,28 @@ export default function AboutPage() {
           </Wrap>
         </section>
 
-        <ClosingCta
-          title="Try SocioVik on the free plan"
-          text="Create an account and get 150 tokens every day."
-          actions={
-            <Button size="lg" asChild>
-              <Link href="/signup">Get started for free <ArrowRight className="ml-2 h-4 w-4" /></Link>
-            </Button>
-          }
-        />
+        <section className="py-20 sm:py-28">
+          <Wrap className="grid gap-8 lg:grid-cols-12 lg:gap-16">
+            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:col-span-4">The people behind the posts</h2>
+            <Reveal className="space-y-4 text-base leading-relaxed text-muted-foreground sm:text-lg lg:col-span-8">
+              <p>We design for the founder writing between orders, the creator planning a release and the agency running campaigns across cities and time zones.</p>
+              <p>If you care about the details that make their work easier, <Link href="/careers" className="font-semibold text-primary underline underline-offset-4">explore careers at SocioVik</Link>.</p>
+            </Reveal>
+          </Wrap>
+        </section>
+
+        <div className="pt-4">
+          <ClosingCta
+            title="See how it fits your day"
+            text="Bring a draft you’re working on and plan its next step in SocioVik."
+            actions={
+              <Button size="lg" asChild>
+                <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
+              </Button>
+            }
+            note={TRIAL_NOTE}
+          />
+        </div>
       </main>
 
       <Footer />

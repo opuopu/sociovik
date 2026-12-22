@@ -9,6 +9,12 @@ import {
   getEventId,
   getPlanPrice,
   lowerPlanRefusal,
+  planSetupSteps,
+  providerPlanBody,
+  razorpayMode,
+  secretsMatch,
+  setupPlansRefusal,
+  splitInclusiveGst,
   type PaymentAction,
   type PaymentContext,
   type PaymentStore,
@@ -434,4 +440,83 @@ Deno.test("the payment limit is counted per user and fails closed", async () => 
   assertEquals(await checkPaymentLimit(db({ data: null, error: null }), "u1"), "failed");
   assertEquals(calls[0][0], "check_rate_limit");
   assertEquals(calls[0][1].p_identifier, "user:u1");
+});
+
+// ── GST ───────────────────────────────────────────────────────
+Deno.test("GST: an inclusive price splits into base and 18% GST that add back up", () => {
+  assertEquals(splitInclusiveGst(99900), { base: 84661, gst: 15239 });
+  assertEquals(splitInclusiveGst(249900), { base: 211780, gst: 38120 });
+  assertEquals(splitInclusiveGst(499900), { base: 423644, gst: 76256 });
+  assertEquals(splitInclusiveGst(11800), { base: 10000, gst: 1800 });
+  assertEquals(splitInclusiveGst(0), { base: 0, gst: 0 });
+  for (const amount of [1, 99, 99900, 123457]) {
+    const { base, gst } = splitInclusiveGst(amount);
+    assertEquals(base + gst, amount);
+  }
+  let threw = false;
+  try {
+    splitInclusiveGst(99.5);
+  } catch {
+    threw = true;
+  }
+  assert(threw);
+});
+
+// ── Plan setup ────────────────────────────────────────────────
+Deno.test("setup plans: only the exact service role key is accepted", async () => {
+  const key = "service-role-key";
+  assertEquals((await setupPlansRefusal(null, key, "rzp_test_1", {}))?.status, 401);
+  assertEquals((await setupPlansRefusal("Bearer wrong", key, "rzp_test_1", {}))?.status, 401);
+  assertEquals((await setupPlansRefusal(`Bearer ${key}x`, key, "rzp_test_1", {}))?.status, 401);
+  assertEquals((await setupPlansRefusal(key, key, "rzp_test_1", {}))?.status, 401);
+  assertEquals((await setupPlansRefusal("Bearer ", "", "rzp_test_1", {}))?.status, 401);
+  assertEquals(await setupPlansRefusal(`Bearer ${key}`, key, "rzp_test_1", {}), null);
+  assertEquals(await setupPlansRefusal(`bearer ${key}`, key, "rzp_test_1", null), null);
+  assertEquals((await setupPlansRefusal(`Bearer ${key}`, key, "", {}))?.status, 503);
+  assert(await secretsMatch("a", "a"));
+  assertFalse(await secretsMatch("a", "b"));
+  assertFalse(await secretsMatch("", ""));
+});
+
+Deno.test("setup plans: live keys need confirmLive true", async () => {
+  const ok = "Bearer k";
+  assertEquals((await setupPlansRefusal(ok, "k", "rzp_live_1", {}))?.status, 409);
+  assertEquals((await setupPlansRefusal(ok, "k", "rzp_live_1", { confirmLive: "true" }))?.status, 409);
+  assertEquals((await setupPlansRefusal(ok, "k", "rzp_live_1", null))?.status, 409);
+  assertEquals(await setupPlansRefusal(ok, "k", "rzp_live_1", { confirmLive: true }), null);
+  // A wrong key is refused before anything about live mode is said.
+  assertEquals((await setupPlansRefusal("Bearer x", "k", "rzp_live_1", { confirmLive: true }))?.status, 401);
+  assertEquals(razorpayMode("rzp_live_1"), "live");
+  assertEquals(razorpayMode("rzp_test_1"), "test");
+});
+
+Deno.test("setup plans: a matching active plan is kept, anything else is created", () => {
+  const r = (plan_key: string, over: Record<string, unknown> = {}) => ({
+    plan_key,
+    amount: PLAN_PRICE_OF[plan_key],
+    razorpay_plan_id: `plan_${plan_key}`,
+    is_active: true,
+    ...over,
+  });
+  const PLAN_PRICE_OF: Record<string, number> = { essential: 99900, premium: 249900, ultimate: 499900 };
+  assertEquals(planSetupSteps([]).map((s) => s.action), ["create", "create", "create"]);
+  assertEquals(
+    planSetupSteps([
+      r("essential"),
+      r("premium", { amount: 199900 }),
+      r("ultimate", { is_active: false }),
+    ]),
+    [
+      { plan: "essential", action: "exists" },
+      { plan: "premium", action: "create" },
+      { plan: "ultimate", action: "create" },
+    ],
+  );
+  assertEquals(planSetupSteps([r("essential", { razorpay_plan_id: null })])[0].action, "create");
+  assertEquals(planSetupSteps([r("essential"), r("premium"), r("ultimate")]).map((s) => s.action), ["exists", "exists", "exists"]);
+  assertEquals(providerPlanBody("premium"), {
+    period: "monthly",
+    interval: 1,
+    item: { name: "SocioVik Premium", amount: 249900, currency: "INR", description: "Monthly plan, price includes 18% GST" },
+  });
 });
