@@ -3,19 +3,22 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { guardDecision } from '@/lib/mfa';
 import { WorkspaceProvider } from '@/lib/workspace-context';
 import { Sidebar } from '@/components/sidebar';
 import { Spinner } from '@/components/ux/spinner';
 
 function SettingsShell({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, aal, aalSettledFor } = useAuth();
   const router = useRouter();
+  const decision = guardDecision({ loading, userId: user?.id ?? null, aalFor: aalSettledFor, aal });
 
   useEffect(() => {
-    if (!loading && !user) router.replace('/login');
-  }, [user, loading, router]);
+    if (decision === 'login') router.replace('/login');
+    else if (decision === 'code') router.replace(`/login?step=code&next=${encodeURIComponent(window.location.pathname)}`);
+  }, [decision, router]);
 
-  if (loading) {
+  if (decision === 'wait') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-muted">
         <Spinner className="h-8 w-8" label="Loading" />
@@ -23,7 +26,7 @@ function SettingsShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!user) return null;
+  if (decision !== 'allow') return null;
 
   return (
     <div className="flex h-screen overflow-hidden bg-muted supports-[height:100dvh]:h-[100dvh]">

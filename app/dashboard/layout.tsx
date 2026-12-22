@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { guardDecision } from '@/lib/mfa';
 import { WorkspaceProvider } from '@/lib/workspace-context';
 import { Sidebar } from '@/components/sidebar';
 import { SupportChat } from '@/components/support/support-chat';
@@ -11,21 +12,25 @@ import { PageContainer } from '@/components/ux/page-container';
 import { SkeletonStatsRow } from '@/components/ux/skeleton';
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, aal, aalSettledFor } = useAuth();
   const router = useRouter();
+  const decision = guardDecision({ loading, userId: user?.id ?? null, aalFor: aalSettledFor, aal });
 
   const wasSignedIn = useRef(false);
 
   useEffect(() => {
     if (user) wasSignedIn.current = true;
-    if (!loading && !user) {
+    const path = window.location.pathname + window.location.search;
+    if (decision === 'login') {
       // A link from an email opens again after signing in. After signing out there is nothing to go back to.
-      const path = window.location.pathname + window.location.search;
       router.replace(wasSignedIn.current ? '/login' : `/login?next=${encodeURIComponent(path)}`);
+    } else if (decision === 'code') {
+      // Two-factor is on and this session has not passed the code step yet.
+      router.replace(`/login?step=code&next=${encodeURIComponent(path)}`);
     }
-  }, [user, loading, router]);
+  }, [user, decision, router]);
 
-  if (loading) {
+  if (decision === 'wait') {
     return (
       <div className="flex min-h-screen bg-muted" role="status" aria-label="Loading">
         {/* Same footprint as the real shell, so nothing jumps when it appears */}
@@ -41,7 +46,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!user) return null;
+  if (decision !== 'allow') return null;
 
   return (
     <div className="flex h-screen overflow-hidden bg-muted supports-[height:100dvh]:h-[100dvh]">
