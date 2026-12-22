@@ -34,7 +34,7 @@ export function Rail({ label, footer, children }: { label: string; footer?: Reac
     <aside className="hidden w-24 flex-shrink-0 flex-col bg-sidebar text-sidebar-foreground lg:flex">
       <div className="flex h-14 flex-shrink-0 items-center justify-center">
         <Link href="/" aria-label="SocioVik home" className={cn('rounded-lg', focusOnDark)}>
-          <Image src="/logo.png" alt="" width={34} height={34} />
+          <Image src="/brand/sociovik-v.svg" alt="" width={34} height={34} unoptimized />
         </Link>
       </div>
       <nav
