@@ -503,8 +503,8 @@ export default function GeneratePage() {
       {o.extra}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {improvePanel}
-        <Button size="lg" className="w-full sm:w-auto" pending={loading} onClick={handleGenerate} disabled={o.disabled}>
-          <o.icon className="mr-2 h-4 w-4" aria-hidden="true" />{o.button} · {tokenCost} tokens
+        <Button size="lg" className="w-full sm:w-auto" onClick={handleGenerate} disabled={o.disabled || loading}>
+          <o.icon className="mr-2 h-4 w-4" aria-hidden="true" />{loading ? 'Generating...' : `${o.button} · ${tokenCost} tokens`}
         </Button>
       </div>
     </section>
