@@ -73,10 +73,13 @@ const answers: Answer[] = [
 export default function HelpPage() {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
-  const term = query.trim().toLowerCase();
-  const shown = term
-    ? answers.filter((x) => [x.q, x.a ?? '', ...(x.steps ?? [])].some((t) => t.toLowerCase().includes(term)))
-    : answers;
+  // Match answers that contain every word typed; when none do, show those with any of the words.
+  const words = query.trim().toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+  const textOf = (x: (typeof answers)[number]) => [x.q, x.a ?? '', ...(x.steps ?? [])].join(' ').toLowerCase();
+  const allWords = answers.filter((x) => words.every((w) => textOf(x).includes(w)));
+  const shown = words.length === 0
+    ? answers
+    : allWords.length > 0 ? allWords : answers.filter((x) => words.some((w) => textOf(x).includes(w)));
 
   return (
     <div className="min-h-screen bg-background">
