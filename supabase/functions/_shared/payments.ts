@@ -2,32 +2,77 @@
 // Decisions are pure. Saving is done by the apply_payment_event database
 // function, which runs in one transaction and re-checks the state used here.
 
+export type BillingInterval = "monthly" | "yearly";
+export const BILLING_INTERVALS: readonly BillingInterval[] = ["monthly", "yearly"];
+
+/** What one plan costs for one billing interval. All amounts in paise. */
 export interface PlanPrice {
-  amount: number; // paise
+  plan: string;
+  interval: BillingInterval;
   name: string;
+  /** Price before GST, as shown on the pricing page. */
+  base: number;
+  /** GST added on top of the base. */
+  gst: number;
+  /** What is charged: base + gst. */
+  amount: number;
 }
 
 export const CURRENCY = "INR";
-export const PLAN_PRICES: Record<string, PlanPrice> = {
-  essential: { amount: 99900, name: "Essential" },
-  premium: { amount: 249900, name: "Premium" },
-  ultimate: { amount: 499900, name: "Ultimate" },
+
+/**
+ * Prices before GST, in paise (ADR-014). Internal keys stay as they were; the names are
+ * what customers see. Yearly is 12 times the rounded monthly equivalent at 20% off.
+ * Enterprise is sold by the sales team and has no price here.
+ */
+export const PLAN_BASE_PRICES: Record<string, { name: string } & Record<BillingInterval, number>> = {
+  essential: { name: "Essential", monthly: 159900, yearly: 1534800 },
+  premium: { name: "Professional", monthly: 399900, yearly: 3838800 },
+  ultimate: { name: "Agency", monthly: 859900, yearly: 8254800 },
 };
 
 // ── GST ───────────────────────────────────────────────────────
-/** Plan prices include GST at this rate. Nothing is added at checkout. */
+/** GST is added on top of the plan price at checkout. */
 export const GST_PERCENT = 18;
 
-/** Splits a GST-inclusive amount in paise into the base amount and the GST in it. */
+/** Adds GST to a price in paise. The GST is rounded half up to the nearest paisa. */
+export function addGst(base: number): { base: number; gst: number; total: number } {
+  if (!Number.isSafeInteger(base) || base < 0) throw new Error("Amount must be a whole number of paise");
+  const gst = Math.floor((base * GST_PERCENT + 50) / 100);
+  return { base, gst, total: base + gst };
+}
+
+/** Splits a GST-inclusive amount in paise into the base amount and the GST in it. Used for old invoices. */
 export function splitInclusiveGst(amount: number): { base: number; gst: number } {
   if (!Number.isInteger(amount) || amount < 0) throw new Error("Amount must be a whole number of paise");
   const base = Math.round((amount * 100) / (100 + GST_PERCENT));
   return { base, gst: amount - base };
 }
 
-/** Looks up a plan by key; safe for user input such as "constructor". */
-export function getPlanPrice(plan: unknown): PlanPrice | null {
-  return typeof plan === "string" && Object.hasOwn(PLAN_PRICES, plan) ? PLAN_PRICES[plan] : null;
+/** Reads a billing interval from a request. Missing means monthly; anything else unknown is null. */
+export function billingInterval(value: unknown): BillingInterval | null {
+  if (value === undefined || value === null) return "monthly";
+  return value === "monthly" || value === "yearly" ? value : null;
+}
+
+/** Looks up a plan price by key and interval; safe for user input such as "constructor". */
+export function getPlanPrice(plan: unknown, interval: unknown = "monthly"): PlanPrice | null {
+  const cycle = billingInterval(interval);
+  if (!cycle || typeof plan !== "string" || !Object.hasOwn(PLAN_BASE_PRICES, plan)) return null;
+  const entry = PLAN_BASE_PRICES[plan];
+  const { base, gst, total } = addGst(entry[cycle]);
+  return { plan, interval: cycle, name: entry.name, base, gst, amount: total };
+}
+
+/** Customer-facing plan name for a key, or the key itself. */
+export function planName(plan: string): string {
+  return Object.hasOwn(PLAN_BASE_PRICES, plan) ? PLAN_BASE_PRICES[plan].name : plan;
+}
+
+const DAY_SECONDS = 24 * 60 * 60;
+/** Length of one paid period for a one-off order. */
+export function periodSeconds(interval: BillingInterval): number {
+  return (interval === "yearly" ? 365 : 30) * DAY_SECONDS;
 }
 
 const PLAN_ORDER = ["free", "essential", "premium", "ultimate"];
@@ -36,7 +81,7 @@ const PLAN_ORDER = ["free", "essential", "premium", "ultimate"];
 export function lowerPlanRefusal(heldPlans: unknown[], requested: string): string | null {
   const rank = Math.max(0, ...heldPlans.map((plan) => PLAN_ORDER.indexOf(String(plan))));
   if (PLAN_ORDER.indexOf(requested) >= rank) return null;
-  const held = PLAN_PRICES[PLAN_ORDER[rank]].name;
+  const held = planName(PLAN_ORDER[rank]);
   return `You are on the ${held} plan, and moving to a lower plan is not available online. ` +
     "You have not been charged. Please contact support.";
 }
@@ -67,8 +112,6 @@ export async function checkPaymentLimit(db: any, userId: string): Promise<"allow
   return data.allowed ? "allowed" : "limited";
 }
 
-const PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
-
 export interface SubscriptionRow {
   id: string;
   user_id: string;
@@ -80,6 +123,13 @@ export interface SubscriptionRow {
   razorpay_subscription_id: string | null;
   razorpay_payment_id: string | null;
   paid_at: string | null;
+  /** "monthly" or "yearly"; older rows may hold null, which means monthly. */
+  billing_cycle: string | null;
+}
+
+/** The interval a subscription row was sold for, or null when the row holds an unknown value. */
+export function rowInterval(sub: SubscriptionRow): BillingInterval | null {
+  return billingInterval(sub.billing_cycle);
 }
 
 export interface InvoiceInput {
@@ -206,7 +256,7 @@ function findMismatch(payment: any, notes: any, sub: SubscriptionRow, checkPlanP
   if (payment.status !== "captured") return "payment_not_captured";
   if (payment.currency !== sub.currency) return "currency_mismatch";
   if (!Number.isInteger(sub.amount) || payment.amount !== sub.amount) return "amount_mismatch";
-  const price = getPlanPrice(sub.plan);
+  const price = getPlanPrice(sub.plan, sub.billing_cycle);
   if (!price) return "unknown_plan";
   if (checkPlanPrice && (payment.amount !== price.amount || payment.currency !== CURRENCY)) return "plan_price_mismatch";
   if (notes?.plan && notes.plan !== sub.plan) return "plan_mismatch";
@@ -245,7 +295,8 @@ function decideOrderPaid(event: any, ctx: PaymentContext): PaymentAction {
     paymentId: payment.id,
     paidAt,
     periodStart: paidAt,
-    periodEnd: isoFromSeconds(payment.created_at + PERIOD_MS / 1000),
+    // findMismatch has checked that the row's interval is known.
+    periodEnd: isoFromSeconds(payment.created_at + periodSeconds(rowInterval(sub)!)),
   };
 }
 
@@ -266,12 +317,13 @@ function decideCharged(event: any, ctx: PaymentContext): PaymentAction {
 
   const paidAt = isoFromSeconds(payment.created_at);
   const start = provider.current_start ?? payment.created_at;
+  const interval = rowInterval(sub)!;
   return {
     kind: first ? "activate" : "renew",
     paymentId: payment.id,
     paidAt,
     periodStart: isoFromSeconds(start),
-    periodEnd: isoFromSeconds(provider.current_end ?? start + PERIOD_MS / 1000),
+    periodEnd: isoFromSeconds(provider.current_end ?? start + periodSeconds(interval)),
     invoice: {
       razorpayInvoiceId: payment.invoice_id ?? null,
       invoiceNumber: `INV-${payment.id}`,
@@ -279,9 +331,17 @@ function decideCharged(event: any, ctx: PaymentContext): PaymentAction {
       currency: payment.currency,
       status: "paid",
       paidAt,
-      description: `${PLAN_PRICES[sub.plan].name} Plan - Monthly subscription`,
+      description: `${planName(sub.plan)} Plan - ${interval === "yearly" ? "Yearly" : "Monthly"} subscription`,
+      metadata: invoiceGst(payment.amount),
     },
   };
+}
+
+/** GST lines for an invoice. Charges are base + GST, so the base is found by splitting the total. */
+export function invoiceGst(amount: number): Record<string, unknown> {
+  if (!Number.isInteger(amount) || amount < 0) return {};
+  const { base, gst } = splitInclusiveGst(amount);
+  return { base_amount: base, gst_amount: gst, gst_percent: GST_PERCENT };
 }
 
 function decideInvoice(event: any, ctx: PaymentContext): PaymentAction {
@@ -411,7 +471,7 @@ export async function processEvent(store: PaymentStore, eventId: string, event: 
 }
 
 const SUBSCRIPTION_COLUMNS =
-  "id, user_id, plan, status, amount, currency, razorpay_order_id, razorpay_subscription_id, razorpay_payment_id, paid_at";
+  "id, user_id, plan, status, amount, currency, razorpay_order_id, razorpay_subscription_id, razorpay_payment_id, paid_at, billing_cycle";
 
 /** Store backed by the Supabase service client. Every database error is thrown. */
 export function createPaymentStore(db: any): PaymentStore {
@@ -531,32 +591,48 @@ export async function setupPlansRefusal(
 
 export interface RegistryRow {
   plan_key: string;
+  interval: string | null;
   amount: number | null;
   razorpay_plan_id: string | null;
   is_active: boolean | null;
 }
 
-/** For each paid plan: keep it when an active row already has today's price and a provider plan, otherwise create it. */
-export function planSetupSteps(rows: RegistryRow[]): { plan: string; action: "exists" | "create" }[] {
-  return Object.entries(PLAN_PRICES).map(([plan, price]) => ({
-    plan,
-    action: rows.some((r) => r.plan_key === plan && r.is_active === true && r.amount === price.amount && !!r.razorpay_plan_id)
-      ? "exists"
-      : "create",
-  }));
+export interface PlanSetupStep {
+  plan: string;
+  interval: BillingInterval;
+  action: "exists" | "create";
 }
 
-/** Body for the provider's create plan call. */
-export function providerPlanBody(plan: string) {
-  const price = PLAN_PRICES[plan];
+/**
+ * For each paid plan and interval: keep it when an active row already charges today's
+ * price (GST included) through a provider plan, otherwise create it.
+ */
+export function planSetupSteps(rows: RegistryRow[]): PlanSetupStep[] {
+  return Object.keys(PLAN_BASE_PRICES).flatMap((plan) =>
+    BILLING_INTERVALS.map((interval) => {
+      const amount = getPlanPrice(plan, interval)!.amount;
+      const exists = rows.some((r) =>
+        r.plan_key === plan && (r.interval ?? "monthly") === interval && r.is_active === true &&
+        r.amount === amount && !!r.razorpay_plan_id
+      );
+      return { plan, interval, action: exists ? "exists" as const : "create" as const };
+    })
+  );
+}
+
+/** Body for the provider's create plan call. The amount charged includes GST. */
+export function providerPlanBody(plan: string, interval: BillingInterval) {
+  const price = getPlanPrice(plan, interval);
+  if (!price) throw new Error("Unknown plan");
+  const label = interval === "yearly" ? "Yearly" : "Monthly";
   return {
-    period: "monthly",
+    period: interval,
     interval: 1,
     item: {
-      name: `SocioVik ${price.name}`,
+      name: `SocioVik ${price.name} (${label})`,
       amount: price.amount,
       currency: CURRENCY,
-      description: `Monthly plan, price includes ${GST_PERCENT}% GST`,
+      description: `${label} plan: ${price.base} paise + ${GST_PERCENT}% GST`,
     },
   };
 }

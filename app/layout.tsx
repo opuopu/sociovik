@@ -98,7 +98,7 @@ const jsonLd = {
     '@type': 'Offer',
     price: '0',
     priceCurrency: 'INR',
-    description: 'Free plan with 150 daily tokens. Paid plans from ₹999/month.',
+    description: '14-day free trial, no credit card required. Paid plans from ₹1,599/month + 18% GST.',
   },
   publisher: {
     '@type': 'Organization',

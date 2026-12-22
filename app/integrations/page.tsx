@@ -111,7 +111,7 @@ export default function IntegrationsPage() {
         <div className="pt-20 sm:pt-28">
           <ClosingCta
             title="Connect your first account"
-            text="Sign up on the free plan, then link a social account to your workspace."
+            text="Start your 14-day free trial, then link a social account to your workspace."
             actions={
               <Button size="lg" asChild>
                 <Link href="/signup">Get started free <ArrowRight className="ml-2 h-4 w-4" /></Link>

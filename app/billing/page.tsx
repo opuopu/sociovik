@@ -11,14 +11,22 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
-import { GST_NOTE, gstBreakdown } from '@/lib/gst';
+import { GST_NOTE, GST_PERCENT, gstBreakdown } from '@/lib/gst';
+import {
+  DEFAULT_PLAN_LIMITS, PAID_PLANS, YEARLY_SAVING, LOCKED_TITLE, LOCKED_TEXT,
+  checkServerPrice, formatLimit, formatRupees, parsePlanLimits, planDisplayName, priceView, trialDaysText,
+  type BillingInterval, type PaidPlan, type PlanLimits, type ServerPrice,
+} from '@/lib/pricing';
+import { usePlanAccess } from '@/lib/use-plan-access';
+import { Segmented, segmentItem } from '@/components/ux/segmented';
+import Link from 'next/link';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { SkeletonList } from '@/components/ux/skeleton';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Spinner } from '@/components/ux/spinner';
 import { LoadingSwap } from '@/components/ux/loading-swap';
-import { CheckCircle, CreditCard, ArrowUpRight, Zap, Clock, Shield } from 'lucide-react';
+import { CheckCircle, CreditCard, ArrowUpRight, Zap, Clock, Shield, Lock } from 'lucide-react';
 
 declare global {
   interface Window {
@@ -58,22 +66,29 @@ function formatCharge(amount: number, currency = 'INR') {
 
 const planOrder: Plan[] = ['free', 'essential', 'premium', 'ultimate'];
 
-const planBorderStyle: Record<Plan, string> = {
-  free: 'border-border',
-  essential: 'border-border',
-  premium: 'border-primary ring-1 ring-primary',
-  ultimate: 'border-border',
-};
+/** An order the server created, waiting for the customer to confirm the amounts. */
+interface PendingCheckout {
+  plan: PaidPlan;
+  /** Before GST, from the plan price shown (the server checked the bill against it). */
+  perMonth: number;
+  order: { orderId: string; keyId: string } & ServerPrice;
+}
+
+const cycleText = (cycle: unknown) => (cycle === 'yearly' ? 'Billed yearly' : 'Billed monthly');
 
 export default function BillingPage() {
   const { user, profile, refreshProfile } = useAuth();
   const { toast } = useToast();
+  const access = usePlanAccess();
   const [subscription, setSubscription] = useState<any>(null);
   const [billingHistory, setBillingHistory] = useState<any[]>([]);
   const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [processingPlan, setProcessingPlan] = useState<Plan | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('monthly');
+  const [limits, setLimits] = useState<PlanLimits[]>(DEFAULT_PLAN_LIMITS);
+  const [pending, setPending] = useState<PendingCheckout | null>(null);
 
   const loadBilling = async (userId: string) => {
     const [subRes, historyRes] = await Promise.all([
@@ -116,6 +131,19 @@ export default function BillingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  useEffect(() => {
+    let live = true;
+    supabase.from('plan_limits').select('*').order('sort_order').then(({ data, error }) => {
+      if (live && !error) setLimits(parsePlanLimits(data));
+    });
+    return () => { live = false; };
+  }, []);
+
+  // A yearly subscriber sees yearly prices first.
+  useEffect(() => {
+    if (subscription?.billing_cycle === 'yearly') setBillingInterval('yearly');
+  }, [subscription?.billing_cycle]);
+
   const loadRazorpay = () =>
     new Promise<boolean>((resolve) => {
       if (window.Razorpay) return resolve(true);
@@ -126,64 +154,73 @@ export default function BillingPage() {
       document.body.appendChild(script);
     });
 
-  const handlePlanUpgrade = async (plan: Plan) => {
-    if (plan === 'free' || !user) return;
+  const currentPlan = (profile?.plan ?? 'free') as Plan;
+  const currentCycle: BillingInterval = subscription?.billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+
+  // Step 1: the server creates the order and returns the amounts; the customer confirms them.
+  const handlePlanUpgrade = async (plan: PaidPlan) => {
+    if (!user) return;
     if (!PAYMENTS_ENABLED) {
       toast({ title: PAYMENTS_OFF_MESSAGE });
       return;
     }
-    // Guard: never charge for current plan
-    if (plan === currentPlan) {
+    // Guard: never charge for the current plan
+    if (plan === currentPlan && billingInterval === currentCycle) {
       toast({ title: 'Already on this plan', description: `You are currently on the ${PLAN_CONFIG[plan].name} plan.` });
       return;
     }
+    const shown = limits.find((l) => l.plan_key === plan);
+    if (!shown) return;
     setProcessingPlan(plan);
-
     try {
-      const loaded = await loadRazorpay();
-      if (!loaded) {
-        toast({ title: 'Payment unavailable', description: 'Could not load payment gateway.', variant: 'destructive' });
-        return;
-      }
-
-      // The server sets the price and creates the order.
-      const order = await callPayments('create-checkout', { plan });
+      const order = await callPayments('create-checkout', { plan, interval: billingInterval });
       if (!order.orderId || !order.keyId) throw new Error('The payment order could not be created.');
-      if (order.amount !== PLAN_CONFIG[plan].price || order.currency !== 'INR') {
+      const view = priceView(shown, billingInterval);
+      const price = checkServerPrice(order, view.billed, billingInterval);
+      if (!price) {
         throw new Error('The price has changed. Refresh this page and try again. You have not been charged.');
       }
-
-      const options = {
-        key: order.keyId,
-        order_id: order.orderId,
-        amount: order.amount,
-        currency: order.currency,
-        name: 'SocioVik',
-        description: `${PLAN_CONFIG[plan].name} Plan — Monthly, ${GST_NOTE}`,
-        prefill: { email: user.email },
-        theme: { color: '#1F60C9' },
-        handler: async () => {
-          toast({
-            title: 'Payment submitted',
-            description: 'Your plan will change once the payment is confirmed. Refresh this page in a minute.',
-          });
-          try {
-            await refreshProfile();
-            await loadBilling(user.id);
-          } catch (err: any) {
-            toast({ title: 'Could not refresh billing details', description: err.message, variant: 'destructive' });
-          }
-        },
-        modal: { ondismiss: () => setProcessingPlan(null) },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.open();
+      setPending({ plan, perMonth: view.perMonth, order: { orderId: order.orderId, keyId: order.keyId, ...price } });
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' });
     } finally {
       setProcessingPlan(null);
     }
+  };
+
+  // Step 2: open Razorpay with the confirmed order.
+  const openPayment = async () => {
+    if (!pending || !user) return;
+    const { plan, order } = pending;
+    setPending(null);
+    const loaded = await loadRazorpay();
+    if (!loaded) {
+      toast({ title: 'Payment unavailable', description: 'Could not load payment gateway.', variant: 'destructive' });
+      return;
+    }
+    const rzp = new window.Razorpay({
+      key: order.keyId,
+      order_id: order.orderId,
+      amount: order.amount,
+      currency: 'INR',
+      name: 'SocioVik',
+      description: `${PLAN_CONFIG[plan].name} plan, ${order.interval === 'yearly' ? 'yearly' : 'monthly'}, incl. ${GST_PERCENT}% GST`,
+      prefill: { email: user.email },
+      theme: { color: '#1F60C9' },
+      handler: async () => {
+        toast({
+          title: 'Payment submitted',
+          description: 'Your plan will change once the payment is confirmed. Refresh this page in a minute.',
+        });
+        try {
+          await refreshProfile();
+          await loadBilling(user.id);
+        } catch (err: any) {
+          toast({ title: 'Could not refresh billing details', description: err.message, variant: 'destructive' });
+        }
+      },
+    });
+    rzp.open();
   };
 
   const handleCancelSubscription = async () => {
@@ -213,9 +250,36 @@ export default function BillingPage() {
     }
   };
 
-  const currentPlan = (profile?.plan ?? 'free') as Plan;
   const paidHistory = billingHistory.filter((h) => h.plan !== 'free');
-  const currentPlanConfig = PLAN_CONFIG[currentPlan];
+  const currentPlanConfig = PLAN_CONFIG[currentPlan] ?? PLAN_CONFIG.free;
+  const isPaid = currentPlan !== 'free';
+  const currentLimits = limits.find((l) => l.plan_key === currentPlan);
+  const yearly = billingInterval === 'yearly';
+
+  // Title, badge and line under it for the current plan card.
+  const status = isPaid
+    ? {
+        title: `${currentPlanConfig.name} plan`,
+        badge: <Badge variant="success">Active</Badge>,
+        line: currentLimits
+          ? `${formatLimit(currentLimits.monthly_ai_tokens)} AI tokens a month · ${cycleText(subscription?.billing_cycle)} · ${formatRupees(priceView(currentLimits, currentCycle).perMonth)}/month ${GST_NOTE}`
+          : cycleText(subscription?.billing_cycle),
+      }
+    : access?.state === 'trial'
+      ? {
+          title: 'Free trial',
+          badge: <Badge variant="info">{trialDaysText(access.trialDaysLeft)}</Badge>,
+          line: `You are trying the ${planDisplayName(access.plan)} plan. Choose a plan before the trial ends to keep publishing and using AI.`,
+        }
+      : access?.state === 'member'
+        ? {
+            title: 'Team plan',
+            badge: <Badge variant="success">Active</Badge>,
+            line: 'You work under the plan of your team owner. Choose a plan of your own to use your own workspace.',
+          }
+        : access?.state === 'locked'
+          ? { title: LOCKED_TITLE, badge: <Badge variant="warning">No plan</Badge>, line: LOCKED_TEXT }
+          : { title: 'No plan', badge: null, line: 'Choose a plan to publish and use AI.' };
 
   return (
     <PageContainer className="animate-fade-up">
@@ -229,24 +293,22 @@ export default function BillingPage() {
         <CardContent>
           <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
             <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent">
-                <Zap className="h-6 w-6 text-accent-foreground" aria-hidden="true" />
+              <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${access?.state === 'locked' && !isPaid ? 'bg-warning-soft' : 'bg-accent'}`}>
+                {access?.state === 'locked' && !isPaid
+                  ? <Lock className="h-6 w-6 text-warning" aria-hidden="true" />
+                  : <Zap className="h-6 w-6 text-accent-foreground" aria-hidden="true" />}
               </div>
               <div>
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <span className="text-xl font-bold text-foreground">{currentPlanConfig.name} Plan</span>
-                  <Badge variant="success">Active</Badge>
+                  <span className="text-xl font-bold text-foreground">{status.title}</span>
+                  {status.badge}
                 </div>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  {currentPlan === 'free'
-                    ? '150 Fast Tokens/day · Token Bank: 150 · Free forever'
-                    : `${currentPlanConfig.monthlyTokens.toLocaleString()} Fast Tokens/month · Token Bank: ${currentPlanConfig.tokenBank.toLocaleString()} · ${formatCharge(currentPlanConfig.price)}/month ${GST_NOTE}`}
-                </p>
+                <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">{status.line}</p>
               </div>
             </div>
             <div className="shrink-0 sm:text-right">
               <p className="text-sm text-muted-foreground">Token bank</p>
-              <p className="text-4xl font-bold tabular-nums text-foreground">{(profile?.token_bank ?? 0).toLocaleString()}</p>
+              <p className="text-4xl font-bold tabular-nums text-foreground">{(profile?.token_bank ?? 0).toLocaleString('en-IN')}</p>
             </div>
           </div>
 
@@ -257,7 +319,7 @@ export default function BillingPage() {
             </div>
           )}
 
-          {currentPlan !== 'free' && (
+          {isPaid && (
             <div className="mt-5 border-t pt-2">
               <button onClick={() => setConfirmCancel(true)} disabled={cancelling} className="min-h-[40px] rounded-md text-sm font-semibold text-destructive underline-offset-4 hover:underline disabled:opacity-50">
                 {cancelling ? 'Cancelling...' : 'Cancel subscription'}
@@ -269,7 +331,30 @@ export default function BillingPage() {
 
       {/* Plan selector */}
       <div className="mb-6">
-        <h2 className="mb-3 text-lg font-semibold text-foreground">Available plans</h2>
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">Available plans</h2>
+            <p className="text-sm text-muted-foreground">
+              Prices exclude GST. {GST_PERCENT}% GST is added at checkout.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <Segmented label="Billing period">
+              {(['monthly', 'yearly'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={billingInterval === value}
+                  onClick={() => setBillingInterval(value)}
+                  className={segmentItem(billingInterval === value)}
+                >
+                  {value === 'monthly' ? 'Monthly' : 'Yearly'}
+                </button>
+              ))}
+            </Segmented>
+            <Badge variant="success" className="whitespace-nowrap">{YEARLY_SAVING}</Badge>
+          </div>
+        </div>
         {!PAYMENTS_ENABLED && (
           <div className="mb-6 flex items-center gap-3 rounded-xl bg-warning-soft p-4 text-sm font-medium text-warning">
             <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -277,41 +362,45 @@ export default function BillingPage() {
           </div>
         )}
         <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {planOrder.map((plan) => {
-            const config = PLAN_CONFIG[plan];
-            const isCurrent = plan === currentPlan;
+          {PAID_PLANS.map((plan) => {
+            const planLimits = limits.find((l) => l.plan_key === plan);
+            if (!planLimits) return null;
+            const price = priceView(planLimits, billingInterval);
+            const isCurrent = plan === currentPlan && billingInterval === currentCycle;
             const isHighlighted = plan === 'premium';
             const isProcessing = processingPlan === plan;
-            const isDowngrade = !isCurrent && planOrder.indexOf(plan) < planOrder.indexOf(currentPlan);
+            const isDowngrade = planOrder.indexOf(plan) < planOrder.indexOf(currentPlan);
 
             return (
               <div
                 key={plan}
-                className={`relative flex flex-col rounded-xl border p-6 shadow-card ${planBorderStyle[plan]} ${isCurrent ? 'bg-accent/50' : 'bg-card'}`}
+                className={`relative flex flex-col rounded-xl border p-6 shadow-card ${isHighlighted ? 'border-primary ring-1 ring-primary' : 'border-border'} ${isCurrent ? 'bg-accent/50' : 'bg-card'}`}
               >
                 {isHighlighted && !isCurrent && (
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                    <Badge>Popular</Badge>
+                    <Badge>Most popular</Badge>
                   </div>
                 )}
-                <h3 className="mb-2 font-semibold text-foreground">{config.name}</h3>
-                <div className="mb-2 flex items-baseline gap-1">
-                  <span className="text-3xl font-bold tabular-nums text-foreground">
-                    {formatCharge(config.price)}
-                  </span>
-                  {plan !== 'free' && <span className="text-sm text-muted-foreground">/mo</span>}
+                <h3 className="mb-2 font-semibold text-foreground">{planLimits.display_name}</h3>
+                <div className="flex items-baseline gap-1">
+                  <span className="text-3xl font-bold tabular-nums text-foreground">{formatRupees(price.perMonth)}</span>
+                  <span className="text-sm text-muted-foreground">/month</span>
                 </div>
-                {plan !== 'free' && (
-                  <p className="mb-2 text-xs text-muted-foreground">
-                    {GST_NOTE} <span className="tabular-nums">({gstBreakdown(config.price)})</span>
-                  </p>
-                )}
-                <p className="mb-1 text-sm text-muted-foreground">
-                  {plan === 'free' ? '150 Fast Tokens/day' : `${config.monthlyTokens.toLocaleString()} Fast Tokens/mo`}
+                <p className="mb-4 mt-1 text-xs text-muted-foreground">
+                  {yearly ? (
+                    <>Billed <span className="tabular-nums">{formatRupees(price.billed)}</span> yearly {GST_NOTE}</>
+                  ) : (
+                    <>Billed monthly {GST_NOTE}</>
+                  )}
                 </p>
-                <p className="mb-5 text-sm font-semibold text-accent-foreground">Token Bank: {config.tokenBank.toLocaleString()}</p>
                 <ul className="mb-6 flex-1 space-y-2.5">
-                  {config.features.slice(0, 5).map((f) => (
+                  {[
+                    `${formatLimit(planLimits.social_accounts)} social accounts`,
+                    planLimits.team_members === 1 ? '1 team member' : `${formatLimit(planLimits.team_members)} team members`,
+                    `${formatLimit(planLimits.workspaces)} workspaces`,
+                    `${formatLimit(planLimits.monthly_ai_tokens)} AI tokens a month`,
+                    `${formatLimit(planLimits.storage_gb, 'gb')} storage`,
+                  ].map((f) => (
                     <li key={f} className="flex items-start gap-2 text-sm text-muted-foreground">
                       <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
                       {f}
@@ -320,24 +409,39 @@ export default function BillingPage() {
                 </ul>
                 <Button
                   onClick={() => !isCurrent && handlePlanUpgrade(plan)}
-                  disabled={!PAYMENTS_ENABLED || isCurrent || isDowngrade || plan === 'free' || processingPlan !== null}
+                  disabled={!PAYMENTS_ENABLED || isCurrent || isDowngrade || processingPlan !== null}
                   className="w-full px-3"
                   pending={isProcessing}
                   variant={isHighlighted && !isCurrent ? 'default' : 'outline'}
                 >
                   {isCurrent ? (
                     'Current plan'
-                  ) : plan === 'free' ? (
-                    'Free forever'
                   ) : isDowngrade ? (
                     'Contact us to change'
                   ) : (
-                    <>Upgrade <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden="true" /></>
+                    <>{isPaid ? 'Upgrade' : 'Choose plan'} <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden="true" /></>
                   )}
                 </Button>
               </div>
             );
           })}
+
+          <div className="relative flex flex-col rounded-xl border border-border bg-card p-6 shadow-card">
+            <h3 className="mb-2 font-semibold text-foreground">Enterprise</h3>
+            <p className="text-3xl font-bold text-foreground">Custom</p>
+            <p className="mb-4 mt-1 text-xs text-muted-foreground">Priced for your organisation</p>
+            <ul className="mb-6 flex-1 space-y-2.5">
+              {['Everything in Agency', 'Limits set to fit your organisation', 'Help with setup and onboarding'].map((f) => (
+                <li key={f} className="flex items-start gap-2 text-sm text-muted-foreground">
+                  <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                  {f}
+                </li>
+              ))}
+            </ul>
+            <Button asChild variant="outline" className="w-full px-3">
+              <Link href="/contact">Contact sales <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden="true" /></Link>
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -373,17 +477,23 @@ export default function BillingPage() {
               {paidHistory.map((record) => (
                 <div key={record.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                   <div>
-                    <p className="text-sm font-semibold text-foreground">{PLAN_CONFIG[record.plan as Plan]?.name} Plan</p>
+                    <p className="text-sm font-semibold text-foreground">{planDisplayName(record.plan)} plan</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {new Date(record.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+                      {' · '}{cycleText(record.billing_cycle)}
                     </p>
                   </div>
                   <div className="flex items-center gap-3">
                     <Badge variant={record.status === 'active' ? 'success' : 'neutral'}>
                       {record.status}
                     </Badge>
-                    <span className="text-sm font-semibold tabular-nums text-foreground">
-                      {formatCharge(record.amount ?? 0, record.currency ?? 'INR')}
+                    <span className="text-right">
+                      <span className="block text-sm font-semibold tabular-nums text-foreground">
+                        {formatCharge(record.amount ?? 0, record.currency ?? 'INR')}
+                      </span>
+                      {(record.currency ?? 'INR') === 'INR' && Number.isSafeInteger(record.amount) && record.amount > 0 && (
+                        <span className="block text-xs tabular-nums text-muted-foreground">{gstBreakdown(record.amount)}</span>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -394,12 +504,52 @@ export default function BillingPage() {
         </CardContent>
       </Card>
 
+      {/* Checkout summary: amounts as the server will charge them */}
+      <AlertDialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pending ? `${PLAN_CONFIG[pending.plan].name} plan, ${pending.order.interval === 'yearly' ? 'yearly' : 'monthly'}` : 'Checkout'}
+            </AlertDialogTitle>
+            <AlertDialogDescription>Check the amount before you pay.</AlertDialogDescription>
+          </AlertDialogHeader>
+          {pending && (
+            <dl className="divide-y rounded-xl border text-sm">
+              {pending.order.interval === 'yearly' && (
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                  <dt className="text-muted-foreground">Price per month</dt>
+                  <dd className="tabular-nums text-foreground">{formatRupees(pending.perMonth)}</dd>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="text-muted-foreground">{pending.order.interval === 'yearly' ? 'Plan price for 12 months' : 'Plan price for 1 month'}</dt>
+                <dd className="tabular-nums text-foreground">{formatRupees(pending.order.baseAmount)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="text-muted-foreground">GST ({GST_PERCENT}%)</dt>
+                <dd className="tabular-nums text-foreground">{formatRupees(pending.order.gstAmount)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="font-semibold text-foreground">Total</dt>
+                <dd className="text-base font-bold tabular-nums text-foreground">{formatRupees(pending.order.amount)}</dd>
+              </div>
+            </dl>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Back</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); openPayment(); }}>
+              {pending ? `Pay ${formatRupees(pending.order.amount)}` : 'Pay'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={confirmCancel} onOpenChange={(open) => !cancelling && setConfirmCancel(open)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel your subscription?</AlertDialogTitle>
             <AlertDialogDescription>
-              You move to the Free plan immediately and your token bank is set to 150. This cannot be undone.
+              Your plan ends immediately. Publishing and AI stop until you choose a plan again; your posts and data are kept. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

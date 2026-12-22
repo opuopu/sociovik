@@ -6,14 +6,14 @@ import { useWorkspace } from '@/lib/workspace-context';
 import { saveToDrafts } from '@/lib/ai-engine';
 import {
   studioGenerate, saveToStudioLibrary, fetchStudioHistory,
-  AGENTS, TEXT_TOOLS, STUDIO_PLATFORMS, STYLE_PRESETS, COMMON_NEGATIVES, ASPECT_RATIOS, TRANSLATE_LANGUAGES,
+  AGENTS, TEXT_TOOLS, STUDIO_PLATFORMS, TRANSLATE_LANGUAGES,
   type StudioType, type StudioGenerateResult, type TextToolId,
 } from '@/lib/studio';
 import { supabase } from '@/lib/supabase';
 import { uploadMedia } from '@/lib/media-upload';
 import {
-  DEFAULT_IMAGE_TASK_MODEL, DEFAULT_MEDIA_MODEL, MEDIA_MODELS, MEDIA_VOICES, SPEECH_SPEED, findMediaModel,
-  imageTaskOf, mediaTokenCost, textModeCost, type ImageTask,
+  DEFAULT_MEDIA_MODEL, MEDIA_MODELS, MEDIA_VOICES, SPEECH_SPEED, findMediaModel,
+  mediaTokenCost, textModeCost,
 } from '@/supabase/functions/ai-generate/models';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
@@ -23,6 +23,7 @@ import { Collapse } from '@/components/ux/collapse';
 import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { startRouteProgress } from '@/components/ux/route-progress';
 import { PostingTimes } from '@/components/ai/posting-times';
+import { MediaStudio } from '@/components/ai/media-studio';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -33,6 +34,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
+import { PLAN_REQUIRED_TEXT } from '@/lib/pricing';
 import { useRouter } from 'next/navigation';
 import {
   PenLine, Zap, Copy, Check, BookmarkPlus, Download, Upload, X, AlertCircle, ChevronDown,
@@ -49,14 +51,6 @@ const ICON_MAP: Record<string, any> = {
 };
 
 const IMPROVE_COST = textModeCost('improve_prompt');
-
-// What the image studio can do, and the content type the server expects for it
-const IMAGE_TASKS: { id: ImageTask; label: string; contentType: string; needsPrompt: boolean }[] = [
-  { id: 'generate', label: 'Create', contentType: 'ai_image', needsPrompt: true },
-  { id: 'edit', label: 'Edit photo', contentType: 'image_edit', needsPrompt: true },
-  { id: 'remove-background', label: 'Remove background', contentType: 'remove_background', needsPrompt: false },
-  { id: 'upscale', label: 'Upscale', contentType: 'upscale', needsPrompt: false },
-];
 
 // Text tools that work on a file and need no written prompt
 const NO_PROMPT_TOOLS = new Set<TextToolId>(['alt_text', 'subtitles']);
@@ -128,18 +122,8 @@ export default function GeneratePage() {
   const [referenceImage, setReferenceImage] = useState<string | null>(null);
   const [referenceImageName, setReferenceImageName] = useState('');
 
-  // Image controls
-  const [imageSize, setImageSize] = useState('1:1');
-  const [negativePrompt, setNegativePrompt] = useState('');
-  const [guidanceScale, setGuidanceScale] = useState(3.5);
-  const [seed, setSeed] = useState<number | undefined>(undefined);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showAgents, setShowAgents] = useState(false);
-
-  // Video controls
-  const [aspectRatio, setAspectRatio] = useState('16:9');
-  const [duration, setDuration] = useState('5');
-  const [videoMode, setVideoMode] = useState<'text-to-video' | 'image-to-video'>('text-to-video');
 
   // Audio controls
   const [voice, setVoice] = useState('Rachel');
@@ -157,24 +141,16 @@ export default function GeneratePage() {
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const [srt, setSrt] = useState('');
 
-  // Image task
-  const [imageTask, setImageTask] = useState<ImageTask>('generate');
-  const imageTaskInfo = IMAGE_TASKS.find((t) => t.id === imageTask)!;
-
   const tokenBank = profile?.token_bank ?? 0;
 
-  const models = MEDIA_MODELS.filter((m) => m.kind === activeStudio && (activeStudio !== 'image' || imageTaskOf(m) === imageTask));
+  const models = MEDIA_MODELS.filter((m) => m.kind === activeStudio);
   const model = findMediaModel(activeStudio, selectedModel);
   const tool = selectedTool ? TEXT_TOOLS.find((t) => t.id === selectedTool) : undefined;
-  const promptOptional = activeStudio === 'agent'
-    ? !!selectedTool && NO_PROMPT_TOOLS.has(selectedTool)
-    : activeStudio === 'image' && !imageTaskInfo.needsPrompt;
+  const promptOptional = activeStudio === 'agent' && !!selectedTool && NO_PROMPT_TOOLS.has(selectedTool);
   const hasPrompt = !!prompt.trim() || promptOptional;
 
-  const chooseModel = (studio: StudioType, key: string) => {
+  const chooseModel = (key: string) => {
     setSelectedModel(key);
-    const next = findMediaModel(studio, key);
-    if (next?.durations && !next.durations.includes(duration)) setDuration(next.durations[0]);
   };
 
   useEffect(() => {
@@ -205,23 +181,14 @@ export default function GeneratePage() {
     setPromptError('');
     setPreviousPrompt(null);
     setSearchQuery('');
-    if (studio === 'image') chooseModel(studio, DEFAULT_IMAGE_TASK_MODEL[imageTask]);
-    else if (studio !== 'agent') chooseModel(studio, DEFAULT_MEDIA_MODEL[studio]);
+    if (studio === 'audio') chooseModel(DEFAULT_MEDIA_MODEL.audio);
     setActiveStudio(studio);
-  };
-
-  const changeImageTask = (task: ImageTask) => {
-    clearOutput();
-    setImageTask(task);
-    chooseModel('image', DEFAULT_IMAGE_TASK_MODEL[task]);
   };
 
   const tokenCost = activeStudio === 'agent'
     ? textModeCost(selectedTool ?? '', selectedTool ? undefined : selectedAgent || undefined)
     : model ? mediaTokenCost(model) : 0;
   const canGenerate = tokenBank >= tokenCost;
-  const needsStartImage = (activeStudio === 'video' && videoMode === 'image-to-video' && !referenceImage)
-    || (activeStudio === 'image' && !!model?.needsImage && !referenceImage);
   const needsTextInput = activeStudio === 'agent' && (
     (tool?.input === 'image' && !referenceImage) || (tool?.input === 'media' && !mediaFile)
   );
@@ -297,7 +264,7 @@ export default function GeneratePage() {
     (async () => {
       const { data, error } = await supabase.from('media_jobs')
         .select('id, kind, prompt, platform, content_type')
-        .eq('user_id', user.id).eq('status', 'pending')
+        .eq('user_id', user.id).eq('status', 'pending').eq('kind', 'audio')
         .order('created_at', { ascending: false }).limit(1);
       if (error) { console.error('[AI Studio] Could not load open jobs:', error.message); return; }
       const job = data?.[0];
@@ -322,15 +289,12 @@ export default function GeneratePage() {
   }, [user?.id]);
 
   const handleGenerate = async () => {
-    if (!hasPrompt || !canGenerate || !user || needsStartImage || needsTextInput || busy.current) return;
+    if (!hasPrompt || !canGenerate || !user || needsTextInput || busy.current) return;
     busy.current = true;
     setLoading(true);
     clearOutput();
 
-    const contentType = activeStudio === 'image' ? imageTaskInfo.contentType
-      : activeStudio === 'video' ? 'video_concept'
-      : activeStudio === 'audio' ? 'description'
-      : selectedTool ?? 'post';
+    const contentType = activeStudio === 'audio' ? 'description' : selectedTool ?? 'post';
     const common = { prompt, contentType, platform, userId: user.id, workspaceId: workspace?.id };
 
     try {
@@ -351,19 +315,6 @@ export default function GeneratePage() {
           targetLanguage: tool?.input === 'language' ? targetLanguage : undefined,
           referenceImageBase64: tool?.input === 'image' ? referenceImage ?? undefined : undefined,
           mediaUrl,
-        })
-        : activeStudio === 'image'
-        ? await studioGenerate({
-          ...common, studioType: 'image', falModelId: selectedModel, imageSize, seed,
-          guidanceScale: model?.hasGuidance ? guidanceScale : undefined,
-          negativePrompt: negativePrompt.trim() || undefined,
-          referenceImageBase64: model?.imageEndpoint || model?.needsImage ? referenceImage ?? undefined : undefined,
-        })
-        : activeStudio === 'video'
-        ? await studioGenerate({
-          ...common, studioType: 'video', falModelId: selectedModel, duration,
-          aspectRatio: model?.aspectRatios ? aspectRatio : undefined,
-          referenceImageBase64: videoMode === 'image-to-video' ? referenceImage ?? undefined : undefined,
         })
         : await studioGenerate({
           ...common, studioType: 'audio', falModelId: selectedModel, speed, voice,
@@ -552,8 +503,8 @@ export default function GeneratePage() {
       {o.extra}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {improvePanel}
-        <Button size="lg" className="w-full sm:w-auto" pending={loading} onClick={handleGenerate} disabled={o.disabled}>
-          <o.icon className="mr-2 h-4 w-4" aria-hidden="true" />{o.button} · {tokenCost} tokens
+        <Button size="lg" className="w-full sm:w-auto" onClick={handleGenerate} disabled={o.disabled || loading}>
+          <o.icon className="mr-2 h-4 w-4" aria-hidden="true" />{loading ? 'Generating...' : `${o.button} · ${tokenCost} tokens`}
         </Button>
       </div>
     </section>
@@ -577,10 +528,10 @@ export default function GeneratePage() {
     </div>
   );
 
-  const modelSelect = (studio: StudioType) => (
+  const modelSelect = () => (
     <div>
       <Label htmlFor="studio-model" className={FIELD_LABEL}>Model</Label>
-      <Select value={selectedModel} onValueChange={(key) => chooseModel(studio, key)}>
+      <Select value={selectedModel} onValueChange={chooseModel}>
         <SelectTrigger id="studio-model"><SelectValue /></SelectTrigger>
         <SelectContent>
           {models.map((m) => (
@@ -625,8 +576,13 @@ export default function GeneratePage() {
         <div role="alert" className="flex items-start gap-3 rounded-xl bg-destructive-soft p-5 animate-fade-in">
           <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-destructive" aria-hidden="true" />
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-destructive">Generation failed</p>
+            <p className="text-sm font-semibold text-destructive">{errorMsg === PLAN_REQUIRED_TEXT ? 'Choose a plan to use AI' : 'Generation failed'}</p>
             <p className="mt-1 break-words text-sm text-destructive">{errorMsg}</p>
+            {errorMsg === PLAN_REQUIRED_TEXT && (
+              <Button asChild size="sm" className="mt-3">
+                <Link href="/billing">Choose a plan</Link>
+              </Button>
+            )}
           </div>
         </div>
       ) : ready || (
@@ -648,7 +604,7 @@ export default function GeneratePage() {
     </div>
   );
 
-  const mediaBlocked = !hasPrompt || !canGenerate || loading || improving || needsStartImage;
+  const mediaBlocked = !hasPrompt || !canGenerate || loading || improving;
 
   // What the chosen text tool needs besides the text box
   const textToolInput = tool?.input === 'language' ? (
@@ -922,243 +878,9 @@ export default function GeneratePage() {
           </div>
         </TabsContent>
 
-        {/* ═══════════════ IMAGE STUDIO ═══════════════ */}
-        <TabsContent value="image" className="space-y-6">
-          {composer({
-            label: imageTask === 'edit' ? 'What to change' : imageTaskInfo.needsPrompt ? 'Prompt' : 'Note (optional)',
-            placeholder: imageTask === 'edit' ? 'e.g. Replace the background with a beach at sunset'
-              : imageTaskInfo.needsPrompt ? 'Describe the image you want to create...' : 'Not needed for this tool',
-            rows: imageTaskInfo.needsPrompt ? 4 : 2,
-            button: imageTask === 'generate' ? 'Generate Image' : imageTaskInfo.label,
-            icon: ImageIcon,
-            disabled: mediaBlocked,
-            header: (
-              <Segmented label="Image tool" className="w-full flex-wrap sm:w-fit">
-                {IMAGE_TASKS.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    aria-pressed={imageTask === t.id}
-                    disabled={loading || improving}
-                    onClick={() => changeImageTask(t.id)}
-                    className={segmentItem(imageTask === t.id, 'flex-1 sm:flex-none')}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </Segmented>
-            ),
-            extra: model?.needsImage ? (
-              <div className="animate-fade-in">
-                <p className={FIELD_LABEL}>Image to work on</p>
-                {imagePicker('image/jpeg,image/png,image/webp', 'Upload image (max 4MB)')}
-              </div>
-            ) : (
-              <div>
-                <p className="mb-2 text-xs text-muted-foreground">Add style words to the prompt</p>
-                <div className="flex flex-wrap gap-2">
-                  {STYLE_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      title={preset.words}
-                      disabled={!prompt.trim() || improving || prompt.includes(preset.words)}
-                      onClick={() => setPrompt((current) => `${current.trim()}, ${preset.words}`)}
-                      className="min-h-10 rounded-full bg-secondary px-4 text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ),
-          })}
-
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <div className={OPTIONS}>
-              {imageTask === 'generate' && (
-              <div>
-                <p className={FIELD_LABEL}>Aspect ratio</p>
-                <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect ratio">
-                  {ASPECT_RATIOS.map((ar) => (
-                    <button
-                      key={ar.value}
-                      type="button"
-                      aria-pressed={imageSize === ar.value}
-                      onClick={() => setImageSize(ar.value)}
-                      className={choice(imageSize === ar.value, 'min-h-12 px-1 py-2 text-center text-xs')}
-                    >
-                      <span className="block font-semibold">{ar.label}</span>
-                      <span className="block text-muted-foreground">{ar.dims}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              )}
-
-              {modelSelect('image')}
-
-              {imageTask === 'generate' && moreOptions('image-options', !!negativePrompt.trim() || seed !== undefined || (!!model?.imageEndpoint && !!referenceImage), (
-                <>
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <Label htmlFor="studio-negative" className="text-sm font-medium text-foreground">Negative prompt</Label>
-                      <button type="button" onClick={() => setNegativePrompt(COMMON_NEGATIVES)} className="min-h-10 rounded-md text-xs font-medium text-primary hover:underline">Use common list</button>
-                    </div>
-                    <Textarea
-                      id="studio-negative"
-                      placeholder="What to avoid..."
-                      value={negativePrompt}
-                      onChange={(e) => setNegativePrompt(e.target.value)}
-                      maxLength={1000}
-                      rows={2}
-                      className="resize-none text-sm"
-                    />
-                  </div>
-                  {model?.hasGuidance && (
-                    <div>
-                      <div className="mb-3 flex justify-between">
-                        <Label className="text-sm font-medium text-foreground">Guidance scale</Label>
-                        <span className="text-sm font-medium tabular-nums text-primary">{guidanceScale.toFixed(1)}</span>
-                      </div>
-                      <Slider value={[guidanceScale]} min={1} max={20} step={0.5} onValueChange={(v) => setGuidanceScale(v[0])} />
-                    </div>
-                  )}
-                  <div>
-                    <Label htmlFor="studio-seed" className={FIELD_LABEL}>Seed (optional)</Label>
-                    <Input
-                      id="studio-seed"
-                      type="number"
-                      placeholder="Random"
-                      value={seed ?? ''}
-                      onChange={(e) => setSeed(e.target.value ? parseInt(e.target.value) : undefined)}
-                    />
-                  </div>
-                  {model?.imageEndpoint && (
-                    <div>
-                      <p className={FIELD_LABEL}>Reference Image (optional)</p>
-                      {imagePicker('image/jpeg,image/png,image/webp', 'Upload reference (max 4MB)')}
-                    </div>
-                  )}
-                </>
-              ))}
-            </div>
-
-            <div className={RESULT_COLUMN}>
-              {resultPanel({ icon: ImageIcon, empty: 'Your generated images will appear here', hint: 'Write a prompt and hit generate', wait: 'Image generation may take 5-15 seconds' }, outputUrl && (
-                <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-card animate-fade-up">
-                  <img src={outputUrl} alt="AI Generated" className="max-h-[80vh] w-full bg-muted object-contain" />
-                  <div className="p-4">{mediaActions}</div>
-                </div>
-              ))}
-
-              {/* History strip */}
-              {history.length > 0 && (
-                <div>
-                  <div className="mb-2 flex min-h-10 items-center justify-between">
-                    <h2 className="text-lg font-semibold text-foreground">Recent</h2>
-                    {history.length > 4 && (
-                      <Button variant="ghost" size="sm" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Hide' : 'Show all'}</Button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    {(showHistory ? history : history.slice(0, 4)).map((gen) => (
-                      <button key={gen.id} type="button" className="lift overflow-hidden rounded-xl border border-border/70 bg-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => {
-                        if (loading || improving) return;
-                        clearOutput();
-                        setOutput(gen.output ?? '');
-                        setOutputUrl(gen.output_url ?? '');
-                        setPrompt(gen.prompt);
-                        setGenerationId(gen.id);
-                        setLastRun({ prompt: gen.prompt, platform: gen.platform, contentType: gen.content_type });
-                      }}>
-                        {gen.output_url ? (
-                          <img src={gen.output_url} alt="" loading="lazy" className="aspect-square w-full object-cover" />
-                        ) : (
-                          <span className="flex aspect-square w-full items-center justify-center bg-secondary"><FileText className="h-5 w-5 text-muted-foreground" aria-hidden="true" /></span>
-                        )}
-                        <span className="block truncate px-3 py-2 text-xs text-muted-foreground">{gen.prompt}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </TabsContent>
-
-        {/* ═══════════════ VIDEO STUDIO ═══════════════ */}
-        <TabsContent value="video" className="space-y-6">
-          {composer({
-            label: 'Prompt',
-            placeholder: 'Describe the video scene...',
-            rows: 4,
-            button: 'Generate Video',
-            icon: Video,
-            disabled: mediaBlocked,
-            header: (
-              <Segmented label="Start from" className="w-full sm:w-fit">
-                {([['text-to-video', 'Text to Video'], ['image-to-video', 'Image to Video']] as const).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={videoMode === mode}
-                    onClick={() => setVideoMode(mode)}
-                    className={segmentItem(videoMode === mode, 'flex-1 sm:flex-none')}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </Segmented>
-            ),
-            extra: videoMode === 'image-to-video' && (
-              <div className="animate-fade-in">
-                <p className={FIELD_LABEL}>Start image</p>
-                {imagePicker('image/jpeg,image/png', 'Upload start frame')}
-              </div>
-            ),
-          })}
-
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <div className={OPTIONS}>
-              {/* Aspect ratio: a start image sets the shape itself */}
-              {videoMode === 'text-to-video' && model?.aspectRatios && (
-                <div>
-                  <p className={FIELD_LABEL}>Aspect ratio</p>
-                  <div className="grid grid-cols-3 gap-2" role="group" aria-label="Aspect ratio">
-                    {ASPECT_RATIOS.filter((ar) => model.aspectRatios!.includes(ar.value)).map((ar) => (
-                      <button key={ar.value} type="button" aria-pressed={aspectRatio === ar.value} onClick={() => setAspectRatio(ar.value)} className={choice(aspectRatio === ar.value, 'min-h-10 px-1 text-xs font-semibold')}>
-                        {ar.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <p className={FIELD_LABEL}>Duration</p>
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Duration">
-                  {model?.durations?.map((d) => (
-                    <button key={d} type="button" aria-pressed={duration === d} onClick={() => setDuration(d)} className={choice(duration === d, 'min-h-10 px-4 text-sm font-semibold')}>
-                      {d}s
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {modelSelect('video')}
-            </div>
-
-            <div className={RESULT_COLUMN}>
-              {resultPanel({ icon: Video, empty: 'Your generated videos will appear here', wait: 'This can take a few minutes. You can leave this page: when the video is ready, you will find it on the History page.' }, outputUrl && (
-                <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-card animate-fade-up">
-                  <video src={outputUrl} controls className="max-h-[80vh] w-full bg-muted" />
-                  <div className="p-4">{mediaActions}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </TabsContent>
+        {/* ═══════════════ IMAGE AND VIDEO STUDIOS ═══════════════ */}
+        <TabsContent value="image"><MediaStudio kind="image" /></TabsContent>
+        <TabsContent value="video"><MediaStudio kind="video" /></TabsContent>
 
         {/* ═══════════════ AUDIO STUDIO ═══════════════ */}
         <TabsContent value="audio" className="space-y-6">
@@ -1193,7 +915,7 @@ export default function GeneratePage() {
                 <Slider value={[speed]} min={SPEECH_SPEED.min} max={SPEECH_SPEED.max} step={0.1} onValueChange={(v) => setSpeed(v[0])} />
               </div>
 
-              {modelSelect('audio')}
+              {modelSelect()}
             </div>
 
             <div className={RESULT_COLUMN}>

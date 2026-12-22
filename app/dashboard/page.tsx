@@ -590,17 +590,6 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {plan === 'free' && (
-        <div className="on-dark mt-6 flex flex-col items-start justify-between gap-5 rounded-xl bg-sidebar p-6 text-sidebar-foreground sm:flex-row sm:items-center">
-          <div className="min-w-0">
-            <p className="text-lg font-semibold">You are on the free plan</p>
-            <p className="mt-1 text-sm leading-relaxed text-sidebar-foreground/80">{PLAN_CONFIG.essential.name} gives you {PLAN_CONFIG.essential.monthlyTokens.toLocaleString('en-IN')} tokens a month.</p>
-          </div>
-          <Button variant="secondary" className="shrink-0" asChild>
-            <Link href="/billing">Upgrade plan <ArrowUpRight className="ml-1.5 h-4 w-4" aria-hidden="true" /></Link>
-          </Button>
-        </div>
-      )}
     </PageContainer>
   );
 }

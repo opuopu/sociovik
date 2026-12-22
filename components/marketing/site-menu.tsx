@@ -165,7 +165,7 @@ export function SiteMenu({ className }: { className?: string }) {
               <div className="relative aspect-[3/2] overflow-hidden rounded-lg bg-border">
                 <Image src={photoUrl('1515378791036-0648a3ef77b2', 480)} alt="" fill sizes="176px" className="object-cover" />
               </div>
-              <p className="mt-4 text-sm font-semibold leading-snug">The free plan comes with 150 tokens every day</p>
+              <p className="mt-4 text-sm font-semibold leading-snug">Every plan starts with a 14-day free trial</p>
               <NavigationMenu.Link asChild>
                 <Link href="/pricing" className={cn('mt-3 inline-block rounded text-sm font-semibold underline underline-offset-4 hover:text-brand', focusOnLight)}>
                   Compare plans

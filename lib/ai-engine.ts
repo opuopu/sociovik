@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { isPlanRequiredError, PLAN_REQUIRED_TEXT } from './pricing';
 
 export type ContentType =
   | 'post' | 'caption' | 'title' | 'description' | 'hashtags' | 'keywords' | 'improve_prompt'
@@ -145,6 +146,8 @@ export async function generateContent(options: GenerateOptions): Promise<Generat
 
   if (!res.ok) {
     console.error('[AI Engine] Generation failed. Status:', res.status, '| Error:', data?.error, '| Code:', data?.code);
+    // The free trial ended without a plan (ADR-014): say what to do instead of the raw error.
+    if (isPlanRequiredError(data)) return { success: false, error: PLAN_REQUIRED_TEXT, code: 'PLAN_REQUIRED' };
     return { success: false, error: data?.error ?? `HTTP ${res.status} error`, code: data?.code };
   }
 

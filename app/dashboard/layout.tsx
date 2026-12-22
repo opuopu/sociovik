@@ -8,6 +8,7 @@ import { WorkspaceProvider } from '@/lib/workspace-context';
 import { Sidebar } from '@/components/sidebar';
 import { SupportChat } from '@/components/support/support-chat';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { PlanAccessBanner } from '@/components/billing/plan-access-banner';
 import { PageContainer } from '@/components/ux/page-container';
 import { SkeletonStatsRow } from '@/components/ux/skeleton';
 
@@ -56,6 +57,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         tabIndex={-1}
         className="min-w-0 page-scroller flex-1 overflow-y-auto scrollbar-thin focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
       >
+        <PlanAccessBanner />
         <ErrorBoundary fallbackLabel="Dashboard section failed to load">
           {children}
         </ErrorBoundary>

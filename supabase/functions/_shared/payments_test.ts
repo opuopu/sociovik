@@ -15,6 +15,10 @@ import {
   secretsMatch,
   setupPlansRefusal,
   splitInclusiveGst,
+  addGst,
+  billingInterval,
+  invoiceGst,
+  periodSeconds,
   type PaymentAction,
   type PaymentContext,
   type PaymentStore,
@@ -34,12 +38,13 @@ function row(over: Partial<SubscriptionRow> = {}): SubscriptionRow {
     user_id: "u1",
     plan: "essential",
     status: "pending",
-    amount: 99900,
+    amount: 188682,
     currency: "INR",
     razorpay_order_id: "order_1",
     razorpay_subscription_id: null,
     razorpay_payment_id: null,
     paid_at: null,
+    billing_cycle: "monthly",
     ...over,
   };
 }
@@ -57,7 +62,7 @@ function captured(payment: Record<string, unknown> = {}, type = "payment.capture
           id: "pay_1",
           order_id: "order_1",
           status: "captured",
-          amount: 99900,
+          amount: 188682,
           currency: "INR",
           notes: [],
           created_at: T0,
@@ -191,7 +196,7 @@ Deno.test("event ID: uses the header, otherwise stays the same for the same body
 Deno.test("plan lookup ignores inherited property names", () => {
   assertEquals(getPlanPrice("constructor"), null);
   assertEquals(getPlanPrice("free"), null);
-  assertEquals(getPlanPrice("premium")?.amount, 249900);
+  assertEquals(getPlanPrice("premium")?.amount, 471882);
 });
 
 // ── One-off orders ────────────────────────────────────────────
@@ -207,8 +212,8 @@ Deno.test("captured: anything that differs from our record is rejected", () => {
   const check = (payment: Record<string, unknown>, sub: Partial<SubscriptionRow>, expected: string) =>
     assertEquals(reason(decideEvent(captured(payment), ctx({ sub: row(sub) }))), `reject:${expected}`);
   check({ amount: 100 }, {}, "amount_mismatch");
-  check({ amount: "99900" }, {}, "amount_mismatch");
-  check({ amount: 99901 }, {}, "amount_mismatch");
+  check({ amount: "188682" }, {}, "amount_mismatch");
+  check({ amount: 188683 }, {}, "amount_mismatch");
   check({ currency: "USD" }, {}, "currency_mismatch");
   check({ status: "authorized" }, {}, "payment_not_captured");
   check({ notes: { plan: "ultimate" } }, {}, "plan_mismatch");
@@ -282,10 +287,10 @@ Deno.test("a rejected event can be sent again after the record is repaired", asy
 Deno.test("upgrade: cancelling the old plan keeps the new one", async () => {
   const store = new FakeStore([
     recurring({ id: "old", status: "active", razorpay_payment_id: "pay_0", paid_at: iso(T0 - 1000) }),
-    row({ id: "new", plan: "ultimate", amount: 499900, razorpay_order_id: "order_2" }),
+    row({ id: "new", plan: "ultimate", amount: 1014682, razorpay_order_id: "order_2" }),
   ]);
   store.profilePlan = "essential";
-  await processEvent(store, "e1", captured({ id: "pay_2", order_id: "order_2", amount: 499900 }));
+  await processEvent(store, "e1", captured({ id: "pay_2", order_id: "order_2", amount: 1014682 }));
   await processEvent(store, "e2", subEvent("subscription.cancelled"));
   assertEquals(store.subs.map((s) => s.status), ["cancelled", "active"]);
   assertEquals(store.profilePlan, "ultimate");
@@ -306,9 +311,9 @@ Deno.test("upgrade: an old plan that ends while a newer one is active does not d
 Deno.test("out of order: an older payment does not replace a newer plan", async () => {
   const store = new FakeStore([
     row({ id: "a" }),
-    row({ id: "b", plan: "ultimate", amount: 499900, razorpay_order_id: "order_2" }),
+    row({ id: "b", plan: "ultimate", amount: 1014682, razorpay_order_id: "order_2" }),
   ]);
-  await processEvent(store, "e2", captured({ id: "pay_2", order_id: "order_2", amount: 499900, created_at: T0 + 60 }));
+  await processEvent(store, "e2", captured({ id: "pay_2", order_id: "order_2", amount: 1014682, created_at: T0 + 60 }));
   const late = await processEvent(store, "e1", captured());
   assertEquals(reason(late.action), "reject:older_than_current_plan");
   assertEquals(store.profilePlan, "ultimate");
@@ -407,9 +412,9 @@ Deno.test("a lower plan is refused, the same or a higher plan is not", () => {
   assertEquals(lowerPlanRefusal(["essential", "essential"], "premium"), null);
   assertEquals(lowerPlanRefusal(["premium"], "premium"), null);
   assertEquals(lowerPlanRefusal([undefined, null, "unknown"], "essential"), null);
-  assert(lowerPlanRefusal(["premium"], "essential")?.includes("Premium plan"));
+  assert(lowerPlanRefusal(["premium"], "essential")?.includes("Professional plan"));
   // The highest plan held counts, for example a paused subscription.
-  assert(lowerPlanRefusal(["free", "essential", "ultimate"], "premium")?.includes("Ultimate plan"));
+  assert(lowerPlanRefusal(["free", "essential", "ultimate"], "premium")?.includes("Agency plan"));
 });
 
 // deno-lint-ignore no-explicit-any
@@ -443,23 +448,104 @@ Deno.test("the payment limit is counted per user and fails closed", async () => 
 });
 
 // ── GST ───────────────────────────────────────────────────────
-Deno.test("GST: an inclusive price splits into base and 18% GST that add back up", () => {
-  assertEquals(splitInclusiveGst(99900), { base: 84661, gst: 15239 });
-  assertEquals(splitInclusiveGst(249900), { base: 211780, gst: 38120 });
-  assertEquals(splitInclusiveGst(499900), { base: 423644, gst: 76256 });
+Deno.test("GST: 18% is added on top, rounded half up to the paisa", () => {
+  assertEquals(addGst(159900), { base: 159900, gst: 28782, total: 188682 });
+  assertEquals(addGst(10000), { base: 10000, gst: 1800, total: 11800 });
+  assertEquals(addGst(0), { base: 0, gst: 0, total: 0 });
+  // 25 paise of GST on 1.39 rupees is 25.02, on 1.36 it is 24.48: half up gives 25 and 24.
+  assertEquals(addGst(139).gst, 25);
+  assertEquals(addGst(136).gst, 24);
+  assertEquals(addGst(25).gst, 5); // 4.5 rounds up
+  for (const bad of [99.5, -1, Number.NaN, 2 ** 60]) {
+    let threw = false;
+    try {
+      addGst(bad);
+    } catch {
+      threw = true;
+    }
+    assert(threw, String(bad));
+  }
+});
+
+Deno.test("GST: an inclusive amount still splits back into base and GST, for invoices", () => {
   assertEquals(splitInclusiveGst(11800), { base: 10000, gst: 1800 });
-  assertEquals(splitInclusiveGst(0), { base: 0, gst: 0 });
-  for (const amount of [1, 99, 99900, 123457]) {
-    const { base, gst } = splitInclusiveGst(amount);
-    assertEquals(base + gst, amount);
+  for (const plan of ["essential", "premium", "ultimate"]) {
+    for (const interval of ["monthly", "yearly"]) {
+      const price = getPlanPrice(plan, interval)!;
+      assertEquals(splitInclusiveGst(price.amount), { base: price.base, gst: price.gst });
+      assertEquals(invoiceGst(price.amount), { base_amount: price.base, gst_amount: price.gst, gst_percent: 18 });
+    }
   }
-  let threw = false;
-  try {
-    splitInclusiveGst(99.5);
-  } catch {
-    threw = true;
+  assertEquals(invoiceGst(1.5), {});
+});
+
+// ── Prices ────────────────────────────────────────────────────
+Deno.test("prices: the client's table, before and after GST", () => {
+  const table: [string, string, string, number, number][] = [
+    ["essential", "monthly", "Essential", 159900, 188682],
+    ["premium", "monthly", "Professional", 399900, 471882],
+    ["ultimate", "monthly", "Agency", 859900, 1014682],
+    ["essential", "yearly", "Essential", 1534800, 1811064],
+    ["premium", "yearly", "Professional", 3838800, 4529784],
+    ["ultimate", "yearly", "Agency", 8254800, 9740664],
+  ];
+  for (const [plan, interval, name, base, amount] of table) {
+    const p = getPlanPrice(plan, interval)!;
+    assertEquals([p.name, p.base, p.amount, p.base + p.gst, p.interval], [name, base, amount, amount, interval]);
   }
-  assert(threw);
+});
+
+Deno.test("prices: yearly is 12 times the rounded monthly equivalent at 20% off", () => {
+  for (const [plan, perMonth] of [["essential", 127900], ["premium", 319900], ["ultimate", 687900]] as const) {
+    const monthly = getPlanPrice(plan, "monthly")!.base;
+    assertEquals(getPlanPrice(plan, "yearly")!.base, perMonth * 12);
+    // The rounded equivalent is within one rupee of exactly 80%.
+    assert(Math.abs(perMonth - monthly * 0.8) <= 100);
+  }
+});
+
+Deno.test("prices: unknown plans and intervals are refused, missing interval is monthly", () => {
+  assertEquals(getPlanPrice("free"), null);
+  assertEquals(getPlanPrice("enterprise", "monthly"), null);
+  assertEquals(getPlanPrice("essential", "weekly"), null);
+  assertEquals(getPlanPrice("essential", "constructor"), null);
+  assertEquals(getPlanPrice("essential")?.interval, "monthly");
+  assertEquals(getPlanPrice("essential", null)?.interval, "monthly");
+  assertEquals(billingInterval("yearly"), "yearly");
+  assertEquals(billingInterval(""), null);
+  assertEquals(billingInterval(1), null);
+});
+
+// ── Yearly payments ───────────────────────────────────────────
+Deno.test("yearly: an order lasts 365 days and must be paid at the yearly price", () => {
+  const yearly = row({ amount: 1811064, billing_cycle: "yearly" });
+  const a = decideEvent(captured({ amount: 1811064 }), ctx({ sub: yearly }));
+  assert(a.kind === "activate");
+  assertEquals(a.periodEnd, iso(T0 + 365 * 86400));
+  assertEquals(periodSeconds("monthly"), 30 * 86400);
+  // A yearly row that holds the monthly amount is refused.
+  assertEquals(
+    reason(decideEvent(captured(), ctx({ sub: row({ billing_cycle: "yearly" }) }))),
+    "reject:plan_price_mismatch",
+  );
+  // Older rows without an interval are monthly; an unknown interval is refused.
+  assertEquals(decideEvent(captured(), ctx({ sub: row({ billing_cycle: null }) })).kind, "activate");
+  assertEquals(reason(decideEvent(captured(), ctx({ sub: row({ billing_cycle: "weekly" }) }))), "reject:unknown_plan");
+});
+
+Deno.test("yearly: the charge invoice names the interval and carries the GST split", () => {
+  const sub = recurring({ amount: 1811064, billing_cycle: "yearly" });
+  const a = decideEvent(subEvent("subscription.charged", { current_end: undefined }, { amount: 1811064 }), ctx({ sub }));
+  assert(a.kind === "activate" && a.invoice);
+  assertEquals(a.invoice.description, "Essential Plan - Yearly subscription");
+  assertEquals(a.invoice.metadata, { base_amount: 1534800, gst_amount: 276264, gst_percent: 18 });
+  assertEquals(a.periodEnd, iso(T0 + 365 * 86400));
+});
+
+Deno.test("renewal: an older subscription keeps its agreed price", () => {
+  const old = recurring({ status: "active", amount: 99900, razorpay_payment_id: "pay_0", paid_at: iso(T0 - 1000) });
+  const a = decideEvent(subEvent("subscription.charged", {}, { id: "pay_2", amount: 99900 }), ctx({ sub: old }));
+  assertEquals(a.kind, "renew");
 });
 
 // ── Plan setup ────────────────────────────────────────────────
@@ -490,33 +576,50 @@ Deno.test("setup plans: live keys need confirmLive true", async () => {
   assertEquals(razorpayMode("rzp_test_1"), "test");
 });
 
-Deno.test("setup plans: a matching active plan is kept, anything else is created", () => {
-  const r = (plan_key: string, over: Record<string, unknown> = {}) => ({
+Deno.test("setup plans: six plans; a matching active plan is kept, anything else is created", () => {
+  const r = (plan_key: string, interval: string | null, over: Record<string, unknown> = {}) => ({
     plan_key,
-    amount: PLAN_PRICE_OF[plan_key],
-    razorpay_plan_id: `plan_${plan_key}`,
+    interval,
+    amount: getPlanPrice(plan_key, interval ?? "monthly")!.amount,
+    razorpay_plan_id: `plan_${plan_key}_${interval}`,
     is_active: true,
     ...over,
   });
-  const PLAN_PRICE_OF: Record<string, number> = { essential: 99900, premium: 249900, ultimate: 499900 };
-  assertEquals(planSetupSteps([]).map((s) => s.action), ["create", "create", "create"]);
-  assertEquals(
-    planSetupSteps([
-      r("essential"),
-      r("premium", { amount: 199900 }),
-      r("ultimate", { is_active: false }),
-    ]),
-    [
-      { plan: "essential", action: "exists" },
-      { plan: "premium", action: "create" },
-      { plan: "ultimate", action: "create" },
-    ],
-  );
-  assertEquals(planSetupSteps([r("essential", { razorpay_plan_id: null })])[0].action, "create");
-  assertEquals(planSetupSteps([r("essential"), r("premium"), r("ultimate")]).map((s) => s.action), ["exists", "exists", "exists"]);
-  assertEquals(providerPlanBody("premium"), {
+  const steps = planSetupSteps([]);
+  assertEquals(steps.length, 6);
+  assertEquals(steps.map((s) => `${s.plan}/${s.interval}/${s.action}`), [
+    "essential/monthly/create",
+    "essential/yearly/create",
+    "premium/monthly/create",
+    "premium/yearly/create",
+    "ultimate/monthly/create",
+    "ultimate/yearly/create",
+  ]);
+  const all = ["essential", "premium", "ultimate"].flatMap((p) => [r(p, "monthly"), r(p, "yearly")]);
+  assert(planSetupSteps(all).every((s) => s.action === "exists"));
+  const actions = (rows: ReturnType<typeof r>[]) => planSetupSteps(rows).filter((s) => s.action === "create").map((s) => `${s.plan}/${s.interval}`);
+  // An old GST-inclusive price, an inactive row, a missing provider plan, a row for the other interval.
+  assertEquals(actions([...all.slice(1), r("essential", "monthly", { amount: 99900 })]), ["essential/monthly"]);
+  assertEquals(actions([...all.slice(1), r("essential", "monthly", { is_active: false })]), ["essential/monthly"]);
+  assertEquals(actions([...all.slice(1), r("essential", "monthly", { razorpay_plan_id: null })]), ["essential/monthly"]);
+  assertEquals(actions([...all.slice(1), r("essential", "yearly", { razorpay_plan_id: "x" })]), ["essential/monthly"]);
+  // Older rows without an interval count as monthly.
+  assertEquals(actions([...all.slice(1), r("essential", null)]), []);
+});
+
+Deno.test("setup plans: provider body charges the GST-inclusive amount for the interval", () => {
+  assertEquals(providerPlanBody("premium", "monthly"), {
     period: "monthly",
     interval: 1,
-    item: { name: "SocioVik Premium", amount: 249900, currency: "INR", description: "Monthly plan, price includes 18% GST" },
+    item: { name: "SocioVik Professional (Monthly)", amount: 471882, currency: "INR", description: "Monthly plan: 399900 paise + 18% GST" },
   });
+  assertEquals(providerPlanBody("ultimate", "yearly").period, "yearly");
+  assertEquals(providerPlanBody("ultimate", "yearly").item.amount, 9740664);
+  let threw = false;
+  try {
+    providerPlanBody("enterprise", "monthly");
+  } catch {
+    threw = true;
+  }
+  assert(threw);
 });

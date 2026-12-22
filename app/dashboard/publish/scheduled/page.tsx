@@ -17,6 +17,8 @@ import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/po
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { canBulkEdit, duplicateRow, isFutureTime, shiftIso } from '@/lib/post-tools';
 import { localInputToUtcIso } from '@/lib/publish';
+import { Badge } from '@/components/ui/badge';
+import { getAccountPauseInfo } from '@/lib/team-access';
 import { Clock, Calendar, Trash2, Search, Send, Copy } from 'lucide-react';
 import Link from 'next/link';
 
@@ -29,6 +31,7 @@ export default function ScheduledPage() {
   const [search, setSearch] = useState('');
   const [filterPlatform, setFilterPlatform] = useState('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pausedIds, setPausedIds] = useState<Set<string>>(new Set());
 
   const load = async () => {
     if (!user) return;
@@ -44,6 +47,9 @@ export default function ScheduledPage() {
     } else {
       setLoadError(null);
       setPosts(data ?? []);
+      getAccountPauseInfo((data ?? []).map((p: any) => p.social_account_id))
+        .then((m) => setPausedIds(new Set(Array.from(m.values()).filter((i) => i.posting_paused).map((i) => i.account_id))))
+        .catch(() => {});
     }
     setLoading(false);
   };
@@ -231,6 +237,9 @@ export default function ScheduledPage() {
                       meta={
                         <>
                           {pc?.label} · {post.scheduled_at ? new Date(post.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}
+                          {post.social_account_id && pausedIds.has(post.social_account_id) && (
+                            <Badge variant="warning" className="ml-2">Paused</Badge>
+                          )}
                         </>
                       }
                       leading={

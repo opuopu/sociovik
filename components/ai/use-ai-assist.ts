@@ -36,7 +36,7 @@ export function useAiAssist(mode: AssistMode) {
       });
       refreshProfile();
       if (!res.success) {
-        toast({ title: res.code === 'INSUFFICIENT_TOKENS' ? 'Not enough tokens' : 'Could not generate', description: res.error ?? 'Please try again.', variant: 'destructive' });
+        toast({ title: res.code === 'INSUFFICIENT_TOKENS' ? 'Not enough tokens' : res.code === 'PLAN_REQUIRED' ? 'Choose a plan to use AI' : 'Could not generate', description: res.error ?? 'Please try again.', variant: 'destructive' });
         return null;
       }
       return res;

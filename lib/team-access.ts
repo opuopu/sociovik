@@ -151,3 +151,20 @@ export async function reviewPost(postId: string, requestedAt: string | null, dec
 export function needsApproval(role: string | null, permissions: readonly string[]): boolean {
   return (role === 'content_creator' || role === 'client') && !permissions.includes('auto_approve');
 }
+
+// ── Pause and play posting per account (ADR-015) ──────────────────────────
+export interface AccountPauseInfo { account_id: string; posting_paused: boolean; paused_at: string | null; overdue_count: number }
+
+/** Pause state of the accounts the caller may see. A failed read gives an empty map: nothing is shown as paused. */
+export async function getAccountPauseInfo(accountIds: string[]): Promise<Map<string, AccountPauseInfo>> {
+  const ids = Array.from(new Set(accountIds.filter(Boolean)));
+  if (ids.length === 0) return new Map();
+  const { data, error } = await supabase.rpc('account_pause_info', { p_account_ids: ids.slice(0, 1000) });
+  if (error) return new Map();
+  return new Map(((data ?? []) as AccountPauseInfo[]).map((r) => [r.account_id, { ...r, overdue_count: Number(r.overdue_count) }]));
+}
+
+export async function setAccountPaused(accountId: string, paused: boolean): Promise<string | null> {
+  const { error } = await supabase.rpc('set_account_paused', { p_account_id: accountId, p_paused: paused });
+  return error ? error.message : null;
+}
