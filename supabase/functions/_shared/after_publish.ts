@@ -5,6 +5,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { LINKEDIN_API, linkedInHeaders, redact } from "./publisher.ts";
 import { firstCommentPlan, nextOccurrence, parseRecurrence, videoThumbnailFor } from "./post_options.ts";
 import { getValidAccessToken, META_GRAPH_URL } from "./tokens.ts";
+import { withCustomFields } from "./custom_fields.ts";
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -136,7 +137,16 @@ export async function afterPublish(admin: SupabaseClient, postId: string, opts: 
 
     if (post.recurrence) await scheduleNext(admin, post, now);
 
-    const comment = firstCommentPlan(String(post.platform), post.first_comment);
+    let commentText: unknown = post.first_comment;
+    if (commentText && post.social_account_id) {
+      try {
+        commentText = (await withCustomFields(admin, post, post.social_account_id)).first_comment;
+      } catch {
+        await saveExtra(admin, postId, "first_comment", { status: "failed", error: "Could not read the custom fields" });
+        commentText = "";
+      }
+    }
+    const comment = firstCommentPlan(String(post.platform), commentText);
     const thumb = post.platform === "youtube" ? videoThumbnailFor("youtube", post) : "";
     if (!comment && !thumb) return;
     if (comment && "skip" in comment) {

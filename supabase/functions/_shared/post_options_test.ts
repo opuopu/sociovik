@@ -21,7 +21,10 @@ Deno.test("first comment goes only to Facebook, Instagram, YouTube and LinkedIn"
 });
 
 Deno.test("alt text and thumbnail support", () => {
-  for (const p of ["facebook", "instagram", "twitter", "x", "linkedin", "pinterest"]) assertEquals(supportsAltText(p), true, p);
+  for (const p of ["facebook", "instagram", "twitter", "x", "linkedin", "pinterest", "bluesky"]) assertEquals(supportsAltText(p), true, p);
+  const longAlt = { media_urls: ["https://m.example/a.png"], media_alt_texts: ["a".repeat(2500)] };
+  assertEquals(altTextFor("bluesky", longAlt, "https://m.example/a.png").length, 2000);
+  assertEquals(altTextFor("facebook", longAlt, "https://m.example/a.png").length, 1000);
   for (const p of ["threads", "tiktok", "telegram", "youtube"]) assertEquals(supportsAltText(p), false, p);
   assertEquals(["instagram", "youtube", "facebook", "tiktok"].map(supportsVideoThumbnail), [true, true, false, false]);
 });

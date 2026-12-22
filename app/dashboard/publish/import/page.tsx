@@ -7,8 +7,8 @@ export default function ImportPostsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Import posts"
-        description="Upload a CSV file to schedule many posts at once, or save them as drafts. Nothing is published right away."
+        title="Bulk import"
+        description="Upload a CSV file to schedule many posts at once, or save captions and media links to your library. Nothing is published right away."
       />
       <ImportFlow />
     </PageContainer>

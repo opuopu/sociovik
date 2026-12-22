@@ -18,9 +18,9 @@ Deno.test('the tab comes from the address only when it exists', () => {
 Deno.test('arguments: empty filters are no filter, the last day is included', () => {
   const none = listArgs('w', NO_FILTER, 0);
   assert.deepEqual([none.p_state, none.p_account_ids, none.p_group_ids, none.p_platforms, none.p_author_id, none.p_from, none.p_to, none.p_search, none.p_limit, none.p_offset],
-    ['all', [], [], [], null, null, null, null, 50, 0]);
+    ['all', [], [], [], null, null, null, null, 100, 0]);
   const some = listArgs('w', { ...NO_FILTER, tab: 'failed', accountId: 'a', from: '2026-12-31', to: '2026-12-31', search: ' hi ' }, 2);
-  assert.deepEqual([some.p_state, some.p_account_ids, some.p_search, some.p_offset], ['failed', ['a'], 'hi', 100]);
+  assert.deepEqual([some.p_state, some.p_account_ids, some.p_search, some.p_offset], ['failed', ['a'], 'hi', 200]);
   assert.equal(some.p_from, new Date(2026, 11, 31).toISOString());
   assert.equal(some.p_to, new Date(2027, 0, 1).toISOString());
   assert.equal(dayStart('31.12.2026'), null);
@@ -32,10 +32,10 @@ Deno.test('filters in use', () => {
 });
 
 Deno.test('paging', () => {
-  assert.equal(pageLabel(0, 50, 120), '1-50 of 120');
-  assert.equal(pageLabel(2, 20, 120), '101-120 of 120');
+  assert.equal(pageLabel(0, 100, 220), '1-100 of 220');
+  assert.equal(pageLabel(1, 20, 120), '101-120 of 120');
   assert.equal(pageLabel(0, 0, 0), '0 posts');
-  assert.deepEqual([0, 1, 50, 51, 120].map(lastPage), [0, 0, 0, 1, 2]);
+  assert.deepEqual([0, 1, 100, 101, 220].map(lastPage), [0, 0, 0, 1, 2]);
 });
 
 Deno.test('only the author changes a post, and only while it can be changed', () => {
@@ -65,4 +65,10 @@ Deno.test('texts', () => {
   assert.match(whenText(post({ state: 'published', published_at: '2026-12-05T10:00:00Z' })), /^Published 5 Dec 2026/);
   assert.match(whenText(post({ state: 'scheduled', scheduled_at: '2026-12-05T10:00:00Z' })), /^Goes out /);
   assert.match(whenText(post()), /^Created /);
+});
+
+Deno.test('listArgs sends the tag only when one is chosen', () => {
+  assert.equal('p_tag_ids' in listArgs('w', NO_FILTER, 0), false);
+  assert.deepEqual(listArgs('w', { ...NO_FILTER, tagId: 't1' }, 0).p_tag_ids, ['t1']);
+  assert.equal(hasFilter({ ...NO_FILTER, tagId: 't1' }), true);
 });

@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { type InboxAccount, type InboxItem, type InboxPlatform, isOwnInstagram, type Json, type MetaPlatform, NOT_SHOWN, toIso } from "./inbox_events.ts";
 import { META_GRAPH_URL, META_SCOPES } from "./tokens.ts";
+import { metaInsightScopes } from "./insight_scopes.ts";
 
 // ── Requests ─────────────────────────────────────────────────
 
@@ -95,7 +96,11 @@ const whatsappLoginIsOn = () => Deno.env.get("META_WHATSAPP_LOGIN_ENABLED") === 
 
 /** Login permissions. Asking for one that the app does not have breaks connecting for everybody, so the inbox ones wait for the switch. */
 export function metaScopes(platform: MetaPlatform): string {
-  const extra = [...(inboxIsOn() ? EXTRA_SCOPES[platform] : []), ...(platform === "facebook" && whatsappLoginIsOn() ? WHATSAPP_SCOPES : [])];
+  const extra = [
+    ...(inboxIsOn() ? EXTRA_SCOPES[platform] : []),
+    ...(platform === "facebook" && whatsappLoginIsOn() ? WHATSAPP_SCOPES : []),
+    ...metaInsightScopes(platform),
+  ];
   return [META_SCOPES[platform], ...extra].join(",");
 }
 

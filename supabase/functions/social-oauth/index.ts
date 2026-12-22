@@ -3,13 +3,16 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   AccessError, authorizeConnect, type ConnectRequest, disconnectAccount, findConnectTarget, optionalId, saveConnection,
 } from "../_shared/account_access.ts";
+import { BlueskyError, checkPdsUrl, createBlueskySession, normalizeHandle } from "../_shared/bluesky.ts";
 import { decryptToken, encryptToken } from "../_shared/crypto.ts";
 import { MetaError, metaScopes, setUpInbox } from "../_shared/inbox_meta.ts";
+import { youtubeScopes } from "../_shared/insight_scopes.ts";
 import { checkWhatsAppNumber, isMetaId, subscribeWhatsApp } from "../_shared/inbox_whatsapp.ts";
 import {
   boardOnConnect, fetchPinterestProfile, fetchTikTokProfile, listPinterestBoards, pinterestBoards, PINTEREST_SCOPE, TIKTOK_SCOPE,
 } from "../_shared/pinterest_tiktok.ts";
 import { expiresAtFromSeconds, META_DIALOG_URL, META_GRAPH_URL } from "../_shared/tokens.ts";
+import { requireAccountRoom, requireWorkspaceMfa, WorkspaceSecurityError } from "../_shared/workspace_security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -74,7 +77,7 @@ function getPlatformConfig(platform: string) {
         tokenUrl: "https://oauth2.googleapis.com/token",
         clientId: Deno.env.get("GOOGLE_CLIENT_ID") ?? "",
         clientSecret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
-        scope: "https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.upload",
+        scope: youtubeScopes(),
       };
     case "threads":
       return {
@@ -402,6 +405,7 @@ Deno.serve(async (req: Request) => {
           .catch(() => previous);
       }
 
+      await requireAccountRoom(db, request.userId, request.workspaceId, existing);
       const saved = await saveConnection(db, request, existing, accountData, brand_id ?? null);
 
       if (platform === "facebook" || platform === "instagram") {
@@ -415,7 +419,7 @@ Deno.serve(async (req: Request) => {
       if (request.workspaceId) done.set("shared", saved.shared ? "1" : "0");
       return Response.redirect(`${APP_URL}/dashboard/accounts?${done}`, 302);
     } catch (err) {
-      const msg = err instanceof AccessError ? err.code : err instanceof ConnectError ? err.message : "connection_failed";
+      const msg = err instanceof AccessError ? err.code : err instanceof ConnectError || err instanceof WorkspaceSecurityError ? err.message : "connection_failed";
       if (msg === "connection_failed") console.error("social-oauth callback error:", err instanceof Error ? err.name : "unknown");
       return Response.redirect(`${APP_URL}/dashboard/accounts?error=${encodeURIComponent(msg)}`, 302);
     }
@@ -436,13 +440,19 @@ Deno.serve(async (req: Request) => {
 
       const { platform, brandId, workspaceId, accountId } = (await req.json().catch(() => null)) ?? {};
       const request: ConnectRequest = { userId: user.id, platform, workspaceId: optionalId(workspaceId), accountId: optionalId(accountId) };
-      await authorizeConnect(db, request);
+      const target = await authorizeConnect(db, request);
+      // A reconnect sent with the account id alone is still held to the rule of the account's workspace.
+      await requireWorkspaceMfa(db, target?.workspace_id ?? request.workspaceId, authHeader);
+      if (!request.accountId) await requireAccountRoom(db, user.id, request.workspaceId, null);
 
       if (platform === "telegram") {
         return json({ mode: "token", message: "Enter your Telegram bot token and channel (@username or ID)." });
       }
       if (platform === "whatsapp") {
         return json({ mode: "token", message: "Enter the phone number ID and WhatsApp Business account ID from Meta." });
+      }
+      if (platform === "bluesky") {
+        return json({ mode: "token", message: "Enter your Bluesky handle and an app password." });
       }
 
       const cfg = getPlatformConfig(platform);
@@ -522,7 +532,9 @@ Deno.serve(async (req: Request) => {
         workspaceId: optionalId(body?.workspaceId),
         accountId: optionalId(body?.accountId),
       };
-      await authorizeConnect(db, request);
+      const target = await authorizeConnect(db, request);
+      // A reconnect sent with the account id alone is still held to the rule of the account's workspace.
+      await requireWorkspaceMfa(db, target?.workspace_id ?? request.workspaceId, authHeader);
 
       const me = await telegramCall(botToken, "getMe");
       if (!me.ok || !me.result?.id) return json({ error: "Invalid Telegram bot token" }, 400);
@@ -559,7 +571,68 @@ Deno.serve(async (req: Request) => {
       };
 
       const existing = await findConnectTarget(db, request, chatId);
+      await requireAccountRoom(db, request.userId, request.workspaceId, existing);
       const saved = await saveConnection(db, request, existing, accountData, brandId ?? null);
+
+      return json({ success: true, username: accountData.account_username, shared: saved.shared });
+    }
+
+    // ── POST /connect-bluesky — handle + app password; only the session tokens are kept ──
+    if (req.method === "POST" && path === "connect-bluesky") {
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader) return json({ error: "Unauthorized" }, 401);
+
+      const { data: { user } } = await createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } }).auth.getUser();
+      if (!user) return json({ error: "Unauthorized" }, 401);
+
+      const { data: rl } = await db.rpc("check_rate_limit", { p_identifier: `user:${user.id}`, p_function_name: "connect-bluesky", p_max_requests: 10, p_window_seconds: 60 });
+      if (rl && !rl.allowed) return json({ error: "Rate limit exceeded" }, 429);
+
+      const body = await req.json().catch(() => ({}));
+      const request: ConnectRequest = {
+        userId: user.id,
+        platform: "bluesky",
+        workspaceId: optionalId(body?.workspaceId),
+        accountId: optionalId(body?.accountId),
+      };
+      let session;
+      let pds: string;
+      try {
+        const handle = normalizeHandle(body?.handle);
+        const appPassword = typeof body?.appPassword === "string" ? body.appPassword : "";
+        const target = await authorizeConnect(db, request);
+        // A reconnect sent with the account id alone is still held to the rule of the account's workspace.
+        await requireWorkspaceMfa(db, target?.workspace_id ?? request.workspaceId, authHeader);
+        pds = await checkPdsUrl(body?.pdsUrl);
+        session = await createBlueskySession(pds, handle, appPassword);
+      } catch (e) {
+        if (e instanceof BlueskyError) return json({ error: e.message }, 400);
+        throw e;
+      }
+
+      const now = new Date().toISOString();
+      const accountData = {
+        platform: "bluesky",
+        external_id: session.did,
+        account_username: `@${session.handle}`,
+        account_display_name: session.handle,
+        profile_url: `https://bsky.app/profile/${session.handle}`,
+        access_token: "",
+        access_token_encrypted: await encryptToken(session.accessJwt),
+        refresh_token: "",
+        refresh_token_encrypted: await encryptToken(session.refreshJwt),
+        encryption_iv: "",
+        token_expires_at: session.expiresAt,
+        extra_data: { did: session.did, handle: session.handle, pds },
+        connection_status: "connected",
+        is_active: true,
+        last_synced_at: now,
+        updated_at: now,
+      };
+
+      const existing = await findConnectTarget(db, request, session.did);
+      await requireAccountRoom(db, request.userId, request.workspaceId, existing);
+      const saved = await saveConnection(db, request, existing, accountData, body?.brandId ?? null);
 
       return json({ success: true, username: accountData.account_username, shared: saved.shared });
     }
@@ -590,7 +663,9 @@ Deno.serve(async (req: Request) => {
         workspaceId: optionalId(body?.workspaceId),
         accountId: optionalId(body?.accountId),
       };
-      await authorizeConnect(db, request);
+      const target = await authorizeConnect(db, request);
+      // A reconnect sent with the account id alone is still held to the rule of the account's workspace.
+      await requireWorkspaceMfa(db, target?.workspace_id ?? request.workspaceId, authHeader);
 
       // A typed token (a system user token) first. Without one, the token of a Facebook login of this same person.
       const tokens: string[] = typed ? [typed] : await ownFacebookTokens(user.id);
@@ -643,6 +718,7 @@ Deno.serve(async (req: Request) => {
         updated_at: now,
       };
       const existing = await findConnectTarget(db, request, phoneId);
+      await requireAccountRoom(db, request.userId, request.workspaceId, existing);
       const saved = await saveConnection(db, request, existing, accountData, typeof body?.brandId === "string" ? body.brandId : null);
       const { error: setupErr } = await db.rpc("save_inbox_setup", {
         p_account_id: saved.id, p_enabled: !problem, p_missing: [], p_window_hours: 24, p_error: problem,
@@ -684,6 +760,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Not found" }, 404);
   } catch (err: any) {
     if (err instanceof AccessError) return json({ error: err.message, code: err.code }, err.status);
+    if (err instanceof WorkspaceSecurityError) return json({ error: err.message, code: err.code }, err.status);
     return json({ error: err?.message ?? "Internal error" }, 500);
   }
 });

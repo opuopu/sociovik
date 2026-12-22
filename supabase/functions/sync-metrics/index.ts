@@ -8,6 +8,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { constantTimeEqual } from "../_shared/publisher.ts";
 import { getValidAccessToken, ReconnectRequiredError, type SocialAccountRow } from "../_shared/tokens.ts";
+import { type Insights, readInsights } from "./insights.ts";
 import { type Platform, PLATFORMS, type PostResult, ReadError, type Reader, readFollowers, readPosts, stopsAccount } from "./metrics.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -22,6 +23,9 @@ const CONCURRENCY = 3;
 const CLAIM_WINDOW_MS = 80_000;
 const READ_DEADLINE_MS = 110_000;
 const HOUR_MS = 3_600_000;
+const INSIGHTS_EVERY_MS = 6 * HOUR_MS; // reach, audience and fans change slowly; they cost many requests
+// "off" is a kill switch for the extra reads (ADR-033).
+const insightsOn = () => Deno.env.get("SYNC_INSIGHTS") !== "off";
 
 interface Claim {
   account_id: string;
@@ -83,6 +87,54 @@ async function saveFollowers(admin: SupabaseClient, accountId: string, followers
   );
 }
 
+/** Exported for its test only. */
+export async function saveInsights(
+  admin: SupabaseClient,
+  account: SocialAccountRow,
+  ins: Insights,
+  posts: { post_id: string; external_id: string }[],
+  now: string,
+): Promise<void> {
+  const today = now.slice(0, 10);
+  const days = new Map(ins.daily);
+  if (ins.pageLikes !== null) days.set(today, { ...days.get(today) });
+  const daily = [...days.entries()].map(([day, v]) => ({
+    account_id: account.id, day, ...v, ...(day === today && ins.pageLikes !== null ? { page_likes: ins.pageLikes } : {}),
+  }));
+  if (daily.length) must("insight days", (await admin.from("account_insights_daily").upsert(daily, { onConflict: "account_id,day" })).error);
+
+  const audience = ins.audience.map((a) => ({ account_id: account.id, kind: a.kind, name: a.name, value: a.value, unit: ins.audienceUnit, synced_at: now }));
+  if (audience.length) {
+    must("audience", (await admin.from("account_audience").upsert(audience, { onConflict: "account_id,kind,name" })).error);
+    for (const kind of new Set(audience.map((a) => a.kind))) {
+      must("old audience", (await admin.from("account_audience").delete().eq("account_id", account.id).eq("kind", kind).lt("synced_at", now)).error);
+    }
+  }
+  const fans = ins.fans.map((f) => ({ account_id: account.id, role: f.role, fan_key: f.key, fan_name: f.name, interactions: f.count, synced_at: now }));
+  if (fans.length) {
+    must("fans", (await admin.from("account_fans").upsert(fans, { onConflict: "account_id,role,fan_key" })).error);
+    for (const role of new Set(fans.map((f) => f.role))) {
+      must("old fans", (await admin.from("account_fans").delete().eq("account_id", account.id).eq("role", role).lt("synced_at", now)).error);
+    }
+  }
+  const byExternal = new Map(posts.map((p) => [p.external_id, p.post_id]));
+  const postRows = [...ins.posts.entries()].flatMap(([external, v]) => {
+    const post_id = byExternal.get(external);
+    return post_id ? [{ post_id, user_id: account.user_id, platform: account.platform, reach: v.reach ?? null, video_plays: v.video_plays ?? null, synced_at: now }] : [];
+  });
+  if (postRows.length) must("post insights", (await admin.from("post_insights").upsert(postRows, { onConflict: "post_id" })).error);
+
+  const gaps = [...ins.gaps.entries()].map(([metric, reason]) => ({ account_id: account.id, metric, reason, updated_at: now }));
+  if (gaps.length) must("insight gaps", (await admin.from("account_insight_gaps").upsert(gaps, { onConflict: "account_id,metric" })).error);
+  must("old gaps", (await admin.from("account_insight_gaps").delete().eq("account_id", account.id).lt("updated_at", now)).error);
+}
+
+async function insightsDue(admin: SupabaseClient, accountId: string): Promise<boolean> {
+  const { data } = await admin.from("account_metrics").select("insights_synced_at").eq("account_id", accountId).maybeSingle();
+  const last = Date.parse(String((data as { insights_synced_at?: string } | null)?.insights_synced_at ?? ""));
+  return Number.isNaN(last) || Date.now() - last >= INSIGHTS_EVERY_MS;
+}
+
 async function syncAccount(
   admin: SupabaseClient,
   claim: Claim,
@@ -127,6 +179,18 @@ async function syncAccount(
       const read = await readPosts(platform, reader, ids, () => paused.has(platform));
       stopped = read.stopped;
       saved = await savePosts(admin, account, posts, read.results, now);
+
+      // Extra figures. Their own problems never fail the sync; only a limit or login problem stops the account.
+      if (!stopped && insightsOn() && await insightsDue(admin, account.id)) {
+        try {
+          const ins = await readInsights(platform, reader, ids, String(account.scope ?? ""));
+          await saveInsights(admin, account, ins, posts, now);
+          update.insights_synced_at = now;
+        } catch (e) {
+          if (e instanceof ReadError && stopsAccount(e)) stopped = e;
+          else console.error("[sync-metrics] insights", account.id, e instanceof Error ? e.message : "unknown error");
+        }
+      }
     }
   } catch (e) {
     if (e instanceof ReconnectRequiredError) stopped = new ReadError("auth");

@@ -13,13 +13,22 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  Save, Building, Users, AlertTriangle, Palette, Trash2, CreditCard, Check, ChevronRight,
+  Save, Building, Users, AlertTriangle, Palette, Trash2, CreditCard, Check, ChevronRight, Globe,
 } from 'lucide-react';
+import { WhiteLabelSettings } from '@/components/workspace/white-label-settings';
+import { WorkspaceSecurityCard } from '@/components/workspace/workspace-security-card';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { Spinner } from '@/components/ux/spinner';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import { startRouteProgress } from '@/components/ux/route-progress';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { BUSINESS_TYPES, COMPANY_SIZES, normalizeWebsite } from '@/lib/org-users-rules';
+import { uploadMedia } from '@/lib/media-upload';
+import { ImagePlus, X } from 'lucide-react';
+
+const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 
 const TIMEZONES = [
   'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
@@ -43,7 +52,7 @@ const BRAND_COLORS = [
   '#06B6D4', '#EC4899', '#6366F1', '#14B8A6', '#F97316',
 ];
 
-type Tab = 'profile' | 'branding' | 'billing' | 'danger';
+type Tab = 'profile' | 'branding' | 'whitelabel' | 'billing' | 'danger';
 
 const LABEL = 'mb-1.5 block text-sm font-medium text-foreground';
 
@@ -62,7 +71,10 @@ export default function WorkspaceSettingsPage() {
   // Profile form
   const [profile, setProfile] = useState({
     name: '', website: '', industry: '', timezone: 'UTC', country: '', description: '',
+    business_type: '', company_size: '', logo_url: '',
   });
+  const [websiteError, setWebsiteError] = useState<string | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
 
   // Branding form
   const [branding, setBranding] = useState({ logo_url: '', brand_color: '#3B82F6' });
@@ -83,7 +95,11 @@ export default function WorkspaceSettingsPage() {
       timezone: workspace.timezone ?? 'UTC',
       country: (workspace as any).country ?? '',
       description: (workspace as any).description ?? '',
+      business_type: (workspace as any).business_type ?? '',
+      company_size: (workspace as any).company_size ?? '',
+      logo_url: workspace.logo_url ?? '',
     });
+    setWebsiteError(null);
     setBranding({
       logo_url: workspace.logo_url ?? '',
       brand_color: (workspace as any).brand_color ?? '#3B82F6',
@@ -92,10 +108,16 @@ export default function WorkspaceSettingsPage() {
 
   const handleSaveProfile = async () => {
     if (!workspace || !profile.name.trim()) return;
+    const site = normalizeWebsite(profile.website);
+    setWebsiteError(site.error);
+    if (site.error) return;
     setSaving(true);
     const { error } = await supabase.from('workspaces').update({
-      name: profile.name,
-      website: profile.website || null,
+      name: profile.name.trim(),
+      website: site.value,
+      logo_url: profile.logo_url || null,
+      business_type: profile.business_type || null,
+      company_size: profile.company_size || null,
       industry: profile.industry || null,
       timezone: profile.timezone,
       country: profile.country || null,
@@ -132,6 +154,19 @@ export default function WorkspaceSettingsPage() {
 
   const showError = (title: string, description: string) =>
     toast({ title, description, variant: 'destructive' });
+
+  const handleLogo = async (file: File | undefined) => {
+    if (!file || !workspace || !user) return;
+    if (!LOGO_TYPES.includes(file.type)) { showError('Logo not added', 'Choose a PNG, JPG or WebP image.'); return; }
+    if (file.size > LOGO_MAX_BYTES) { showError('Logo not added', 'The image must be 2 MB or smaller.'); return; }
+    setLogoBusy(true);
+    const result = await uploadMedia([file], user.id, workspace.id);
+    setLogoBusy(false);
+    const url = result.uploaded[0]?.file_url;
+    if (!url) { showError('Logo upload failed', result.errors[0] ?? 'Try again.'); return; }
+    setProfile((p) => ({ ...p, logo_url: url }));
+    toast({ title: 'Logo ready', description: 'Press Save changes to keep it.' });
+  };
 
   const isConfirmed = (typed: string) => typed.trim() !== '' && typed.trim() === workspace?.name.trim();
 
@@ -177,8 +212,9 @@ export default function WorkspaceSettingsPage() {
   }
 
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
-    { id: 'profile',  label: 'Workspace profile', icon: Building },
+    { id: 'profile',  label: 'Organization',      icon: Building },
     { id: 'branding', label: 'Branding',           icon: Palette },
+    ...(isOwner ? [{ id: 'whitelabel' as Tab, label: 'White label', icon: Globe }] : []),
     { id: 'billing',  label: 'Billing',            icon: CreditCard },
     { id: 'danger',   label: 'Danger zone',        icon: AlertTriangle },
   ];
@@ -239,9 +275,37 @@ export default function WorkspaceSettingsPage() {
             <div className="space-y-8">
               <Card>
                 <CardHeader className="pb-4">
-                  <CardTitle>Workspace profile</CardTitle>
+                  <CardTitle>Organization profile</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-5">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <Avatar className="h-16 w-16 rounded-xl">
+                      <AvatarImage src={profile.logo_url || undefined} alt="" className="object-cover" />
+                      <AvatarFallback className="rounded-xl bg-accent text-lg font-semibold text-accent-foreground">
+                        {(profile.name.trim()[0] ?? '?').toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div>
+                      <p className="mb-1.5 text-sm font-medium text-foreground">Logo</p>
+                      {isOwner ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="outline" size="sm" asChild disabled={logoBusy}>
+                            <label className="cursor-pointer focus-within:ring-2 focus-within:ring-ring">
+                              <ImagePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />{logoBusy ? 'Uploading...' : profile.logo_url ? 'Change logo' : 'Upload logo'}
+                              <input type="file" accept={LOGO_TYPES.join(',')} className="sr-only" disabled={logoBusy}
+                                onChange={(e) => { handleLogo(e.target.files?.[0]); e.target.value = ''; }} />
+                            </label>
+                          </Button>
+                          {profile.logo_url && (
+                            <Button variant="ghost" size="sm" onClick={() => setProfile({ ...profile, logo_url: '' })} disabled={logoBusy}>
+                              <X className="mr-1.5 h-4 w-4" aria-hidden="true" />Remove
+                            </Button>
+                          )}
+                        </div>
+                      ) : null}
+                      <p className="mt-1 text-xs text-muted-foreground">PNG, JPG or WebP, up to 2 MB.</p>
+                    </div>
+                  </div>
                   <div>
                     <label htmlFor="ws-name" className={LABEL}>Workspace Name *</label>
                     <Input id="ws-name" value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })}
@@ -255,8 +319,25 @@ export default function WorkspaceSettingsPage() {
                   <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                     <div>
                       <label htmlFor="ws-website" className={LABEL}>Website</label>
-                      <Input id="ws-website" value={profile.website} onChange={(e) => setProfile({ ...profile, website: e.target.value })}
-                        placeholder="https://myagency.com" disabled={!isOwner} />
+                      <Input id="ws-website" value={profile.website} onChange={(e) => { setProfile({ ...profile, website: e.target.value }); setWebsiteError(null); }}
+                        onBlur={() => setWebsiteError(normalizeWebsite(profile.website).error)}
+                        placeholder="https://myagency.com" disabled={!isOwner} inputMode="url"
+                        aria-invalid={!!websiteError} aria-describedby={websiteError ? 'ws-website-error' : undefined} />
+                      {websiteError && <p id="ws-website-error" role="alert" className="mt-1 text-xs text-destructive">{websiteError}</p>}
+                    </div>
+                    <div>
+                      <label htmlFor="ws-business-type" className={LABEL}>Business type</label>
+                      <Select value={profile.business_type} onValueChange={(v) => setProfile({ ...profile, business_type: v })} disabled={!isOwner}>
+                        <SelectTrigger id="ws-business-type"><SelectValue placeholder="Select..." /></SelectTrigger>
+                        <SelectContent>{BUSINESS_TYPES.map((b) => <SelectItem key={b.value} value={b.value}>{b.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <label htmlFor="ws-company-size" className={LABEL}>Company size</label>
+                      <Select value={profile.company_size} onValueChange={(v) => setProfile({ ...profile, company_size: v })} disabled={!isOwner}>
+                        <SelectTrigger id="ws-company-size"><SelectValue placeholder="Select..." /></SelectTrigger>
+                        <SelectContent>{COMPANY_SIZES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
+                      </Select>
                     </div>
                     <div>
                       <label htmlFor="ws-industry" className={LABEL}>Industry</label>
@@ -283,6 +364,8 @@ export default function WorkspaceSettingsPage() {
                   <div className="flex justify-end border-t border-border/70 pt-5 empty:hidden"><SaveBtn onClick={handleSaveProfile} /></div>
                 </CardContent>
               </Card>
+
+              <WorkspaceSecurityCard />
 
               {/* Read-only details */}
               <section className="px-1">
@@ -355,6 +438,11 @@ export default function WorkspaceSettingsPage() {
                 <div className="flex justify-end border-t border-border/70 pt-5 empty:hidden"><SaveBtn onClick={handleSaveBranding} /></div>
               </CardContent>
             </Card>
+          )}
+
+          {/* ── White label (owner and admins) ──────────────────── */}
+          {tab === 'whitelabel' && isOwner && (
+            <WhiteLabelSettings workspaceId={workspace.id} workspaceName={workspace.name} canEdit={isOwner} />
           )}
 
           {/* ── Billing ─────────────────────────────────────────── */}

@@ -57,6 +57,11 @@ export const PLATFORM_META: Record<string, {
     borderColor: 'border-sky-100', oauthSupported: false, tokenBased: true,
     requiresMedia: false, maxChars: 4096, icon: '✈',
   },
+  bluesky: {
+    label: 'Bluesky', color: '#1185FE', bgColor: 'bg-blue-500', textColor: 'text-blue-600',
+    borderColor: 'border-blue-100', oauthSupported: false, tokenBased: true,
+    requiresMedia: false, maxChars: 300, icon: 'b',
+  },
   whatsapp: {
     label: 'WhatsApp', color: '#25D366', bgColor: 'bg-green-500', textColor: 'text-green-600',
     borderColor: 'border-green-100', oauthSupported: false, tokenBased: true,
@@ -129,6 +134,15 @@ export async function connectWhatsApp(
 ): Promise<EdgeResult<{ shared?: boolean; warning?: string | null }>> {
   return callEdge('social-oauth/connect-whatsapp', {
     phoneNumberId, businessAccountId, accessToken, brandId, workspaceId: scope.workspaceId, accountId: scope.accountId,
+  });
+}
+
+/** Bluesky: a handle and an app password. The server keeps only the session tokens, encrypted. */
+export async function connectBluesky(
+  handle: string, appPassword: string, pdsUrl: string, brandId?: string, scope: ConnectScope = {},
+): Promise<EdgeResult<{ shared?: boolean }>> {
+  return callEdge('social-oauth/connect-bluesky', {
+    handle, appPassword, pdsUrl, brandId, workspaceId: scope.workspaceId, accountId: scope.accountId,
   });
 }
 

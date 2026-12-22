@@ -7,8 +7,19 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { publishRefusal } from "./account_access.ts";
+import { BlueskyError, publishToBluesky } from "./bluesky.ts";
 import { decryptToken } from "./crypto.ts";
-import { altTextFor, videoThumbnailFor } from "./post_options.ts";
+import { withCustomFields } from "./custom_fields.ts";
+import {
+  altTextFor,
+  facebookPlaceId,
+  instagramLocationId,
+  instagramUserTags,
+  LINKEDIN_DOCUMENT_MAX_BYTES,
+  linkedInDocument,
+  videoThumbnailFor,
+} from "./post_options.ts";
+import { withShortLinks } from "./short_links.ts";
 import { getValidAccessToken, META_GRAPH_URL, ReconnectRequiredError } from "./tokens.ts";
 
 // ── Status contract ──────────────────────────────────────────
@@ -515,6 +526,12 @@ async function publishFacebookVideo(c: PublishContext, pageId: string, token: st
   return { id, permalink: id ? `https://www.facebook.com/${pageId}/videos/${id}` : "" };
 }
 
+/** Place tag of a Page post. Facebook takes it on feed and photo posts, not on videos. */
+function fbPlace(c: PublishContext): Row {
+  const place = facebookPlaceId(c.post);
+  return place ? { place } : {};
+}
+
 /** Upload every photo unpublished, then attach them all to one feed post. */
 async function publishFacebookPhotos(c: PublishContext, pageId: string, token: string): Promise<PlatformResult> {
   const photoIds: string[] = [];
@@ -535,7 +552,12 @@ async function publishFacebookPhotos(c: PublishContext, pageId: string, token: s
     c,
     "facebook",
     `${META_GRAPH_URL}/${pageId}/feed`,
-    jsonInit({ message: c.content, attached_media: photoIds.map((id) => ({ media_fbid: id })), access_token: token }),
+    jsonInit({
+      message: c.content,
+      attached_media: photoIds.map((id) => ({ media_fbid: id })),
+      ...fbPlace(c),
+      access_token: token,
+    }),
     "Facebook publish failed",
   );
   const id = String(data.id ?? "");
@@ -557,6 +579,7 @@ async function publishToFacebook(c: PublishContext, media: MediaItem[]): Promise
       url: c.mediaUrls[0],
       message: c.content,
       ...(alt ? { alt_text_custom: alt } : {}),
+      ...fbPlace(c),
       access_token: token,
     });
     const data = await readJson(res);
@@ -565,7 +588,7 @@ async function publishToFacebook(c: PublishContext, media: MediaItem[]): Promise
     return { id, permalink: `https://www.facebook.com/${id}` };
   }
 
-  const body: Row = { message: c.content, access_token: token };
+  const body: Row = { message: c.content, ...fbPlace(c), access_token: token };
   if (c.linkUrl) body.link = c.linkUrl;
   const res = await postFinalJson(c, `${META_GRAPH_URL}/${pageId}/feed`, body);
   const data = await readJson(res);
@@ -585,6 +608,18 @@ function igAlt(c: PublishContext, url: string): Row {
   return alt ? { alt_text: alt } : {};
 }
 
+/** People tagged in an image (single image or carousel image). */
+function igUserTags(c: PublishContext, url: string): Row {
+  const tags = instagramUserTags(c.post, url);
+  return tags.length ? { user_tags: tags } : {};
+}
+
+/** Location of the post. Instagram takes it on the single image, the reel or the carousel, not on carousel items. */
+function igLocation(c: PublishContext): Row {
+  const id = instagramLocationId(c.post);
+  return id ? { location_id: id } : {};
+}
+
 /** One video as a reel, or 2 to 10 items as a carousel. */
 async function publishInstagramMedia(c: PublishContext, igId: string, token: string, media: MediaItem[]): Promise<PlatformResult> {
   const until = timeLimit(c);
@@ -597,6 +632,7 @@ async function publishInstagramMedia(c: PublishContext, igId: string, token: str
       caption: c.content,
       share_to_feed: true,
       ...(cover ? { cover_url: cover } : {}),
+      ...igLocation(c),
     });
     await waitForInstagramContainer(creationId, token, { what: "video", until });
   } else {
@@ -604,7 +640,7 @@ async function publishInstagramMedia(c: PublishContext, igId: string, token: str
     for (const m of media) {
       children.push(
         await createInstagramContainer(c, igId, token, {
-          ...(m.kind === "video" ? { media_type: "VIDEO", video_url: m.url } : { image_url: m.url, ...igAlt(c, m.url) }),
+          ...(m.kind === "video" ? { media_type: "VIDEO", video_url: m.url } : { image_url: m.url, ...igAlt(c, m.url), ...igUserTags(c, m.url) }),
           is_carousel_item: true,
         }),
       );
@@ -616,6 +652,7 @@ async function publishInstagramMedia(c: PublishContext, igId: string, token: str
       media_type: "CAROUSEL",
       children: children.join(","),
       caption: c.content,
+      ...igLocation(c),
     });
     await waitForInstagramContainer(creationId, token, { what: "carousel", until });
   }
@@ -642,6 +679,8 @@ async function publishToInstagram(c: PublishContext, media: MediaItem[]): Promis
     image_url: c.mediaUrls[0],
     caption: c.content,
     ...igAlt(c, c.mediaUrls[0]),
+    ...igUserTags(c, c.mediaUrls[0]),
+    ...igLocation(c),
     access_token: token,
   });
   const container = await readJson(cRes);
@@ -816,6 +855,43 @@ async function uploadLinkedInImage(c: PublishContext, owner: string, url: string
   return image;
 }
 
+/** Documents API: start, send the file, then wait until LinkedIn has read it. */
+async function uploadLinkedInDocument(c: PublishContext, owner: string, url: string): Promise<string> {
+  const { reader, size } = await openMedia(c, url);
+  if (size > LINKEDIN_DOCUMENT_MAX_BYTES) {
+    throw new PublishError("LinkedIn accepts documents up to 100 MB. Nothing was posted.", false);
+  }
+  const init = await prepFetch(c, `${LINKEDIN_API}/documents?action=initializeUpload`, jsonInit({
+    initializeUploadRequest: { owner },
+  }, linkedInHeaders(c.token)));
+  const initData = await readJson(init);
+  if (!init.ok) throw httpError("linkedin", init.status, initData, "LinkedIn document upload could not start");
+  const uploadUrl = String(initData.value?.uploadUrl ?? "");
+  const document = String(initData.value?.document ?? "");
+  if (!uploadUrl || !document) throw new PublishError("LinkedIn did not return a document upload URL", true);
+
+  const put = await prepFetch(c, uploadUrl, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${c.token}`, "Content-Type": "application/octet-stream" },
+    body: await takeExact(reader, size),
+  });
+  if (!put.ok) throw httpError("linkedin", put.status, await readJson(put), "LinkedIn document upload failed");
+  await put.body?.cancel();
+
+  // Reading the status may be refused for some apps: then post anyway.
+  const until = Math.min(timeLimit(c) - 5_000, Date.now() + 60_000);
+  while (Date.now() < until) {
+    const res = await prepFetch(c, `${LINKEDIN_API}/documents/${encodeURIComponent(document)}`, { headers: linkedInHeaders(c.token) });
+    const data = await readJson(res);
+    if (!res.ok || data.status === "AVAILABLE") break;
+    if (data.status === "PROCESSING_FAILED") {
+      throw new PublishError("LinkedIn could not read the document. Use a PDF of up to 300 pages. Nothing was posted.", false);
+    }
+    await sleep(3_000);
+  }
+  return document;
+}
+
 function checkLinkedInMedia(media: MediaItem[]): void {
   refuseMixed("LinkedIn", media);
   if (media[0]?.kind === "video" && media[0].type !== "video/mp4") {
@@ -828,7 +904,7 @@ function checkLinkedInMedia(media: MediaItem[]): void {
 }
 
 async function publishToLinkedIn(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
-  checkLinkedInMedia(media);
+  if (!linkedInDocument(c.post)) checkLinkedInMedia(media);
   const author = `urn:li:person:${c.account.external_id}`;
   const body: Row = {
     author,
@@ -838,6 +914,21 @@ async function publishToLinkedIn(c: PublishContext, media: MediaItem[]): Promise
     lifecycleState: "PUBLISHED",
     isReshareDisabledByAuthor: false,
   };
+
+  // A document post carries only the document: images and videos are left out on LinkedIn.
+  const doc = linkedInDocument(c.post);
+  if (doc) {
+    body.content = { media: { title: doc.title, id: await uploadLinkedInDocument(c, author, doc.url) } };
+    const { res, data } = await finalPost(
+      c,
+      "linkedin",
+      `${LINKEDIN_API}/posts`,
+      jsonInit(body, linkedInHeaders(c.token)),
+      "LinkedIn publish failed",
+    );
+    const id = String(res.headers.get("x-restli-id") ?? data.id ?? "");
+    return { id, permalink: id ? `https://www.linkedin.com/feed/update/${id}` : "" };
+  }
 
   if (media[0]?.kind === "video" || media.length > 1) {
     if (media.length === 1) {
@@ -1369,6 +1460,10 @@ export async function publishToPlatform(platform: string, ctx: PublishContext): 
       return await publishToTikTok(c, media);
     case "telegram":
       return await publishToTelegram(c, media);
+    case "bluesky":
+      return await publishToBluesky(c, media).catch((e) => {
+        throw e instanceof BlueskyError ? new PublishError(e.message, e.retryable, e.auth, e.outcomeUnknown) : e;
+      });
     default:
       throw new PublishError(`Publishing to ${platform} is not supported`, false);
   }
@@ -1428,10 +1523,11 @@ export async function publishPost(admin: SupabaseClient, postId: string, opts: P
   let accountId: string | null = null;
   let finalStarted = false;
   try {
-    const { data: post, error: postErr } = await admin
+    const { data: loaded, error: postErr } = await admin
       .from("publishing_posts").select("*").eq("id", postId).maybeSingle();
     if (postErr) return fail("Could not load the post", true);
-    if (!post) return fail("Post not found", false);
+    if (!loaded) return fail("Post not found", false);
+    let post = loaded;
     if (!post.social_account_id) return fail("The post has no target account", false);
 
     const { data: account, error: accErr } = await admin
@@ -1444,6 +1540,15 @@ export async function publishPost(admin: SupabaseClient, postId: string, opts: P
     if (account.is_active === false) return fail("The account is disconnected", false, true);
     if (account.platform !== post.platform) return fail("The post platform does not match the account", false);
     accountId = account.id;
+
+    // {{key}} placeholders get the value of this account (ADR-016). Unreadable fields: retry, never send {{key}}.
+    try {
+      post = await withCustomFields(admin, loaded, account.id);
+    } catch {
+      return fail("Could not read the custom fields. Will retry", true);
+    }
+    // Links become short links when the workspace has that on (ADR-028). Never fails the post.
+    post = await withShortLinks(admin, post, String(account.platform));
 
     let auth: { token: string; extra?: Record<string, unknown> };
     try {

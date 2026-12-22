@@ -4,6 +4,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { publishRefusal } from "../_shared/account_access.ts";
+import { MFA_REQUIRED, mfaBlocked, tokenAal } from "../_shared/workspace_security.ts";
 import { isPostAccountPaused, PAUSED_MESSAGE } from "../_shared/account_pause.ts";
 import { blockUnsafeRetry, MAY_BE_LIVE, publishPost, type PublishResult } from "../_shared/publisher.ts";
 import { afterPublish } from "../_shared/after_publish.ts";
@@ -63,11 +64,13 @@ Deno.serve(async (req: Request) => {
     // Ownership check: the post must belong to the caller.
     const { data: post } = await admin
       .from("publishing_posts")
-      .select("id, user_id, status, retry_count, metadata")
+      .select("id, user_id, workspace_id, status, retry_count, metadata")
       .eq("id", postId)
       .eq("user_id", user.id)
       .maybeSingle();
     if (!post) return json({ error: "Post not found" }, 404);
+    // A workspace that asks for two-factor publishes only from a session that passed the code step (ADR-029).
+    if (await mfaBlocked(admin, post.workspace_id, tokenAal(authHeader))) return json({ error: MFA_REQUIRED, code: "mfa_required" }, 403);
     if (post.status === "published") return json({ error: "Post is already published" }, 409);
 
     if (await isPostAccountPaused(admin, postId)) return json({ error: PAUSED_MESSAGE }, 409);

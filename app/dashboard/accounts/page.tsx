@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { AccountGroups } from '@/components/accounts/account-groups';
 import { supabase } from '@/lib/supabase';
-import { initiateOAuth, connectWithToken, connectWhatsApp, PLATFORM_META, ALL_PLATFORMS } from '@/lib/social';
+import { initiateOAuth, connectWithToken, connectWhatsApp, connectBluesky, PLATFORM_META, ALL_PLATFORMS } from '@/lib/social';
 import { listAccountGroups, type AccountGroup } from '@/lib/account-groups';
 import type { WorkspaceAccount } from '@/lib/team-access';
 import { canConnectAccounts, oauthErrorText } from '@/lib/account-list';
@@ -176,14 +176,19 @@ export default function AccountsPage() {
   };
 
   const isWhatsApp = tokenForm.platform === 'whatsapp';
+  const isBluesky = tokenForm.platform === 'bluesky';
   // WhatsApp: the two ids are needed, the token is optional (the server tries the user's Facebook login).
-  const tokenFormReady = isWhatsApp ? !!tokenForm.channelId.trim() && !!tokenForm.businessId.trim() : !!tokenForm.token;
+  const tokenFormReady = isWhatsApp ? !!tokenForm.channelId.trim() && !!tokenForm.businessId.trim()
+    : isBluesky ? !!tokenForm.username.trim() && !!tokenForm.token.trim() : !!tokenForm.token;
 
   const handleTokenConnect = async () => {
     if (!tokenFormReady || !tokenForm.platform) return;
     setConnectingPlatform(tokenForm.platform);
     try {
-      const result = isWhatsApp ? await connectWhatsApp(
+      const result = isBluesky ? await connectBluesky(
+        tokenForm.username.trim(), tokenForm.token.trim(), tokenForm.channelId.trim(),
+        selectedBrandId || undefined, { workspaceId, accountId: tokenForm.accountId || undefined },
+      ) : isWhatsApp ? await connectWhatsApp(
         tokenForm.channelId.trim(), tokenForm.businessId.trim(), tokenForm.token.trim(),
         selectedBrandId || undefined, { workspaceId, accountId: tokenForm.accountId || undefined },
       ) : await connectWithToken(
@@ -416,13 +421,27 @@ export default function AccountsPage() {
                   </div>
                 </>
               )}
+              {isBluesky && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Use an app password, not your main Bluesky password. In Bluesky, open Settings, Privacy and security, App passwords, and choose Add App Password. You can remove it there at any time.
+                  </p>
+                  <div>
+                    <Label htmlFor="bsky-handle" className="text-sm font-medium text-foreground mb-1.5 block">Handle</Label>
+                    <Input id="bsky-handle" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="name.bsky.social" value={tokenForm.username}
+                      onChange={(e) => setTokenForm({ ...tokenForm, username: e.target.value })} className="h-10" />
+                  </div>
+                </>
+              )}
               <div>
-                <Label className="text-sm font-medium text-foreground mb-1.5 block">
-                  {tokenForm.platform === 'telegram' ? 'Bot Token' : isWhatsApp ? 'Access token (optional)' : 'Access Token'}
+                <Label htmlFor="token-input" className="text-sm font-medium text-foreground mb-1.5 block">
+                  {tokenForm.platform === 'telegram' ? 'Bot Token' : isWhatsApp ? 'Access token (optional)' : isBluesky ? 'App password' : 'Access Token'}
                 </Label>
                 <Input
+                  id="token-input"
                   type="password"
-                  placeholder={tokenForm.platform === 'telegram' ? '123456:ABC-DEF...' : 'Enter token...'}
+                  autoComplete="new-password"
+                  placeholder={tokenForm.platform === 'telegram' ? '123456:ABC-DEF...' : isBluesky ? 'xxxx-xxxx-xxxx-xxxx' : 'Enter token...'}
                   value={tokenForm.token}
                   onChange={(e) => setTokenForm({ ...tokenForm, token: e.target.value })}
                   className="h-10"
@@ -430,10 +449,21 @@ export default function AccountsPage() {
                 {isWhatsApp && (
                   <p className="text-xs text-muted-foreground mt-1">A system user token with the whatsapp_business_management and whatsapp_business_messaging permissions. Leave empty to use your Facebook login. It is stored encrypted.</p>
                 )}
+                {isBluesky && (
+                  <p className="text-xs text-muted-foreground mt-1">We use it once to sign in and do not store it. Only the sign-in session is kept, encrypted.</p>
+                )}
                 {tokenForm.platform === 'telegram' && (
                   <p className="text-xs text-muted-foreground mt-1">Create a bot via <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" className="text-primary underline">@BotFather</a> to get your token.</p>
                 )}
               </div>
+              {isBluesky && (
+                <div>
+                  <Label htmlFor="bsky-pds" className="text-sm font-medium text-foreground mb-1.5 block">Server (optional)</Label>
+                  <Input id="bsky-pds" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="https://bsky.social" value={tokenForm.channelId}
+                    onChange={(e) => setTokenForm({ ...tokenForm, channelId: e.target.value })} className="h-10" />
+                  <p className="text-xs text-muted-foreground mt-1">Leave empty unless your account is on your own server. Only https:// addresses work.</p>
+                </div>
+              )}
               {tokenForm.platform === 'telegram' && (
                 <div>
                   <Label className="text-sm font-medium text-foreground mb-1.5 block">Channel / Chat ID (optional)</Label>

@@ -24,11 +24,13 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Skeleton, SkeletonList } from '@/components/ux/skeleton';
 import { CountUp } from '@/components/ux/count-up';
 import { LoadingSwap } from '@/components/ux/loading-swap';
-import { DashboardFigures } from '@/components/dashboard/dashboard-figures';
+import { DashboardFigures, FigurePart, FiguresScope } from '@/components/dashboard/dashboard-figures';
+import { SummaryPart, TrendsPart, PublishingTablePart } from '@/components/dashboard/dashboard-publishing';
+import { ChecklistPart, InboxPart } from '@/components/dashboard/dashboard-extras';
 import { DashboardPartsMenu, useDashboardParts } from '@/components/dashboard/dashboard-parts';
-import { DASHBOARD_PARTS, FIGURE_PARTS } from '@/lib/dashboard-stats';
+import { ALL_PART_KEYS, FIGURE_PARTS, type DashboardPart } from '@/lib/dashboard-stats';
 
-const ALL_PARTS = DASHBOARD_PARTS.map((p) => p.key);
+const ALL_PARTS = ALL_PART_KEYS;
 
 interface DashboardStats {
   totalGenerations: number;
@@ -274,7 +276,7 @@ function ClientDashboard() {
         </section>
       </div>
 
-      {canDo('view_analytics') && <DashboardFigures shows={parts.shows} className="mt-8" />}
+      {canDo('view_analytics') && <DashboardFigures shows={parts.shows} order={parts.parts.map((p) => p.key)} className="mt-8" />}
     </PageContainer>
   );
 }
@@ -427,6 +429,113 @@ export default function DashboardPage() {
   const showConnectNotice = showAgencyStats && !noStats && stats.socialAccounts === 0;
   const showLowTokens = plan !== 'free' && tokenPercent < 15 && tokenBank > 0;
 
+  const renderPart = (key: DashboardPart): React.ReactNode => {
+    switch (key) {
+      case 'checklist': return <ChecklistPart refreshKey={refreshKey} onDismiss={parts.dismissChecklist} />;
+      case 'summary': return <SummaryPart refreshKey={refreshKey} />;
+      case 'trends': return <TrendsPart refreshKey={refreshKey} />;
+      case 'by_account': return <PublishingTablePart kind="account" refreshKey={refreshKey} />;
+      case 'by_client': return <PublishingTablePart kind="client" refreshKey={refreshKey} />;
+      case 'inbox': return <InboxPart refreshKey={refreshKey} />;
+      case 'links': return (
+      <nav aria-label="Quick actions" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        {otherActions.map((action) => (
+          <Button key={action.href} variant="outline" className="justify-start px-3 sm:px-4" asChild>
+            <Link href={action.href}>
+              <action.icon className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />{action.label}
+            </Link>
+          </Button>
+        ))}
+      </nav>
+      );
+      case 'tokens': return (
+      <StatGrid columns={4}>
+        {statCards.map((card) => (
+          <StatCard
+            key={card.label}
+            label={card.label}
+            value={card.value}
+            tone={card.tone}
+            loading={card.loading}
+            hint={card.sub}
+          />
+        ))}
+      </StatGrid>
+      );
+      case 'generations': return (
+        <section className="min-w-0">
+          <SectionHeading title="Recent generations" action={<ViewAll href="/dashboard/history" />} />
+          <Card className="overflow-hidden">
+            <LoadingSwap loading={loadingStats} skeleton={<SkeletonList count={4} />}>
+              {() => loadError && recentGenerations.length === 0 ? (
+                <ErrorState title="Could not load recent generations" message={loadError} onRetry={handleRefresh} />
+              ) : recentGenerations.length === 0 ? (
+                <EmptyState
+                  icon={PenLine}
+                  title="No generations yet"
+                  description="Posts, captions and images you generate show up here."
+                  actionLabel="Create your first post"
+                  actionHref="/dashboard/generate"
+                />
+              ) : (
+                <div className="divide-y divide-border/70">
+                  {recentGenerations.map((gen) => {
+                    const pb = PLATFORM_BADGE[gen.platform] ?? PLATFORM_BADGE.general;
+                    return (
+                      <Link
+                        key={gen.id}
+                        href="/dashboard/history"
+                        className="group flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${pb.bg} ${pb.text}`} aria-hidden="true">
+                          {pb.label || <PenLine className="h-4 w-4" />}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold capitalize text-foreground">
+                            {(gen.generation_type || gen.content_type)?.replace('_', ' ')}
+                            <span className="mx-1.5 font-normal text-muted-foreground">·</span>
+                            <span className="font-normal text-muted-foreground">{gen.platform}</span>
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                            <Clock className="h-3 w-3" aria-hidden="true" />
+                            {new Date(gen.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </LoadingSwap>
+          </Card>
+        </section>
+      );
+      case 'workspace': return (
+        <>
+          <section className="min-w-0">
+            <SectionHeading title="Workspace" />
+            <Card className="divide-y divide-border/70 overflow-hidden">
+              {agencyStats.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="group flex items-center gap-3 px-5 py-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <item.icon className="h-5 w-5 shrink-0 text-accent-foreground" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 text-sm font-medium text-muted-foreground">{item.label}</span>
+                  <span className="text-xl font-bold tabular-nums text-foreground">{noStats ? '—' : item.value}</span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </Link>
+              ))}
+            </Card>
+          </section>
+        </>
+      );
+      default: return FIGURE_PARTS.includes(key) ? <FigurePart part={key} /> : null;
+    }
+  };
+
   return (
     <PageContainer className="animate-fade-in">
       <PageHeader
@@ -491,104 +600,13 @@ export default function DashboardPage() {
         </section>
       )}
 
-      <DashboardFigures shows={parts.shows} refreshKey={refreshKey} className="mb-8" />
-
-      {/* Quick actions: the way into the daily work of this role */}
-      {parts.shows('links') && <nav aria-label="Quick actions" className="mb-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-        {otherActions.map((action) => (
-          <Button key={action.href} variant="outline" className="justify-start px-3 sm:px-4" asChild>
-            <Link href={action.href}>
-              <action.icon className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden="true" />{action.label}
-            </Link>
-          </Button>
-        ))}
-      </nav>}
-
-      {/* Stats grid */}
-      {parts.shows('tokens') && <StatGrid columns={4}>
-        {statCards.map((card) => (
-          <StatCard
-            key={card.label}
-            label={card.label}
-            value={card.value}
-            tone={card.tone}
-            loading={card.loading}
-            hint={card.sub}
-          />
-        ))}
-      </StatGrid>}
-
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Recent generations */}
-        {parts.shows('generations') && <section className={`min-w-0 ${parts.shows('workspace') ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
-          <SectionHeading title="Recent generations" action={<ViewAll href="/dashboard/history" />} />
-          <Card className="overflow-hidden">
-            <LoadingSwap loading={loadingStats} skeleton={<SkeletonList count={4} />}>
-              {() => loadError && recentGenerations.length === 0 ? (
-                <ErrorState title="Could not load recent generations" message={loadError} onRetry={handleRefresh} />
-              ) : recentGenerations.length === 0 ? (
-                <EmptyState
-                  icon={PenLine}
-                  title="No generations yet"
-                  description="Posts, captions and images you generate show up here."
-                  actionLabel="Create your first post"
-                  actionHref="/dashboard/generate"
-                />
-              ) : (
-                <div className="divide-y divide-border/70">
-                  {recentGenerations.map((gen) => {
-                    const pb = PLATFORM_BADGE[gen.platform] ?? PLATFORM_BADGE.general;
-                    return (
-                      <Link
-                        key={gen.id}
-                        href="/dashboard/history"
-                        className="group flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                      >
-                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${pb.bg} ${pb.text}`} aria-hidden="true">
-                          {pb.label || <PenLine className="h-4 w-4" />}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold capitalize text-foreground">
-                            {(gen.generation_type || gen.content_type)?.replace('_', ' ')}
-                            <span className="mx-1.5 font-normal text-muted-foreground">·</span>
-                            <span className="font-normal text-muted-foreground">{gen.platform}</span>
-                          </p>
-                          <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                            <Clock className="h-3 w-3" aria-hidden="true" />
-                            {new Date(gen.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                          </p>
-                        </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </LoadingSwap>
-          </Card>
-        </section>}
-
-        {/* Workspace numbers: admins and managers only */}
-        {parts.shows('workspace') && (
-          <section className={`min-w-0 ${parts.shows('generations') ? '' : 'lg:col-span-3'}`}>
-            <SectionHeading title="Workspace" />
-            <Card className="divide-y divide-border/70 overflow-hidden">
-              {agencyStats.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="group flex items-center gap-3 px-5 py-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                >
-                  <item.icon className="h-5 w-5 shrink-0 text-accent-foreground" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 text-sm font-medium text-muted-foreground">{item.label}</span>
-                  <span className="text-xl font-bold tabular-nums text-foreground">{noStats ? '—' : item.value}</span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                </Link>
-              ))}
-            </Card>
-          </section>
-        )}
-      </div>
+      <FiguresScope shows={parts.shows} refreshKey={refreshKey}>
+        <div className="space-y-6">
+          {parts.parts.filter((part) => parts.shows(part.key)).map((part) => (
+            <div key={part.key} className="min-w-0">{renderPart(part.key)}</div>
+          ))}
+        </div>
+      </FiguresScope>
 
     </PageContainer>
   );

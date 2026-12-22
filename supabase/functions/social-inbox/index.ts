@@ -7,9 +7,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { type InboxItem, type InboxPlatform, type QueueEvent, toItem } from "../_shared/inbox_events.ts";
+import { MFA_REQUIRED, mfaBlocked, tokenAal } from "../_shared/workspace_security.ts";
 import {
   MetaError, metaErrorText, readContact, readMention, readPostLink, readRecent, type ReplyClaim, replyWindowHours, sendReply,
 } from "../_shared/inbox_meta.ts";
+import { notifyInbox } from "../_shared/inbox_notify.ts";
 import { listTemplates, sendWhatsApp, whatsappItem } from "../_shared/inbox_whatsapp.ts";
 import { constantTimeEqual } from "../_shared/publisher.ts";
 import { getValidAccessToken, type SocialAccountRow } from "../_shared/tokens.ts";
@@ -121,7 +123,10 @@ async function handleWhatsApp(db: SupabaseClient, event: EventRow): Promise<void
   const item = whatsappItem(event.payload, event);
   if (!item) return;
   if (item.op === "status") await rpc(db, "save_inbox_status", { p_account_id: event.account_id, p_item: item });
-  else await rpc(db, "save_inbox_item", { p_account_id: event.account_id, p_item: item, p_source: "webhook" });
+  else {
+    const saved = await rpc(db, "save_inbox_item", { p_account_id: event.account_id, p_item: item, p_source: "webhook" });
+    await notifyInbox(db, event.account_id, item, saved);
+  }
 }
 
 async function handleEvent(db: SupabaseClient, event: EventRow, open: () => Promise<Access>): Promise<void> {
@@ -133,6 +138,7 @@ async function handleEvent(db: SupabaseClient, event: EventRow, open: () => Prom
     item = await readMention(item, account.external_id, account.token);
   }
   const saved = await rpc(db, "save_inbox_item", { p_account_id: event.account_id, p_item: item, p_source: "webhook" });
+  await notifyInbox(db, event.account_id, item, saved);
   if (!saved?.needs_contact && !saved?.needs_post) return;
   // The message is safe. A name or link that cannot be read now is asked for again with the next message.
   try {
@@ -293,6 +299,12 @@ Deno.serve(async (req: Request) => {
       p_identifier: `user:${user.id}`, p_function_name: "social-inbox", p_max_requests: 60, p_window_seconds: 60,
     });
     if (rate && !rate.allowed) return json({ error: "Too many requests. Wait a minute." }, 429);
+
+    // A workspace that asks for two-factor answers only a session that passed the code step (ADR-029).
+    const scope = body.action === "send"
+      ? await db.from("inbox_messages").select("workspace_id").eq("id", String(body.message_id ?? "")).maybeSingle()
+      : await db.from("social_accounts").select("workspace_id").eq("id", String(body.account_id ?? "")).maybeSingle();
+    if (await mfaBlocked(db, scope.data?.workspace_id, tokenAal(authorization))) return json({ error: MFA_REQUIRED, code: "mfa_required" }, 403);
 
     if (body.action === "send") return await send(db, user.id, body.message_id);
     if (body.action === "sync") return await sync(db, user.id, body.account_id);

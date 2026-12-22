@@ -45,3 +45,28 @@ verify_jwt = false
 # Open to visitors without a login; limited per visitor and in total.
 [functions.demo-request]
 verify_jwt = false
+
+# The user action "add" checks the JWT in code; the cron job sends x-cron-secret.
+[functions.rss-fetch]
+verify_jwt = false
+
+# Access keys (svk_...) and app tokens (svo_...) are checked in code by mcp_call; there is no Supabase sign-in.
+# The same function serves the sign-in addresses for apps (ADR-035), which must be open to everyone.
+[functions.mcp]
+verify_jwt = false
+
+# Copies a picked file into the library: user calls only. The JWT is also checked in code.
+[functions.media-import]
+verify_jwt = true
+
+# Photo search for the composer: user calls only. The JWT is also checked in code.
+[functions.unsplash-search]
+verify_jwt = true
+
+# Canva sign-in and design export: user calls only (the browser posts the code). The JWT is also checked in code.
+[functions.canva-auth]
+verify_jwt = true
+
+# Place search for Facebook and Instagram posts: user calls only. The JWT is also checked in code.
+[functions.place-search]
+verify_jwt = true

@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs under Deno: deno test --no-check --no-lock --node-modules-dir=manual lib/post-options_test.ts
 import assert from 'node:assert/strict';
 import {
-  appendSaved, altMapFrom, buildAltTexts, buildRecurrence, checkFirstComment, checkSavedCaption, cleanThumbnail,
+  altTextMax, appendSaved, altMapFrom, buildAltTexts, buildRecurrence, checkFirstComment, checkSavedCaption, cleanThumbnail,
   describeRecurrence, repeatInputFrom, thumbnailProblem,
 } from './post-options.ts';
 
@@ -76,4 +76,13 @@ Deno.test('saved captions', () => {
   assert.equal(appendSaved('', '#a', 'hashtag_group'), '#a');
   assert.equal(appendSaved('Hi \n', '#a', 'hashtag_group'), 'Hi\n#a');
   assert.equal(appendSaved('Hi', 'Bye', 'caption'), 'Hi\n\nBye');
+});
+
+Deno.test('alt text limit per network', () => {
+  assert.equal(altTextMax(['bluesky']), 2000);
+  assert.equal(altTextMax(['bluesky', 'instagram']), 1000);
+  assert.equal(altTextMax([]), 1000);
+  const long = 'a'.repeat(1500);
+  assert.equal(buildAltTexts(['x.jpg'], { 'x.jpg': long }, () => false, 2000)[0].length, 1500);
+  assert.equal(buildAltTexts(['x.jpg'], { 'x.jpg': long }, () => false)[0].length, 1000);
 });
