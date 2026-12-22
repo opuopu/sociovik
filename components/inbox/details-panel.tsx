@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { type InboxConversation, KIND_LABELS, safeHttpUrl } from '@/lib/inbox';
 import { platformLabel } from './conversation-list';
+import * as api from './api';
 import { CheckCircle2, ExternalLink, RotateCcw, Star, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -22,6 +24,7 @@ export function DetailsPanel({ conv, members, onChange }: Props) {
   const tags = conv.tags ?? [];
   const post = safeHttpUrl(conv.post_permalink);
   const link = safeHttpUrl(conv.permalink);
+  const avatar = safeHttpUrl(conv.contact_avatar);
 
   const addTag = () => {
     const t = tag.trim().slice(0, 40);
@@ -34,7 +37,13 @@ export function DetailsPanel({ conv, members, onChange }: Props) {
     <div className="space-y-5 p-4">
       <section aria-label="Contact" className="space-y-1">
         <h3 className="text-sm font-semibold text-foreground">Contact</h3>
-        <p className="break-words text-sm text-foreground">{conv.contact_name || 'Unknown'}</p>
+        <div className="flex items-center gap-3 pb-1">
+          {avatar
+            // eslint-disable-next-line @next/next/no-img-element
+            ? <img src={avatar} alt="" className="h-12 w-12 rounded-full object-cover" referrerPolicy="no-referrer" />
+            : <div aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-lg font-bold text-accent-foreground">{(conv.contact_name || conv.contact_handle || '?').slice(0, 1).toUpperCase()}</div>}
+          <p className="min-w-0 break-words text-sm font-medium text-foreground">{conv.contact_name || 'Unknown'}</p>
+        </div>
         {conv.contact_handle && <p className="break-all text-sm text-muted-foreground">{conv.contact_handle}</p>}
         <p className="text-sm text-muted-foreground">{platformLabel(conv.platform)} · {KIND_LABELS[conv.kind] ?? conv.kind}</p>
         {conv.account_name && <p className="text-sm text-muted-foreground">Account: {conv.account_name}</p>}
@@ -71,6 +80,8 @@ export function DetailsPanel({ conv, members, onChange }: Props) {
         </div>
       </section>
 
+      <NoteBox conversationId={conv.id} />
+
       <section className="flex flex-col gap-2">
         <Button variant="outline" onClick={() => onChange({ status: conv.status === 'open' ? 'done' : 'open' })}>
           {conv.status === 'open'
@@ -99,5 +110,42 @@ export function DetailsPanel({ conv, members, onChange }: Props) {
         </section>
       )}
     </div>
+  );
+}
+
+/** A note about the contact, kept with the conversation and seen by the team. */
+function NoteBox({ conversationId }: { conversationId: string }) {
+  const [saved, setSaved] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setSaved(null); setText(''); setError(null);
+    api.getNote(conversationId).then((r) => {
+      if (!live) return;
+      if (r.error) { setError(r.error); setSaved(''); return; }
+      setSaved(r.data ?? ''); setText(r.data ?? '');
+    });
+    return () => { live = false; };
+  }, [conversationId]);
+
+  const save = async () => {
+    setBusy(true); setError(null);
+    const err = await api.setNote(conversationId, text);
+    setBusy(false);
+    if (err) setError(err); else setSaved(text.trim());
+  };
+  const dirty = saved !== null && text.trim() !== saved;
+
+  return (
+    <section className="space-y-2">
+      <label htmlFor="inbox-contact-note" className="text-sm font-semibold text-foreground">Note</label>
+      <Textarea id="inbox-contact-note" value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} disabled={saved === null}
+        placeholder="Write something your team should know" className="min-h-[72px] resize-none" />
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <Button variant="outline" size="sm" onClick={save} pending={busy} disabled={!dirty}>Save note</Button>
+    </section>
   );
 }

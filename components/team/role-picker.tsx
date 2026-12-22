@@ -26,12 +26,14 @@ interface Props {
   permissions: string[];
   onChange: (role: WorkspaceRole, permissions: string[]) => void;
   disabled?: boolean;
+  /** Only these roles are offered. Default: all. */
+  roles?: WorkspaceRole[];
 }
 
-export function RolePicker({ name, role, permissions, onChange, disabled }: Props) {
+export function RolePicker({ name, role, permissions, onChange, disabled, roles }: Props) {
   return (
     <div role="radiogroup" aria-label="Role" className="space-y-2">
-      {ROLE_CARDS.map((card) => {
+      {ROLE_CARDS.filter((card) => !roles || roles.includes(card.role)).map((card) => {
         const selected = card.role === role;
         const options = ROLE_OPTIONS[card.role] ?? [];
         return (

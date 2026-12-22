@@ -66,11 +66,13 @@ interface PostRowProps {
   aside?: React.ReactNode;
   tone?: 'default' | 'danger';
   className?: string;
+  /** Replaces the platform tile, for example a media preview. */
+  thumb?: React.ReactNode;
 }
 
 /** One post row, shared by Scheduled, Published, Failed and Collections. */
 export function PostRow({
-  platform, title, meta, status, children, leading, actions, aside, tone = 'default', className,
+  platform, title, meta, status, children, leading, actions, aside, tone = 'default', className, thumb,
 }: PostRowProps) {
   return (
     <div
@@ -83,7 +85,7 @@ export function PostRow({
       )}
     >
       {leading}
-      <PlatformTile platform={platform} />
+      {thumb ?? <PlatformTile platform={platform} />}
       <div className="min-w-0 flex-1">
         <p className="line-clamp-2 break-words text-sm font-semibold text-foreground">{title}</p>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">

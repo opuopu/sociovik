@@ -61,7 +61,10 @@ export interface InboxFilters {
   accountIds: string[];
   platform: string; // '' = all
   kind: '' | InboxKind;
-  status: 'open' | 'done';
+  /** The type checkboxes. Empty = all three. One entry is sent to the server as `kind`; two are cut in the browser. */
+  kinds: InboxKind[];
+  /** '' = open and done (the Starred tab). */
+  status: 'open' | 'done' | '';
   unread: boolean;
   starred: boolean;
   assignedTo: string; // '' = anyone, otherwise a user id
@@ -69,11 +72,14 @@ export interface InboxFilters {
   search: string;
   from: string; // yyyy-mm-dd
   to: string;
+  sort: 'newest' | 'oldest';
+  /** The chosen inbox (view). Its accounts are in accountIds. */
+  viewId: string;
 }
 
 export const EMPTY_FILTERS: InboxFilters = {
-  accountIds: [], platform: '', kind: '', status: 'open', unread: false, starred: false,
-  assignedTo: '', tag: '', search: '', from: '', to: '',
+  accountIds: [], platform: '', kind: '', kinds: [], status: 'open', unread: false, starred: false,
+  assignedTo: '', tag: '', search: '', from: '', to: '', sort: 'newest', viewId: '',
 };
 
 export const LIST_PAGE = 30;
@@ -82,7 +88,8 @@ export const REFRESH_MS = 15000;
 
 /** The p_filters object of list_inbox_conversations. Empty values are left out. */
 export function filtersToJson(f: InboxFilters): Record<string, unknown> {
-  const out: Record<string, unknown> = { status: f.status };
+  const out: Record<string, unknown> = {};
+  if (f.status) out.status = f.status;
   if (f.accountIds.length) out.account_ids = f.accountIds;
   if (f.platform) out.platform = f.platform;
   if (f.kind) out.kind = f.kind;
@@ -109,12 +116,96 @@ function dayEnd(day: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-/** How many filters besides the open/done switch are set. */
+/** How many filters besides the tab are set. */
 export function activeFilterCount(f: InboxFilters): number {
   return [
-    f.accountIds.length > 0, !!f.platform, !!f.kind, f.unread, f.starred,
+    f.accountIds.length > 0, !!f.platform, !!f.kind || f.kinds.length === 2,
     !!f.assignedTo, !!f.tag.trim(), !!f.search.trim(), !!f.from, !!f.to,
   ].filter(Boolean).length;
+}
+
+// ── Tabs, type checkboxes, sort ───────────────────────────────────────────────
+
+export type InboxTab = 'inbox' | 'unread' | 'starred' | 'done';
+export const INBOX_TABS: { id: InboxTab; label: string }[] = [
+  { id: 'inbox', label: 'Inbox' }, { id: 'unread', label: 'Unread' }, { id: 'starred', label: 'Starred' }, { id: 'done', label: 'Done' },
+];
+export const ALL_KINDS: InboxKind[] = ['comment', 'mention', 'message'];
+
+export function tabOf(f: Pick<InboxFilters, 'status' | 'unread' | 'starred'>): InboxTab {
+  if (f.status === 'done') return 'done';
+  if (f.starred) return 'starred';
+  if (f.unread) return 'unread';
+  return 'inbox';
+}
+
+/** Inbox and Unread show open conversations, Starred shows open and done, Done shows done. */
+export function applyTab<T extends InboxFilters>(f: T, tab: InboxTab): T {
+  return {
+    ...f,
+    status: tab === 'done' ? 'done' : tab === 'starred' ? '' : 'open',
+    unread: tab === 'unread',
+    starred: tab === 'starred',
+  };
+}
+
+/** Checking or unchecking one type. The last checked box cannot be cleared; all three checked is the same as none (all). */
+export function toggleKind(kinds: InboxKind[], kind: InboxKind): InboxKind[] {
+  const current = kinds.length ? kinds : ALL_KINDS;
+  const next = current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind];
+  if (next.length === 0) return kinds;
+  return next.length === ALL_KINDS.length ? [] : ALL_KINDS.filter((k) => next.includes(k));
+}
+
+export function withKinds<T extends InboxFilters>(f: T, kinds: InboxKind[]): T {
+  return { ...f, kinds, kind: kinds.length === 1 ? kinds[0] : '' };
+}
+
+/** What the browser still does after the server answered: the two-type case and the oldest-first order. */
+export function visibleRows<T extends { id: string; kind: InboxKind; last_message_at: string }>(rows: T[], f: Pick<InboxFilters, 'kinds' | 'sort'>): T[] {
+  let out = f.kinds.length === 2 ? rows.filter((r) => f.kinds.includes(r.kind)) : rows;
+  if (f.sort === 'oldest') {
+    out = [...out].sort((a, b) => (a.last_message_at < b.last_message_at ? -1 : a.last_message_at > b.last_message_at ? 1 : a.id < b.id ? -1 : 1));
+  }
+  return out;
+}
+
+/** After a change, may the row stay in the list of the current tab? (Unread rows stay so an opened one does not vanish.) */
+export function staysInTab(c: { status: string; is_starred: boolean }, f: Pick<InboxFilters, 'status' | 'starred'>): boolean {
+  return (!f.status || c.status === f.status) && (!f.starred || c.is_starred);
+}
+
+// ── Inboxes (views, ADR-023) ──────────────────────────────────────────────────
+
+export interface InboxView { id: string; name: string; account_ids: string[]; unread_count: number; can_manage: boolean }
+export interface InboxTag { tag: string; conversation_count: number }
+
+/** A filter value that matches no account, for an inbox whose accounts are gone or not usable by this person. */
+export const NO_ACCOUNT = '00000000-0000-0000-0000-000000000000';
+export const viewAccountIds = (v: Pick<InboxView, 'account_ids'>): string[] => (v.account_ids.length ? v.account_ids : [NO_ACCOUNT]);
+
+/** The line above the name: what kind of item it is and on which account. */
+export function typeLine(c: { kind: InboxKind; account_name: string | null }, fallback = 'your account'): string {
+  const a = c.account_name || fallback;
+  return c.kind === 'message' ? `DM ${a}` : c.kind === 'comment' ? `Commented on ${a}'s post` : `Mentioned ${a}`;
+}
+
+export function networkName(platform: string): string {
+  return platform === 'facebook' ? 'Facebook' : platform === 'instagram' ? 'Instagram' : platform === 'whatsapp' ? 'WhatsApp'
+    : platform ? platform.charAt(0).toUpperCase() + platform.slice(1) : 'the network';
+}
+
+/** Why the reply box is closed, or null. Also covers a window that ended since the list was loaded. */
+export function replyBlockNotice(
+  c: { can_reply: boolean; reply_block_reason: string | null; kind: InboxKind; reply_until: string | null; platform: string },
+  now = Date.now(),
+): string | null {
+  const net = networkName(c.platform);
+  if (!c.can_reply) return c.reply_block_reason || 'You cannot reply to this conversation here.';
+  if (c.kind === 'message' && c.reply_until && Date.parse(c.reply_until) <= now) {
+    return `The ${c.platform === 'whatsapp' ? '24-hour' : '7-day'} reply window has closed. Reply in ${net} instead.`;
+  }
+  return null;
 }
 
 // ── Paging and merging ────────────────────────────────────────────────────────

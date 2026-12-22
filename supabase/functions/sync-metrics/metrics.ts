@@ -94,7 +94,7 @@ export function metaUsage(headers: Headers): ReadError | null {
   return wait > 0 || entries.some(full) ? new ReadError("account_limit", wait) : null;
 }
 
-async function get(r: Reader, url: string, network: "meta" | "google"): Promise<Json> {
+export async function get(r: Reader, url: string, network: "meta" | "google"): Promise<Json> {
   const left = r.deadline - Date.now();
   if (left <= 0) throw new ReadError("temporary");
   let res: Response;

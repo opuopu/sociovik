@@ -95,6 +95,10 @@ function rpc(w: World, name: string, a: Row): unknown {
       if (a.p_status === "released") w.log.delete(a.p_id);
       else w.log.get(a.p_id)!.status = a.p_status;
       return null;
+    case "queue_approval_reminders":
+      return 0;
+    case "claim_notification_batches":
+      return [];
   }
   throw new Error(`unknown rpc ${name}`);
 }

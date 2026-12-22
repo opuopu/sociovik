@@ -1,32 +1,41 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace, useInvitations, updateMember, removeMember } from '@/lib/workspace-context';
-import { supabase } from '@/lib/supabase';
 import { useToast } from '@/hooks/use-toast';
 import { RouteGuard } from '@/components/route-guard';
 import { useEmailConnected } from '@/lib/email';
-import { ROLE_LABELS, ROLE_COLORS, roleLabel } from '@/lib/permissions';
+import { ROLE_COLORS, roleLabel } from '@/lib/permissions';
 import { PERMISSION_LABELS, type MemberPermission } from '@/lib/team-access';
+import {
+  listWorkspaceUsers, nextSort, ariaSort, type SortState, type UserSort, type WorkspaceUser,
+} from '@/lib/org-users';
+import { pageCount, rangeLabel } from '@/lib/account-list';
 import { InviteDialog } from '@/components/team/invite-dialog';
-import { ChangeRoleDialog, AssignAccountsDialog, type TeamMemberRef } from '@/components/team/member-dialogs';
+import { EditUserDialog, type TeamMemberRef } from '@/components/team/member-dialogs';
 import { roleNeedsAccounts } from '@/components/team/role-picker';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
-  Users, Plus, Search, MoreHorizontal, UserX, RefreshCw, CheckCircle2, UserCog, FolderKanban,
+  Users, Plus, Search, MoreHorizontal, UserX, RefreshCw, CheckCircle2, UserCog, ChevronDown, ChevronLeft, ChevronRight,
+  ArrowDown, ArrowUp, ArrowUpDown,
 } from 'lucide-react';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
-import { EmptyState } from '@/components/ux/states';
+import { EmptyState, ErrorState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
@@ -34,282 +43,338 @@ import { StatCard } from '@/components/ux/stat-card';
 import { StatGrid } from '@/components/ux/stat-grid';
 import type { WorkspaceRole } from '@/lib/workspace-context';
 
-const STATUS_VARIANTS = {
-  active: 'success',
-  suspended: 'destructive',
-  pending: 'warning',
-} as const;
+const PAGE = 50;
+const ALL = 'all';
+const STATUS_VARIANTS = { active: 'success', suspended: 'destructive', pending: 'warning' } as const;
+const STATUS_TEXT = { active: 'Active', suspended: 'Suspended', pending: 'Pending' } as const;
+const ROLE_FILTERS: { value: string; label: string; roles: string[] }[] = [
+  { value: 'team', label: 'All team members', roles: ['owner', 'admin', 'manager', 'content_creator'] },
+  { value: 'owner', label: 'Admin with billing', roles: ['owner'] },
+  { value: 'admin', label: 'Admins', roles: ['admin'] },
+  { value: 'manager', label: 'Managers', roles: ['manager'] },
+  { value: 'content_creator', label: 'Content schedulers', roles: ['content_creator'] },
+  { value: 'client', label: 'Clients', roles: ['client'] },
+];
+const STAT_ROLES: { role: WorkspaceRole; label: string }[] = [
+  { role: 'admin', label: 'Admins' }, { role: 'manager', label: 'Managers' },
+  { role: 'content_creator', label: 'Content schedulers' }, { role: 'client', label: 'Clients' },
+];
+const DESC_FIRST: UserSort[] = ['accounts', 'joined'];
 
-interface Member {
-  id: string;
-  workspace_id: string;
-  user_id: string;
-  role: WorkspaceRole;
-  status: 'active' | 'suspended' | 'pending';
-  invite_email: string | null;
-  joined_at: string;
-  permissions?: string[];
-  profile?: {
-    full_name: string | null;
-    email: string | null;
-    avatar_url: string | null;
-  } | null;
+const displayName = (u: WorkspaceUser) => u.name ?? u.email ?? (u.status === 'pending' ? 'Pending user' : 'Team member');
+const initials = (u: WorkspaceUser) => {
+  const n = u.name ?? u.email ?? '?';
+  return n.split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join('').toUpperCase().slice(0, 2) || '?';
+};
+const dateText = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function RoleBadge({ user }: { user: WorkspaceUser }) {
+  const role = (user.is_owner ? 'admin' : user.role) as WorkspaceRole;
+  const c = ROLE_COLORS[role];
+  return <Badge variant="outline" className={`${c.bg} ${c.text} ${c.border}`}>{roleLabel(role, user.is_owner)}</Badge>;
 }
 
 function TeamPageInner() {
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const { workspace, canDo } = useWorkspace();
   const { toast } = useToast();
-  const [members, setMembers] = useState<Member[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [roleMember, setRoleMember] = useState<TeamMemberRef | null>(null);
-  const [accessMember, setAccessMember] = useState<TeamMemberRef | null>(null);
   const emailConnected = useEmailConnected();
-  const [actionMemberId, setActionMemberId] = useState<string | null>(null);
-  const [confirmMember, setConfirmMember] = useState<Member | null>(null);
-  const [removing, setRemoving] = useState(false);
-
   const canManage = canDo('manage_members');
   const invitations = useInvitations(workspace?.id, canManage);
 
-  const loadMembers = async () => {
+  const [searchText, setSearchText] = useState('');
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState(ALL);
+  const [sort, setSort] = useState<SortState<UserSort>>({ key: 'role', desc: false });
+  const [page, setPage] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [users, setUsers] = useState<WorkspaceUser[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [stats, setStats] = useState<Record<string, number> | null>(null);
+
+  const [inviteKind, setInviteKind] = useState<'team' | 'client' | null>(null);
+  const [editUser, setEditUser] = useState<TeamMemberRef | null>(null);
+  const [confirmUser, setConfirmUser] = useState<WorkspaceUser | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const requestId = useRef(0);
+
+  // Debounce the search box.
+  useEffect(() => {
+    const t = setTimeout(() => setSearch((prev) => { if (prev !== searchText) setPage(0); return searchText; }), 300);
+    return () => clearTimeout(t);
+  }, [searchText]);
+
+  const roles = useMemo(() => ROLE_FILTERS.find((f) => f.value === roleFilter)?.roles ?? [], [roleFilter]);
+
+  useEffect(() => {
     if (!workspace) return;
-    const { data, error } = await supabase
-      .from('workspace_members')
-      .select('*')
-      .eq('workspace_id', workspace.id)
-      .order('joined_at', { ascending: false });
+    const id = ++requestId.current;
+    setLoading(true);
+    listWorkspaceUsers(workspace.id, { search, roles }, sort, PAGE, page * PAGE)
+      .then((res) => {
+        if (id !== requestId.current) return;
+        setError(res.error);
+        if (!res.error) { setUsers(res.users); setTotal(res.total); }
+      })
+      .catch((e: any) => { if (id === requestId.current) setError(e?.message ?? 'Request failed'); })
+      .finally(() => { if (id === requestId.current) setLoading(false); });
+  }, [workspace, search, roles, sort, page, reloadKey]);
 
-    if (error || !data) {
-      showError('Could not load members', error?.message ?? 'Unknown error');
-      setMembers([]);
-      setLoading(false);
-      return;
-    }
+  // Number of people per role, counted in the database.
+  useEffect(() => {
+    if (!workspace) return;
+    let live = true;
+    Promise.all(STAT_ROLES.map((s) => listWorkspaceUsers(workspace.id, { roles: s.role === 'admin' ? ['owner', 'admin'] : [s.role] }, { key: 'name', desc: false }, 1, 0)))
+      .then((res) => {
+        if (!live || res.some((r) => r.error)) return;
+        setStats(Object.fromEntries(STAT_ROLES.map((s, i) => [s.role, res[i].total])));
+      }).catch(() => {});
+    return () => { live = false; };
+  }, [workspace, reloadKey]);
 
-    // Fetch profiles for each member
-    const userIds = data.map((m: any) => m.user_id).filter(Boolean);
-    const { data: profiles } = await supabase
-      .rpc('get_teammate_profiles', { p_user_ids: userIds });
+  const reload = () => { setReloadKey((k) => k + 1); invitations.reload(); };
+  const sortBy = (key: UserSort) => { setPage(0); setSort((cur) => nextSort(cur, key, DESC_FIRST)); };
 
-    const profileMap = Object.fromEntries((profiles ?? []).map((p: any) => [p.id, p]));
+  const showError = (title: string, description: string) => toast({ title, description, variant: 'destructive' });
 
-    setMembers(
-      data.map((m: any) => ({
-        ...m,
-        profile: profileMap[m.user_id] ?? null,
-      }))
-    );
-    setLoading(false);
-  };
-
-  useEffect(() => { loadMembers(); }, [workspace]);
-
-  const showError = (title: string, description: string) =>
-    toast({ title, description, variant: 'destructive' });
-
-  const handleCancelInvite = async (id: string) => {
-    const error = await invitations.cancel(id);
-    if (error) showError('Could not cancel the invitation', error);
-    else toast({ title: 'Invitation cancelled', variant: 'success' });
-  };
-
-  const handleSuspend = async (memberId: string, current: string) => {
-    const error = await updateMember(memberId, { status: current === 'active' ? 'suspended' : 'active' });
-    if (error) showError('Could not change the member status', error);
-    setActionMemberId(null);
-    loadMembers();
-  };
-
-  const handleRemove = async (memberId: string) => {
-    const error = await removeMember(memberId);
-    if (error) showError('Could not remove the member', error);
-    setActionMemberId(null);
-    loadMembers();
+  const handleSuspend = async (u: WorkspaceUser) => {
+    if (!u.member_id) return;
+    const err = await updateMember(u.member_id, { status: u.status === 'active' ? 'suspended' : 'active' });
+    if (err) showError('Could not change the status', err);
+    else toast({ title: u.status === 'active' ? 'User suspended' : 'User reinstated', variant: 'success' });
+    reload();
   };
 
   const confirmRemove = async () => {
-    if (!confirmMember || removing) return;
+    if (!confirmUser?.member_id || removing) return;
     setRemoving(true);
-    try {
-      await handleRemove(confirmMember.id);
-    } finally {
-      setRemoving(false);
-      setConfirmMember(null);
-    }
+    const err = await removeMember(confirmUser.member_id);
+    setRemoving(false);
+    setConfirmUser(null);
+    if (err) showError('Could not remove the user', err);
+    else toast({ title: 'User removed', variant: 'success' });
+    reload();
   };
 
-  const refMember = (m: Member): TeamMemberRef => ({
-    user_id: m.user_id,
-    role: m.role,
-    permissions: m.permissions ?? [],
-    name: m.profile?.full_name ?? m.profile?.email ?? m.invite_email ?? 'Team member',
+  const handleCancelInvite = async (id: string) => {
+    const err = await invitations.cancel(id);
+    if (err) showError('Could not cancel the invitation', err);
+    else toast({ title: 'Invitation cancelled', variant: 'success' });
+  };
+
+  const refUser = (u: WorkspaceUser): TeamMemberRef => ({
+    user_id: u.user_id as string, role: u.role as WorkspaceRole, permissions: u.permissions ?? [], name: displayName(u),
   });
 
-  const filtered = members.filter((m) => {
-    const name = m.profile?.full_name ?? m.invite_email ?? '';
-    return name.toLowerCase().includes(search.toLowerCase());
-  });
+  const canAct = (u: WorkspaceUser) => canManage && !u.is_owner && u.user_id !== user?.id && !!u.member_id;
+  const pages = pageCount(total, PAGE);
+
+  const options = (u: WorkspaceUser) => (
+    !u.is_owner && roleNeedsAccounts(u.role as WorkspaceRole) && (u.permissions ?? []).length > 0 ? (
+      <p className="mt-1 max-w-[16rem] truncate text-xs text-muted-foreground">
+        {(u.permissions ?? []).map((p) => PERMISSION_LABELS[p as MemberPermission]?.split(':')[0] ?? p).join(', ')}
+      </p>
+    ) : null
+  );
+
+  const identity = (u: WorkspaceUser) => (
+    <div className="flex min-w-0 items-center gap-3">
+      <Avatar className="h-10 w-10 shrink-0">
+        <AvatarImage src={u.avatar_url || undefined} alt="" referrerPolicy="no-referrer" className="object-cover" />
+        <AvatarFallback className="bg-accent text-sm font-semibold text-accent-foreground">{initials(u)}</AvatarFallback>
+      </Avatar>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-foreground">
+          {displayName(u)}
+          {u.user_id === user?.id && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
+        </p>
+        {u.name && u.email && <p className="truncate text-xs text-muted-foreground">{u.email}</p>}
+      </div>
+    </div>
+  );
+
+  // The own row and the billing owner can be opened, but their role stays locked.
+  const canOpenLocked = (u: WorkspaceUser) => canManage && !canAct(u) && u.status !== 'pending' && !!u.user_id && (u.is_owner || u.user_id === user?.id);
+
+  const actions = (u: WorkspaceUser) => canOpenLocked(u) ? (
+    <Button variant="ghost" size="sm" aria-label={`Edit ${displayName(u)}`}
+      onClick={() => setEditUser({ ...refUser(u), role: 'admin', lockRole: true })}>
+      <UserCog className="mr-1.5 h-4 w-4" aria-hidden="true" />Edit
+    </Button>
+  ) : canAct(u) ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={`Actions for ${displayName(u)}`}><MoreHorizontal className="h-5 w-5" /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        {u.status !== 'pending' && (
+          <DropdownMenuItem onSelect={() => setEditUser(refUser(u))}><UserCog className="mr-2 h-4 w-4" />Edit user</DropdownMenuItem>
+        )}
+        {u.status !== 'pending' && (
+          <DropdownMenuItem onSelect={() => handleSuspend(u)}>
+            {u.status === 'active' ? <><UserX className="mr-2 h-4 w-4" />Suspend</> : <><CheckCircle2 className="mr-2 h-4 w-4" />Reinstate</>}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setConfirmUser(u)}>
+          <UserX className="mr-2 h-4 w-4" />Remove
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : <span className="inline-block w-10" aria-hidden="true" />;
+
+  const sortHead = (key: UserSort, label: string, className?: string) => (
+    <TableHead className={className} aria-sort={ariaSort(sort, key)}>
+      <button type="button" onClick={() => sortBy(key)} className="-ml-1 inline-flex min-h-8 items-center gap-1 rounded px-1 font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {label}
+        {sort.key !== key ? <ArrowUpDown className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />
+          : sort.desc ? <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />}
+      </button>
+    </TableHead>
+  );
+
+  const accountsText = (u: WorkspaceUser) => (u.role === 'owner' || u.role === 'admin' ? `All (${u.account_count.toLocaleString('en-IN')})` : u.account_count.toLocaleString('en-IN'));
 
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Team"
-        description="Manage your workspace members, roles and permissions."
+        title="Users"
+        description="Team members and clients of this workspace, their roles and accounts."
         actions={canManage && (
-          <Button onClick={() => setInviteOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" /> Invite Member
-          </Button>
+          <div className="flex">
+            <Button className="rounded-r-none" onClick={() => setInviteKind('team')}>
+              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />Invite user
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button className="rounded-l-none border-l border-primary-foreground/30 px-2.5" aria-label="Choose who to invite">
+                  <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onSelect={() => setInviteKind('team')}>
+                  <span><span className="block font-medium">Team member</span><span className="block text-xs text-muted-foreground">Admin, manager or content scheduler</span></span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setInviteKind('client')}>
+                  <span><span className="block font-medium">Client</span><span className="block text-xs text-muted-foreground">Sees and approves their posts</span></span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         )}
       />
 
-      {/* Stats */}
       <StatGrid columns={4} className="mb-6">
-        {(['admin','manager','content_creator','client'] as WorkspaceRole[]).map((r) => {
-          const count = members.filter((m) => m.role === r && m.status === 'active').length;
-          return <StatCard key={r} label={ROLE_LABELS[r]} value={count} loading={loading} />;
-        })}
+        {STAT_ROLES.map((s) => <StatCard key={s.role} label={s.label} value={stats?.[s.role] ?? 0} loading={!stats} />)}
       </StatGrid>
 
-      {/* Search */}
-      <div className="mb-6 flex items-center gap-3">
-        <div className="relative flex-1 sm:max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            placeholder="Search members..."
-            aria-label="Search members"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
+      {/* Search, filter, sort */}
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative w-full sm:max-w-sm sm:flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input placeholder="Search by name or email" aria-label="Search users" value={searchText}
+            onChange={(e) => setSearchText(e.target.value)} className="h-10 pl-9" />
         </div>
-        <Button variant="outline" size="icon" aria-label="Refresh" title="Refresh" onClick={() => { loadMembers(); invitations.reload(); }}>
+        <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v); setPage(0); }}>
+          <SelectTrigger aria-label="Filter by role" className="h-10 w-full sm:w-52"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>All roles</SelectItem>
+            {ROLE_FILTERS.map((f) => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={`${sort.key}:${sort.desc ? 'desc' : 'asc'}`} onValueChange={(v) => { const [k, d] = v.split(':'); setPage(0); setSort({ key: k as UserSort, desc: d === 'desc' }); }}>
+          <SelectTrigger aria-label="Sort users" className="h-10 w-full sm:w-48 md:hidden"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="role:asc">Role</SelectItem>
+            <SelectItem value="name:asc">Name, A to Z</SelectItem>
+            <SelectItem value="name:desc">Name, Z to A</SelectItem>
+            <SelectItem value="accounts:desc">Most accounts</SelectItem>
+            <SelectItem value="joined:desc">Newest</SelectItem>
+            <SelectItem value="joined:asc">Oldest</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button variant="outline" size="icon" aria-label="Refresh" title="Refresh" onClick={reload}>
           <RefreshCw className="h-4 w-4" />
         </Button>
       </div>
 
-      {/* Members table */}
-      <Card>
-        <CardContent className="p-0">
-          <LoadingSwap loading={loading} skeleton={<div role="status" aria-label="Loading members"><SkeletonList /></div>}>
-          {filtered.length === 0 ? (
-            <EmptyState
-              icon={Users}
-              title="No team members found."
-              actionLabel={canManage ? 'Invite first member' : undefined}
-              onAction={() => setInviteOpen(true)}
-            />
-          ) : (
-            <MotionList as="ul" className="divide-y divide-border/70">
-              {filtered.map((member) => {
-                const initials = member.profile?.full_name
-                  ? member.profile.full_name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
-                  : (member.invite_email?.[0] ?? '?').toUpperCase();
-                const rColors = ROLE_COLORS[member.role];
-                const isCurrentUser = member.user_id === user?.id;
-                const isOwnerRow = member.user_id === workspace?.owner_id;
-                const isOpen = actionMemberId === member.id;
-
-                return (
-                  <li key={member.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 transition-colors hover:bg-muted/50 sm:px-6">
-                    <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
-                      <Avatar className="h-10 w-10 flex-shrink-0">
-                        <AvatarFallback className="bg-accent text-sm font-semibold text-accent-foreground">{initials}</AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {member.profile?.full_name ?? member.invite_email ?? (member.status === 'pending' ? 'Pending User' : 'Team member')}
-                          {isCurrentUser && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">{member.profile?.email ?? member.invite_email ?? '—'}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
-                      <div className="sm:w-44">
-                        <Badge variant="outline" className={`${rColors.bg} ${rColors.text} ${rColors.border}`}>
-                          {roleLabel(member.role, isOwnerRow)}
-                        </Badge>
-                        {!isOwnerRow && roleNeedsAccounts(member.role) && (member.permissions ?? []).length > 0 && (
-                          <p className="mt-1 truncate text-xs text-muted-foreground">
-                            {(member.permissions ?? []).map((p) => PERMISSION_LABELS[p as MemberPermission]?.split(':')[0] ?? p).join(', ')}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="sm:w-24">
-                        <Badge variant={STATUS_VARIANTS[member.status]} className="capitalize">{member.status}</Badge>
-                      </div>
-
-                      <span className="hidden w-24 text-right text-xs text-muted-foreground sm:block">
-                        {new Date(member.joined_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      </span>
-
-                      {canManage && (isCurrentUser || isOwnerRow) && <span className="hidden w-10 sm:block" aria-hidden="true" />}
-                      {canManage && !isCurrentUser && !isOwnerRow && (
-                        <div className="relative">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Member actions"
-                            aria-expanded={isOpen}
-                            onClick={() => setActionMemberId(isOpen ? null : member.id)}
-                          >
-                            <MoreHorizontal className="h-5 w-5" />
-                          </Button>
-                          {isOpen && (
-                            <div
-                              role="menu"
-                              onKeyDown={(e) => { if (e.key === 'Escape') setActionMemberId(null); }}
-                              className="absolute right-0 top-full z-20 mt-1 w-56 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-float animate-scale-in"
-                            >
-                              <button
-                                role="menuitem"
-                                autoFocus
-                                onClick={() => { setActionMemberId(null); setRoleMember(refMember(member)); }}
-                                className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors hover:bg-accent"
-                              >
-                                <UserCog className="h-4 w-4" /> Change role and options
-                              </button>
-                              {roleNeedsAccounts(member.role) && (
-                                <button
-                                  role="menuitem"
-                                  onClick={() => { setActionMemberId(null); setAccessMember(refMember(member)); }}
-                                  className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors hover:bg-accent"
-                                >
-                                  <FolderKanban className="h-4 w-4" /> Assign accounts
-                                </button>
-                              )}
-                              <button
-                                role="menuitem"
-                                onClick={() => handleSuspend(member.id, member.status)}
-                                className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors hover:bg-accent"
-                              >
-                                {member.status === 'active' ? <UserX className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
-                                {member.status === 'active' ? 'Suspend' : 'Reinstate'}
-                              </button>
-                              <button
-                                role="menuitem"
-                                onClick={() => { setActionMemberId(null); setConfirmMember(member); }}
-                                className="flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-destructive transition-colors hover:bg-destructive-soft"
-                              >
-                                <UserX className="h-4 w-4" /> Remove
-                              </button>
-                            </div>
-                          )}
+      {error && users.length === 0 ? (
+        <ErrorState title="Users could not be loaded" message={error} onRetry={reload} />
+      ) : (
+        <Card>
+          <CardContent className="p-0">
+            <LoadingSwap loading={loading && users.length === 0} skeleton={<div role="status" aria-label="Loading users"><SkeletonList /></div>}>
+              {users.length === 0 ? (
+                <EmptyState icon={Users} title={search || roleFilter !== ALL ? 'Nobody matches.' : 'No users yet.'}
+                  actionLabel={canManage && !search && roleFilter === ALL ? 'Invite user' : undefined}
+                  onAction={() => setInviteKind('team')} />
+              ) : (
+                <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'} aria-busy={loading}>
+                  {/* Desktop table */}
+                  <div className="hidden overflow-x-auto md:block">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          {sortHead('name', 'User')}
+                          {sortHead('role', 'Role')}
+                          {sortHead('accounts', 'Accounts')}
+                          {sortHead('status', 'Status')}
+                          {sortHead('joined', 'Joined')}
+                          <TableHead><span className="sr-only">Actions</span></TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {users.map((u) => (
+                          <TableRow key={u.member_id ?? u.user_id ?? u.email}>
+                            <TableCell className="max-w-[20rem]">{identity(u)}</TableCell>
+                            <TableCell><RoleBadge user={u} />{options(u)}</TableCell>
+                            <TableCell className="tabular-nums">{accountsText(u)}</TableCell>
+                            <TableCell><Badge variant={STATUS_VARIANTS[u.status]}>{STATUS_TEXT[u.status]}</Badge></TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{dateText(u.joined_at)}</TableCell>
+                            <TableCell className="text-right">{actions(u)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  {/* Phone cards */}
+                  <MotionList as="ul" className="divide-y divide-border/70 md:hidden">
+                    {users.map((u) => (
+                      <li key={u.member_id ?? u.user_id ?? u.email} className="flex items-start gap-3 px-4 py-4">
+                        <div className="min-w-0 flex-1">
+                          {identity(u)}
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                            <RoleBadge user={u} />
+                            <Badge variant={STATUS_VARIANTS[u.status]}>{STATUS_TEXT[u.status]}</Badge>
+                            <span>{accountsText(u)} accounts</span>
+                          </div>
+                          {options(u)}
                         </div>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </MotionList>
-          )}
-          </LoadingSwap>
-        </CardContent>
-      </Card>
+                        {actions(u)}
+                      </li>
+                    ))}
+                  </MotionList>
+                </div>
+              )}
+            </LoadingSwap>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Paging */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span className="text-muted-foreground" aria-live="polite">{rangeLabel(page * PAGE, users.length, total).replace('accounts', 'users')}</span>
+        {total > PAGE && (
+          <div className="flex items-center gap-2">
+            <span className="text-muted-foreground">Page {page + 1} of {pages}</span>
+            <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Previous page"><ChevronLeft className="h-4 w-4" /></Button>
+            <Button variant="outline" size="sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} aria-label="Next page"><ChevronRight className="h-4 w-4" /></Button>
+          </div>
+        )}
+      </div>
 
       {/* Pending invitations */}
       {canManage && (invitations.error || invitations.invitations.length > 0) && (
@@ -330,15 +395,11 @@ function TeamPageInner() {
                       <div className="min-w-0 flex-1 basis-52">
                         <p className="truncate text-sm font-semibold text-foreground">{inv.invite_email}</p>
                         <p className={`text-xs ${expired ? 'text-destructive' : 'text-muted-foreground'}`}>
-                          {expired ? 'Expired' : 'Expires'} {new Date(inv.expires_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          {expired ? 'Expired' : 'Expires'} {dateText(inv.expires_at)}
                         </p>
                       </div>
-                      <Badge variant="outline" className={`${colors.bg} ${colors.text} ${colors.border}`}>
-                        {roleLabel(inv.role)}
-                      </Badge>
-                      <Button variant="outline" onClick={() => handleCancelInvite(inv.id)}>
-                        Cancel
-                      </Button>
+                      <Badge variant="outline" className={`${colors.bg} ${colors.text} ${colors.border}`}>{roleLabel(inv.role)}</Badge>
+                      <Button variant="outline" onClick={() => handleCancelInvite(inv.id)}>Cancel</Button>
                     </li>
                   );
                 })}
@@ -348,22 +409,19 @@ function TeamPageInner() {
         </Card>
       )}
 
-      <AlertDialog open={confirmMember !== null} onOpenChange={(open) => { if (!open && !removing) setConfirmMember(null); }}>
+      <AlertDialog open={confirmUser !== null} onOpenChange={(open) => { if (!open && !removing) setConfirmUser(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove this member?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {confirmUser ? displayName(confirmUser) : 'this user'}?</AlertDialogTitle>
             <AlertDialogDescription className="break-words">
-              {confirmMember?.profile?.full_name ?? confirmMember?.profile?.email ?? confirmMember?.invite_email ?? 'This person'} will lose access to this workspace.
+              They lose access to this workspace and its accounts at once. Their posts stay. You can invite them again later.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => { e.preventDefault(); confirmRemove(); }}
-              disabled={removing}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive-hover"
-            >
-              {removing ? 'Removing...' : 'Remove member'}
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); confirmRemove(); }} disabled={removing}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive-hover">
+              {removing ? 'Removing...' : 'Remove user'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -371,15 +429,9 @@ function TeamPageInner() {
 
       {workspace && (
         <>
-          <InviteDialog
-            open={inviteOpen}
-            onOpenChange={setInviteOpen}
-            workspaceId={workspace.id}
-            emailConnected={emailConnected}
-            invite={invitations.invite}
-          />
-          <ChangeRoleDialog member={roleMember} workspaceId={workspace.id} onClose={() => setRoleMember(null)} onSaved={loadMembers} />
-          <AssignAccountsDialog member={accessMember} workspaceId={workspace.id} onClose={() => setAccessMember(null)} onSaved={loadMembers} />
+          <InviteDialog open={inviteKind !== null} onOpenChange={(o) => { if (!o) { setInviteKind(null); reload(); } }}
+            kind={inviteKind ?? 'team'} workspaceId={workspace.id} emailConnected={emailConnected} invite={invitations.invite} />
+          <EditUserDialog member={editUser} workspaceId={workspace.id} onClose={() => setEditUser(null)} onSaved={reload} />
         </>
       )}
     </PageContainer>

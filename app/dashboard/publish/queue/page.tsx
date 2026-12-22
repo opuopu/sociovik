@@ -17,17 +17,21 @@ import { MotionList } from '@/components/ux/motion-list';
 import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
 import { AccountPicker } from '@/components/publish/account-picker';
 import { useNeedsApproval } from '@/components/publish/use-approval';
+import { RequeueCard } from '@/components/publish/requeue-card';
 import { listAllWorkspaceAccounts, submitPostsForApproval } from '@/lib/team-access';
 import { APPROVAL_NOTICE } from '@/lib/compose-plan';
 import {
   AlignLeft, Plus, Trash2, ChevronUp, ChevronDown, Clock,
   Play, Pause,
 } from 'lucide-react';
+import { useLocalisation } from '@/lib/use-localisation';
+import { formatStamp } from '@/lib/localisation';
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const DAY_LABELS: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 
 export default function QueuePage() {
+  const loc = useLocalisation();
   const { user } = useAuth();
   const { workspace } = useWorkspace();
   const { toast } = useToast();
@@ -196,9 +200,9 @@ export default function QueuePage() {
       if (submitError) {
         toast({ title: 'Added to the queue as a draft, not sent for approval', description: `${submitError} The draft is kept. Open Drafts and select Send for approval.`, variant: 'destructive' });
       } else if (approval.needs) {
-        toast({ title: 'Sent for approval', variant: 'success', description: `${APPROVAL_NOTICE} Wanted time: ${slot.toLocaleString('en-IN')}` });
+        toast({ title: 'Sent for approval', variant: 'success', description: `${APPROVAL_NOTICE} Wanted time: ${formatStamp(slot, loc)}` });
       } else {
-        toast({ title: 'Post added to queue', variant: 'success', description: `Scheduled for ${slot.toLocaleString('en-IN')}` });
+        toast({ title: 'Post added to queue', variant: 'success', description: `Scheduled for ${formatStamp(slot, loc)}` });
       }
     } finally {
       setSaving(false);
@@ -266,6 +270,8 @@ export default function QueuePage() {
           </Button>
         }
       />
+
+      <RequeueCard />
 
       {loading ? (
         <PostListLoading />
@@ -360,7 +366,7 @@ export default function QueuePage() {
                               <>
                                 {' · '}
                                 <Clock className="mr-1 inline h-3 w-3 align-[-1px]" aria-hidden="true" />
-                                {new Date(item.scheduled_for).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                {formatStamp(item.scheduled_for, loc)}
                               </>
                             )}
                           </>

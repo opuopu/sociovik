@@ -15,6 +15,9 @@ import { PageHeader } from '@/components/ux/page-header';
 import { startRouteProgress } from '@/components/ux/route-progress';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { cleanTotpCode, mfaErrorMessage, qrImageSrc, unverifiedTotpFactors, verifiedTotpFactor } from '@/lib/mfa';
+import { LocalisationSection } from '@/components/settings/localisation-section';
+import { NotificationsLink } from '@/components/settings/notifications-link';
+import { AiToolsLink } from '@/components/settings/ai-tools-link';
 import { User, Lock, Shield, ShieldCheck } from 'lucide-react';
 
 function CodeInput({ id, value, onChange, describedBy }: { id: string; value: string; onChange: (v: string) => void; describedBy?: string }) {
@@ -143,7 +146,7 @@ function TwoFactorSection() {
   };
 
   return (
-    <section className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-6">
+    <section id="two-factor" className="grid scroll-mt-20 grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-6">
       <h2 className="flex items-center gap-2.5 self-start text-lg font-semibold leading-snug lg:pt-6">
         <ShieldCheck className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Two-factor authentication
       </h2>
@@ -318,6 +321,10 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       </section>
+
+      <LocalisationSection />
+      <NotificationsLink />
+      <AiToolsLink />
 
       {/* Password section */}
       <section className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:gap-6">

@@ -138,18 +138,19 @@ const SIZE_LIMITS: Record<string, { image?: number; video?: number }> = {
   twitter: { video: 512 },
   linkedin: { video: 500 },
   telegram: { image: 10, video: 50 },
+  bluesky: { image: 1, video: 50 },
 };
 /** Videos for these networks pass through our server, which has a time limit. */
 const SENT_BY_SERVER = ['youtube', 'tiktok', 'twitter', 'linkedin'];
 const SLOW_VIDEO_MB = 200;
-const MAX_ITEMS: Record<string, number> = { instagram: 10, telegram: 10, linkedin: 20, twitter: 20 };
+const MAX_ITEMS: Record<string, number> = { instagram: 10, telegram: 10, linkedin: 20, twitter: 20, bluesky: 4 };
 const SINGLE_FILE = ['threads', 'pinterest', 'tiktok', 'youtube'];
-const NO_MIXING = ['facebook', 'linkedin', 'twitter'];
+const NO_MIXING = ['facebook', 'linkedin', 'twitter', 'bluesky'];
 const TELEGRAM_CAPTION_LIMIT = 1024;
 
 const NAMES: Record<string, string> = {
   instagram: 'Instagram', facebook: 'Facebook', twitter: 'X', linkedin: 'LinkedIn', threads: 'Threads',
-  pinterest: 'Pinterest', tiktok: 'TikTok', youtube: 'YouTube', telegram: 'Telegram',
+  bluesky: 'Bluesky', pinterest: 'Pinterest', tiktok: 'TikTok', youtube: 'YouTube', telegram: 'Telegram',
 };
 
 /**
@@ -202,6 +203,7 @@ export function mediaProblems(
       if (SENT_BY_SERVER.includes(platform) && videos.some((m) => (m.sizeBytes ?? 0) > SLOW_VIDEO_MB * MB)) {
         warnings.push(`Videos over ${SLOW_VIDEO_MB} MB may take too long to send to ${name}. If the post fails, use a smaller file.`);
       }
+      if (platform === 'bluesky' && videos.length > 1) blocking.push('Bluesky allows only one video per post.');
       if (platform === 'twitter') {
         if (videos.length > 1) blocking.push('X allows only one video per post.');
         if (gifs.length > 1) blocking.push('X allows only one GIF per post.');

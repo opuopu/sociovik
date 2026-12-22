@@ -29,6 +29,13 @@ export type RepeatResult = { ok: true; value: Recurrence | null } | { ok: false;
 export const FIRST_COMMENT_MAX = 2200;
 export const LINKEDIN_COMMENT_MAX = 1250;
 export const ALT_TEXT_MAX = 1000;
+/** Alt text limit per network. Networks not listed use ALT_TEXT_MAX. */
+export const ALT_TEXT_MAX_BY_NETWORK: Record<string, number> = { bluesky: 2000 };
+/** The limit for a post: the strictest of the chosen networks, since one alt text goes to all of them. */
+export function altTextMax(platforms: string[]): number {
+  const limits = platforms.map((p) => ALT_TEXT_MAX_BY_NETWORK[p] ?? ALT_TEXT_MAX);
+  return limits.length ? Math.min(...limits) : ALT_TEXT_MAX;
+}
 export const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
 export const SAVED_NAME_MAX = 100;
 export const SAVED_TEXT_MAX = 5000;
@@ -117,8 +124,8 @@ export function checkFirstComment(text: string, platforms: string[]): CommentChe
 }
 
 /** Alt texts in the order of the media; '' where there is none or the item is a video. All empty gives []. */
-export function buildAltTexts(urls: string[], byUrl: Record<string, string>, isVideo: (u: string) => boolean): string[] {
-  const out = urls.map((u) => (isVideo(u) ? '' : (byUrl[u] ?? '').trim().slice(0, ALT_TEXT_MAX)));
+export function buildAltTexts(urls: string[], byUrl: Record<string, string>, isVideo: (u: string) => boolean, max: number = ALT_TEXT_MAX): string[] {
+  const out = urls.map((u) => (isVideo(u) ? '' : (byUrl[u] ?? '').trim().slice(0, max)));
   return out.some((t) => t) ? out : [];
 }
 

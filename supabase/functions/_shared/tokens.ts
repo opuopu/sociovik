@@ -1,5 +1,6 @@
 // Access-token retrieval and refresh for social accounts (ADR-002 sections 2-3).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { BSKY_DEFAULT_PDS, refreshBlueskySession } from "./bluesky.ts";
 import { decryptToken, encryptToken } from "./crypto.ts";
 
 export const REFRESH_WINDOW_MS = 5 * 60 * 1000;
@@ -64,6 +65,7 @@ export function refreshStrategy(platform: string): RefreshStrategy {
     case "twitter":
     case "tiktok":
     case "pinterest":
+    case "bluesky":
       return "refresh_token";
     case "threads":
       return "threads";
@@ -97,7 +99,19 @@ interface RefreshResult {
   expiresIn?: number;
 }
 
-async function callRefresh(platform: string, accessToken: string, refreshToken: string): Promise<RefreshResult | null> {
+async function callRefresh(
+  platform: string,
+  accessToken: string,
+  refreshToken: string,
+  extra: Record<string, unknown> = {},
+): Promise<RefreshResult | null> {
+  if (platform === "bluesky") {
+    // The refresh token rotates: the new one replaces the old one.
+    const s = await refreshBlueskySession(typeof extra.pds === "string" && extra.pds ? extra.pds : BSKY_DEFAULT_PDS, refreshToken);
+    if (!s) return null;
+    const left = s.expiresAt ? Math.floor((Date.parse(s.expiresAt) - Date.now()) / 1000) : 0;
+    return { accessToken: s.accessJwt, refreshToken: s.refreshJwt, expiresIn: left > 0 ? left : 3600 };
+  }
   const env = (k: string) => Deno.env.get(k) ?? "";
   const form = (o: Record<string, string>) => new URLSearchParams(o).toString();
   const formHeaders = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };
@@ -196,7 +210,7 @@ export async function getValidAccessToken(
 
   let result: RefreshResult | null = null;
   try {
-    result = await callRefresh(account.platform, accessToken, refreshToken);
+    result = await callRefresh(account.platform, accessToken, refreshToken, extra);
   } catch {
     result = null;
   }

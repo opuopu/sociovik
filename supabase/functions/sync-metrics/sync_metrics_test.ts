@@ -9,6 +9,7 @@ Deno.env.set("CRON_SECRET", "cron");
 Deno.env.set("TOKEN_ENCRYPTION_KEY", "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff");
 Deno.env.set("GOOGLE_CLIENT_ID", "gid");
 Deno.env.set("GOOGLE_CLIENT_SECRET", "gsecret");
+Deno.env.set("SYNC_INSIGHTS", "off"); // the extra reads have their own tests (insights_test.ts)
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;

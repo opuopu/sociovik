@@ -21,8 +21,11 @@ import { Badge } from '@/components/ui/badge';
 import { getAccountPauseInfo } from '@/lib/team-access';
 import { Clock, Calendar, Trash2, Search, Send, Copy } from 'lucide-react';
 import Link from 'next/link';
+import { useLocalisation } from '@/lib/use-localisation';
+import { formatClockTime } from '@/lib/localisation';
 
 export default function ScheduledPage() {
+  const loc = useLocalisation();
   const { user } = useAuth();
   const { toast } = useToast();
   const [posts, setPosts] = useState<PublishingPost[]>([]);
@@ -236,7 +239,7 @@ export default function ScheduledPage() {
                       title={post.title || post.content}
                       meta={
                         <>
-                          {pc?.label} · {post.scheduled_at ? new Date(post.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}
+                          {pc?.label} · {post.scheduled_at ? formatClockTime(post.scheduled_at, loc) : '—'}
                           {post.social_account_id && pausedIds.has(post.social_account_id) && (
                             <Badge variant="warning" className="ml-2">Paused</Badge>
                           )}

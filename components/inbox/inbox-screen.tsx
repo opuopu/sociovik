@@ -1,27 +1,30 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { loadActiveMembers } from '@/lib/collaboration';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Collapse } from '@/components/ux/collapse';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import {
   EMPTY_DRAFT, EMPTY_FILTERS, LIST_PAGE, MESSAGE_PAGE, REFRESH_MS,
-  type InboxAccount, type InboxConversation, type InboxFilters, type InboxMessage, type ReplyDraft, type ReplyMode, type WaTemplate,
-  templateChoice, templatePreview, afterAttempt, afterQueued, clearStoredDrafts, draftKey, inboxHref, kindFromParam, loadStored, saveStored, storageKey, submitMode, appendPage, cursorOf, isNetworkError, makeGuard, mergeFirstPage, mergeMessages,
+  type InboxAccount, type InboxConversation, type InboxFilters, type InboxKind, type InboxMessage, type InboxTag, type InboxView, type ReplyDraft, type ReplyMode, type WaTemplate,
+  templateChoice, templatePreview, afterAttempt, afterQueued, clearStoredDrafts, draftKey, kindFromParam, networkName, replyBlockNotice, safeHttpUrl, staysInTab, toggleKind, viewAccountIds, withKinds, loadStored, saveStored, storageKey, submitMode, appendPage, cursorOf, isNetworkError, makeGuard, mergeFirstPage, mergeMessages,
   olderMessagesCursor, prependOlderMessages, requestIdFor, resolveAction, shouldRefresh, sortMessages,
 } from '@/lib/inbox';
 import * as api from './api';
 import { ConversationList, platformLabel } from './conversation-list';
+import { InboxSidebar } from './inbox-sidebar';
 import { DetailsPanel } from './details-panel';
 import { ReplyBox } from './reply-box';
 import { Thread } from './thread';
-import { ArrowLeft, ChevronDown, Inbox, Star } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown, ExternalLink, Inbox, MailOpen, MoreHorizontal, PanelLeft, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 type AccountsState =
@@ -40,11 +43,14 @@ const makeId = () =>
 
 export function InboxScreen() {
   const { user } = useAuth();
-  const { workspace } = useWorkspace();
+  const { workspace, role } = useWorkspace();
   const { toast } = useToast();
   const wsId = workspace?.id ?? null;
 
   const [accounts, setAccounts] = useState<AccountsState>({ status: 'loading' });
+  const [views, setViews] = useState<InboxView[]>([]);
+  const [tags, setTags] = useState<InboxTag[]>([]);
+  const [sideOpen, setSideOpen] = useState(false);
   const [members, setMembers] = useState<{ user_id: string; name: string }[]>([]);
   const [saved, setSaved] = useState<api.SavedReply[]>([]);
 
@@ -70,12 +76,12 @@ export function InboxScreen() {
 
   const [drafts, setDrafts] = useState<Record<string, ReplyDraft>>({});
   const [modes, setModes] = useState<Record<string, ReplyMode>>({});
-  const router = useRouter();
   const kindParam = kindFromParam(useSearchParams().get('type'));
   const kindParamRef = useRef(kindParam); kindParamRef.current = kindParam;
   const userIdRef = useRef<string | null>(null); userIdRef.current = user?.id ?? null;
   const draftsRef = useRef<Record<string, ReplyDraft>>({}); draftsRef.current = drafts;
   const store = (): Storage | null => { try { return typeof window === 'undefined' ? null : window.sessionStorage; } catch { return null; } };
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [sendError, setSendError] = useState<Record<string, string | null>>({});
   const [sendingIds, setSendingIds] = useState<Record<string, boolean>>({});
 
@@ -108,6 +114,14 @@ export function InboxScreen() {
     if (res.missing) setAccounts({ status: 'missing' });
     else if (res.error) { if (!quiet) setAccounts({ status: 'error', error: res.error }); }
     else setAccounts({ status: 'ready', list: res.data ?? [] });
+  }, [wsId]);
+
+  const loadSide = useCallback(async () => {
+    if (!wsId) return;
+    const [v, t] = await Promise.all([api.listViews(wsId), api.listTags(wsId)]);
+    if (wsRef.current !== wsId) return;
+    if (!v.error) setViews(v.data ?? []);
+    if (!t.error) setTags(t.data ?? []);
   }, [wsId]);
 
   const loadList = useCallback(async (mode: 'reset' | 'refresh') => {
@@ -195,13 +209,15 @@ export function InboxScreen() {
   // Workspace change: start clean.
   useEffect(() => {
     setSelectedId(null); setSnap(null); setMessages([]); setRows([]); setMobileView('list');
-    const start = { ...EMPTY_FILTERS, kind: kindParamRef.current };
+    const start = withKinds({ ...EMPTY_FILTERS }, kindParamRef.current ? [kindParamRef.current] : []);
     setFilters(start); filtersRef.current = start;
     setDrafts({}); setModes({}); setSendError({});
     msgGuard.current.next();
     if (!wsId) return;
+    setViews([]); setTags([]);
     loadAccounts(false);
     loadList('reset');
+    loadSide();
     api.listSavedReplies(wsId).then((r) => { if (wsRef.current === wsId) setSaved(r.data ?? []); });
     loadActiveMembers(wsId).then((r) => { if (wsRef.current === wsId) setMembers(r.members.map((m) => ({ user_id: m.user_id, name: m.name }))); });
   }, [wsId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -210,17 +226,31 @@ export function InboxScreen() {
     setFilters(next);
     filtersRef.current = next;
     loadList('reset');
-    // The address and the kind filter stay equal.
-    if (next.kind !== kindParamRef.current) router.replace(inboxHref(next.kind));
   };
 
-  // The tabs change the address; the filter follows.
-  useEffect(() => {
-    if (!wsRef.current || filtersRef.current.kind === kindParam) return;
-    const next = { ...filtersRef.current, kind: kindParam };
-    setFilters(next); filtersRef.current = next;
-    loadList('reset');
-  }, [kindParam]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickView = (id: string) => {
+    const v = views.find((x) => x.id === id);
+    changeFilters({ ...filtersRef.current, viewId: v ? v.id : '', accountIds: v ? viewAccountIds(v) : [] });
+    setSideOpen(false);
+  };
+  const pickKind = (k: InboxKind) => changeFilters(withKinds(filtersRef.current, toggleKind(filtersRef.current.kinds, k)));
+  const pickTag = (tag: string) => { changeFilters({ ...filtersRef.current, tag }); setSideOpen(false); };
+  const saveView = async (id: string | null, name: string, accountIds: string[]) => {
+    if (!wsId) return 'No workspace';
+    const res = await api.saveView(wsId, id, name, accountIds);
+    if (res.error) return res.error;
+    await loadSide();
+    // An open inbox that was edited shows its new accounts.
+    if (id && filtersRef.current.viewId === id) changeFilters({ ...filtersRef.current, accountIds: accountIds.length ? accountIds : viewAccountIds({ account_ids: [] }) });
+    return null;
+  };
+  const deleteView = async (id: string) => {
+    const err = await api.deleteView(id);
+    if (err) return err;
+    if (filtersRef.current.viewId === id) changeFilters({ ...filtersRef.current, viewId: '', accountIds: [] });
+    await loadSide();
+    return null;
+  };
 
   // Drafts of a user who signs out or changes are removed from the session.
   const lastUser = useRef<string | null>(null);
@@ -245,9 +275,10 @@ export function InboxScreen() {
     if (!shouldRefresh(document.visibilityState, busy.current.list || busy.current.more || busy.current.older)) return;
     loadList('refresh');
     loadAccounts(true);
+    loadSide();
     const id = selectedIdRef.current;
     if (id && !busy.current.messages) loadMessages(id, 'refresh');
-  }, [loadList, loadAccounts, loadMessages]);
+  }, [loadList, loadAccounts, loadMessages, loadSide]);
   const refreshRef = useRef(refreshAll); refreshRef.current = refreshAll;
   useEffect(() => {
     const t = setInterval(() => refreshRef.current(), REFRESH_MS);
@@ -263,7 +294,7 @@ export function InboxScreen() {
     const prevRow = rowsRef.current.find((r) => r.id === id) ?? snap;
     setRows((prev) => prev
       .map((r) => (r.id === id ? apply(r) : r))
-      .filter((r) => r.id !== id || r.status === filtersRef.current.status));
+      .filter((r) => r.id !== id || staysInTab(r, filtersRef.current)));
     setSnap((s) => (s && s.id === id ? apply(s) : s));
     const err = await api.updateConversation(id, changes);
     if (err) {
@@ -272,7 +303,17 @@ export function InboxScreen() {
       loadList('refresh');
       return;
     }
-    if ('is_read' in changes || 'status' in changes) loadAccounts(true);
+    if ('is_read' in changes || 'status' in changes) { loadAccounts(true); loadSide(); }
+    if ('tags' in changes) loadSide();
+  };
+
+  const removeConversation = async (id: string) => {
+    setConfirmDelete(false);
+    const err = await api.deleteConversation(id);
+    if (err) { toast({ title: 'Could not delete the conversation', description: err, variant: 'destructive' }); return; }
+    setRows((prev) => prev.filter((r) => r.id !== id));
+    setSelectedId(null); setSnap(null); setMobileView('list');
+    loadAccounts(true); loadSide();
   };
 
   // ── Sending ────────────────────────────────────────────────────────────────
@@ -310,7 +351,7 @@ export function InboxScreen() {
     const id = conv.id;
     // Exactly the mode that is shown. A refresh cannot turn a note into a reply.
     const mode = modeOf(id);
-    const action = submitMode(mode, conv.can_reply);
+    const action = submitMode(mode, conv.can_reply && !replyBlockNotice(conv));
     if (action === 'blocked') return;
     const text = draftOf(id, mode).text.trim();
     if (!text) return;
@@ -430,10 +471,26 @@ export function InboxScreen() {
   }
 
   const showThread = !!selected && mobileView === 'thread';
+  const canManage = role === 'master_admin' || role === 'admin' || role === 'manager';
+  const totalUnread = list.reduce((n, a) => n + Number(a.unread_count || 0), 0);
+  const usable = list.filter((a) => a.is_enabled);
+  const networkLink = selected ? safeHttpUrl(selected.permalink) ?? safeHttpUrl(selected.post_permalink) : null;
+  const sidebar = (
+    <InboxSidebar views={views} viewId={filters.viewId} totalUnread={totalUnread} accounts={usable} canManage={canManage}
+      kinds={filters.kinds} tags={tags} activeTag={filters.tag}
+      onView={pickView} onKinds={pickKind} onTag={pickTag} onSave={saveView} onDelete={deleteView} />
+  );
   const convDraft = selected ? draftOf(selected.id) : EMPTY_DRAFT;
 
   return (
     <div className="flex h-full overflow-hidden bg-background animate-fade-in">
+      <aside aria-label="Inboxes" className="hidden w-56 flex-shrink-0 overflow-y-auto border-r border-border bg-background lg:block">{sidebar}</aside>
+      <Sheet open={sideOpen} onOpenChange={setSideOpen}>
+        <SheetContent side="left" className="w-72 overflow-y-auto p-0 lg:hidden">
+          <SheetHeader className="px-4 pt-4"><SheetTitle>Inboxes</SheetTitle></SheetHeader>
+          {sidebar}
+        </SheetContent>
+      </Sheet>
       <div className={cn('w-full flex-shrink-0 flex-col border-r border-border bg-background md:w-80 lg:w-96', showThread ? 'hidden md:flex' : 'flex')}>
         {disabled.length > 0 && (
           <details className="border-b border-border/70 bg-warning-soft px-4 py-2 text-sm">
@@ -441,6 +498,12 @@ export function InboxScreen() {
             <div className="pt-2"><DisabledList accounts={disabled} /></div>
           </details>
         )}
+        <div className="border-b border-border/70 px-4 py-2 lg:hidden">
+          <Button variant="outline" size="sm" onClick={() => setSideOpen(true)}>
+            <PanelLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            {views.find((v) => v.id === filters.viewId)?.name ?? 'All accounts'}{filters.tag ? ` · ${filters.tag}` : ''}
+          </Button>
+        </div>
         <div className="min-h-0 flex-1">
           <ConversationList
             accounts={list} members={members} userId={user?.id ?? null}
@@ -466,11 +529,36 @@ export function InboxScreen() {
                 </div>
               </div>
               <div className="flex flex-shrink-0 items-center gap-1">
+                <Button variant="outline" size="sm" onClick={() => change(selected.id, { status: selected.status === 'open' ? 'done' : 'open' })}>
+                  {selected.status === 'open'
+                    ? <><CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" />Mark done</>
+                    : <><RotateCcw className="mr-1.5 h-4 w-4" aria-hidden="true" />Reopen</>}
+                </Button>
                 <button type="button" onClick={() => change(selected.id, { is_starred: !selected.is_starred })} aria-pressed={selected.is_starred}
                   aria-label={selected.is_starred ? 'Remove star' : 'Star conversation'}
                   className="flex h-10 w-10 items-center justify-center rounded-lg transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <Star className={cn('h-5 w-5', selected.is_starred ? 'fill-warning text-warning' : 'text-muted-foreground')} aria-hidden="true" />
                 </button>
+                <DropdownMenu onOpenChange={(o) => { if (!o) setConfirmDelete(false); }}>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" aria-label="More actions"><MoreHorizontal className="h-5 w-5" aria-hidden="true" /></Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuItem onSelect={() => change(selected.id, { is_read: !selected.is_read })}>
+                      <MailOpen className="mr-2 h-4 w-4" aria-hidden="true" />{selected.is_read ? 'Mark as unread' : 'Mark as read'}
+                    </DropdownMenuItem>
+                    {networkLink && (
+                      <DropdownMenuItem asChild>
+                        <a href={networkLink} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-2 h-4 w-4" aria-hidden="true" />Open in {networkName(selected.platform)}</a>
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-destructive focus:text-destructive"
+                      onSelect={(e) => { if (!confirmDelete) { e.preventDefault(); setConfirmDelete(true); } else void removeConversation(selected.id); }}>
+                      <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />{confirmDelete ? 'Click again to delete' : 'Delete conversation'}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <Button variant="ghost" size="sm" className="xl:hidden" aria-expanded={detailsOpen} aria-controls="inbox-details-inline" onClick={() => setDetailsOpen(!detailsOpen)}>
                   Details<ChevronDown className={cn('ml-1 h-4 w-4 transition-transform', detailsOpen && 'rotate-180')} aria-hidden="true" />
                 </Button>
