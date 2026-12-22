@@ -91,6 +91,8 @@ async function run({ w, account }: { w: World; account: Row }, handler: Handler,
     social_accounts: [account],
     notifications: w.notifications,
     scheduler_jobs: [],
+    // ADR-029: the publish-now path reads the workspace 2FA switch; off here, as for every live workspace today.
+    workspaces: [...new Set(w.posts.map((p) => p.workspace_id))].map((id) => ({ id, require_mfa: false })),
   };
 
   const rpc = (name: string, args: Row): unknown => {
