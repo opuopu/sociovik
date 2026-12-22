@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import {
-  type Cursor, type InboxAccount, type InboxConversation, type InboxFilters, type InboxMessage, type WaTemplate,
+  type Cursor, type InboxAccount, type InboxTag, type InboxView, type InboxConversation, type InboxFilters, type InboxMessage, type WaTemplate,
   filtersToJson, isMissingFunction, templateChoice,
 } from '@/lib/inbox';
 
@@ -107,4 +107,38 @@ export async function listSavedReplies(workspaceId: string): Promise<Result<Save
     .order('name')
     .limit(200);
   return error ? fail(error) : ok((data ?? []) as SavedReply[]);
+}
+
+// ── Inboxes, tags and the contact note (ADR-023) ─────────────────────────────
+
+export async function listViews(workspaceId: string): Promise<Result<InboxView[]>> {
+  const { data, error } = await supabase.rpc('list_inbox_views', { p_workspace_id: workspaceId });
+  return error ? fail(error) : ok(((data ?? []) as InboxView[]).map((v) => ({ ...v, unread_count: Number(v.unread_count) || 0 })));
+}
+
+export async function saveView(workspaceId: string, viewId: string | null, name: string, accountIds: string[]): Promise<Result<string>> {
+  const { data, error } = await supabase.rpc('save_inbox_view', {
+    p_workspace_id: workspaceId, p_view_id: viewId, p_name: name, p_account_ids: accountIds,
+  });
+  return error ? fail(error) : ok(data as string);
+}
+
+export async function deleteView(viewId: string): Promise<string | null> {
+  const { error } = await supabase.rpc('delete_inbox_view', { p_view_id: viewId });
+  return error?.message ?? null;
+}
+
+export async function listTags(workspaceId: string): Promise<Result<InboxTag[]>> {
+  const { data, error } = await supabase.rpc('list_inbox_tags', { p_workspace_id: workspaceId });
+  return error ? fail(error) : ok(((data ?? []) as InboxTag[]).map((t) => ({ ...t, conversation_count: Number(t.conversation_count) || 0 })));
+}
+
+export async function getNote(conversationId: string): Promise<Result<string>> {
+  const { data, error } = await supabase.rpc('get_inbox_note', { p_conversation_id: conversationId });
+  return error ? fail(error) : ok((data as string | null) ?? '');
+}
+
+export async function setNote(conversationId: string, note: string): Promise<string | null> {
+  const { error } = await supabase.rpc('set_inbox_note', { p_conversation_id: conversationId, p_note: note });
+  return error?.message ?? null;
 }

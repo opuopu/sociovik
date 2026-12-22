@@ -37,6 +37,7 @@ async function connect(inboxAnswer?: () => Response) {
       setups.push(await req.json());
       return new Response(null, { status: 204 });
     }
+    if (table === "rpc/social_account_limit") return Response.json({ allowed: null, used: 0, locked: false });
     if (table === "platform_oauth_state") return Response.json(req.method === "GET" ? { platform: "facebook", user_id: "ann", brand_id: null, metadata: null } : []);
     if (req.method === "POST") return Response.json({ id: "acc" }, { status: 201 });
     return Response.json([]);

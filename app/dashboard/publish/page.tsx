@@ -15,8 +15,11 @@ import { EmptyState } from '@/components/ux/states';
 import { PostRow, PostListLoading } from '@/components/publish/post-row';
 import Link from 'next/link';
 import { Clock, Plus, AlertTriangle, Zap } from 'lucide-react';
+import { useLocalisation } from '@/lib/use-localisation';
+import { formatClockTime, formatStamp } from '@/lib/localisation';
 
 export default function PublishPlannerPage() {
+  const loc = useLocalisation();
   const { user } = useAuth();
   const { workspace } = useWorkspace();
   const [counts, setCounts] = useState({ draft: 0, scheduled: 0, queued: 0, published: 0, failed: 0 });
@@ -118,7 +121,7 @@ export default function PublishPlannerPage() {
                     key={post.id}
                     platform={post.platform}
                     title={post.title || post.content}
-                    meta={post.scheduled_at ? new Date(post.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'No time set'}
+                    meta={post.scheduled_at ? formatClockTime(post.scheduled_at, loc) : 'No time set'}
                     status={post.status}
                   />
                 ))}
@@ -151,7 +154,7 @@ export default function PublishPlannerPage() {
                     key={post.id}
                     platform={post.platform}
                     title={post.title || post.content}
-                    meta={post.scheduled_at ? new Date(post.scheduled_at).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
+                    meta={post.scheduled_at ? formatStamp(post.scheduled_at, loc) : ''}
                   />
                 ))}
               </div>

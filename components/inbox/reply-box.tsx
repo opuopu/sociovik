@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { type InboxConversation, type ReplyMode, type WaTemplate, canSubmit, charLimit, countsBytes, safeHttpUrl, usedLength, windowLeft } from '@/lib/inbox';
+import { type InboxConversation, type ReplyMode, type WaTemplate, canSubmit, charLimit, countsBytes, networkName, replyBlockNotice, safeHttpUrl, usedLength, windowLeft } from '@/lib/inbox';
 import type { SavedReply } from './api';
 import { TemplatePicker } from './template-picker';
 import { cn } from '@/lib/utils';
@@ -29,7 +29,8 @@ interface Props {
 export function ReplyBox({ conv, text, onText, mode, onMode, busy, error, saved, onSubmit, onTemplate }: Props) {
   // The mode is the person's choice. A refresh that changes can_reply never changes it.
   const note = mode === 'note';
-  const blocked = !conv.can_reply;
+  const notice = replyBlockNotice(conv);
+  const blocked = notice !== null;
   const isNote = note;
   const limit = charLimit(conv.platform, conv.kind, isNote);
   const bytes = countsBytes(conv.platform, conv.kind, isNote);
@@ -54,7 +55,7 @@ export function ReplyBox({ conv, text, onText, mode, onMode, busy, error, saved,
   if (blocked && !note && whatsapp && conv.can_send_template) {
     return (
       <div className="space-y-3 border-t border-border/70 bg-background p-4 sm:px-6">
-        <p className="text-sm text-foreground">{conv.reply_block_reason || 'Send an approved template.'}</p>
+        <p className="text-sm text-foreground">{notice || 'Send an approved template.'}</p>
         <TemplatePicker accountId={conv.account_id} busy={busy} error={error} onSend={onTemplate} />
         <Button variant="ghost" size="sm" onClick={() => onMode('note')}>Write an internal note</Button>
       </div>
@@ -64,11 +65,15 @@ export function ReplyBox({ conv, text, onText, mode, onMode, busy, error, saved,
   if (blocked && !note) {
     return (
       <div className="space-y-3 border-t border-border/70 bg-background p-4 sm:px-6">
-        <p className="text-sm text-foreground">{conv.reply_block_reason || 'You cannot reply to this conversation here.'}</p>
+        <Textarea value="" disabled readOnly placeholder="Replies are closed for this conversation" aria-label="Reply (closed)" aria-describedby="inbox-reply-closed"
+          className="min-h-[56px] resize-none" />
+        <p id="inbox-reply-closed" role="status" className="flex items-start gap-2 text-sm text-foreground">
+          <Clock className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" aria-hidden="true" />{notice}
+        </p>
         <div className="flex flex-wrap gap-2">
           {link && (
             <Button asChild variant="outline" size="sm">
-              <a href={link} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-1.5 h-4 w-4" aria-hidden="true" />Open on the network</a>
+              <a href={link} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-1.5 h-4 w-4" aria-hidden="true" />Open in {networkName(conv.platform)}</a>
             </Button>
           )}
           <Button variant="ghost" size="sm" onClick={() => onMode('note')}>Write an internal note</Button>

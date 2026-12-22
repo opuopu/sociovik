@@ -64,6 +64,21 @@ export function invitationEmail(i: { workspaceName: string; role: string; invite
   };
 }
 
+export function networkReportEmail(i: { accountName: string; periodLabel: string; reportUrl: string }): EmailContent {
+  const name = oneLine(i.accountName, 80) || "your account";
+  const period = oneLine(i.periodLabel, 60);
+  const note = "The link opens the live report. Sign in to see it. You can save it as a PDF from the page.";
+  return {
+    subject: `Analytics report for ${name}`,
+    html: layout(
+      `<p>Here is the analytics report for <strong>${escapeHtml(name)}</strong> (${escapeHtml(period)}).</p>` +
+        `<p>${link(i.reportUrl, "Open report", true)}</p><p style="font-size:13px;color:#6b7280">${note}</p>`,
+      "Sent by SocioVik",
+    ),
+    text: `Analytics report for ${name} (${period}).\n\n${i.reportUrl}\n\n${note}`,
+  };
+}
+
 const DEFAULT_REVIEW_BODY = "Hi {{customer_name}},\n\nThank you for choosing {{business_name}}. " +
   "We would love to hear your feedback.\n\n{{cta_button}}\n\nThank you,\n{{business_name}} Team";
 
@@ -239,4 +254,32 @@ export async function sendWithResend(
     return { outcome: "failed", error };
   }
   return maybeSent ? { outcome: "unknown", error } : { outcome: "refused", error };
+}
+
+export interface DigestItem { title: string; message: string | null; url: string | null }
+
+/** Email about one or more notifications. Titles and messages are escaped. Links stay on the app address. */
+export function notificationEmail(i: {
+  workspaceName: string; mode: "instant" | "hourly" | "daily"; count: number; items: DigestItem[]; appUrl: string; unsubscribeUrl: string;
+}): EmailContent {
+  const ws = oneLine(i.workspaceName, 80) || "your workspace";
+  const items = i.items.slice(0, 20).map((x) => ({
+    title: oneLine(x.title, 200),
+    message: oneLine(x.message, 300),
+    url: x.url && x.url.startsWith("/") && !x.url.startsWith("//") ? i.appUrl + x.url : i.appUrl + "/dashboard/notifications",
+  }));
+  const more = Math.max(0, i.count - items.length);
+  const subject = i.count === 1 && items[0]
+    ? items[0].title
+    : `${i.count} updates in ${ws}${i.mode === "daily" ? " today" : ""}`;
+  const rows = items.map((x) =>
+    `<p style="margin:0 0 14px"><strong>${escapeHtml(x.title)}</strong><br>${escapeHtml(x.message)}<br>${link(x.url, "Open")}</p>`
+  ).join("") + (more ? `<p style="color:#6b7280">and ${more} more in the app.</p>` : "");
+  const footer = unsubscribeFooter(ws, i.unsubscribeUrl);
+  const text = items.map((x) => `${x.title}\n${x.message}\n${x.url}`).join("\n\n") + (more ? `\n\nand ${more} more in the app.` : "");
+  return {
+    subject,
+    html: layout(`<p>${i.mode === "daily" ? "Your daily summary" : "News"} for <strong>${escapeHtml(ws)}</strong>:</p>${rows}`, footer.html),
+    text: `${text}\n\n${footer.text}`,
+  };
 }

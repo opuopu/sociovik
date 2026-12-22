@@ -16,11 +16,16 @@ import { StatCard } from '@/components/ux/stat-card';
 import { StatGrid } from '@/components/ux/stat-grid';
 import { MotionList } from '@/components/ux/motion-list';
 import { Segmented, segmentItem } from '@/components/ux/segmented';
+import { ImageEditorDialog, type EditorSource } from '@/components/media/image-editor-dialog';
+import { WatermarkDialog } from '@/components/media/watermark-dialog';
+import { watermarkFiles, watermarkReady, type WatermarkSettings } from '@/lib/image-canvas';
+import { getWatermark } from '@/lib/watermark';
+import { Switch } from '@/components/ui/switch';
 import { Spinner } from '@/components/ux/spinner';
 import { EmptyState } from '@/components/ux/states';
 import {
   Image, Upload, Search, RefreshCw, Grid, List, Film, FileText, Music, File, Link as LinkIcon,
-  Trash2, X, AlertCircle,
+  Trash2, X, AlertCircle, Pencil, Stamp,
 } from 'lucide-react';
 
 type FileType = 'image' | 'video' | 'document' | 'audio' | 'other';
@@ -61,7 +66,7 @@ function formatBytes(bytes: number | null): string {
 
 export default function MediaPage() {
   const { user } = useAuth();
-  const { workspace, canDo } = useWorkspace();
+  const { workspace, canDo, role } = useWorkspace();
   const [items, setItems] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -80,6 +85,11 @@ export default function MediaPage() {
   const [toDelete, setToDelete] = useState<MediaItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState<EditorSource | null>(null);
+  const [mark, setMark] = useState<WatermarkSettings | null>(null);
+  const [markOpen, setMarkOpen] = useState(false);
+  const [applyMark, setApplyMark] = useState(false);
+  const canEditMark = role === 'admin' || role === 'master_admin';
 
   const canUpload = canDo('upload_media');
 
@@ -96,6 +106,22 @@ export default function MediaPage() {
   };
 
   useEffect(() => { loadItems(); }, [workspace]);
+
+  useEffect(() => {
+    if (!workspace || !canUpload) { setMark(null); return; }
+    let alive = true;
+    getWatermark(workspace.id).then((s) => { if (alive) { setMark(s); setApplyMark(!!s?.apply_by_default && watermarkReady(s)); } }).catch(() => { if (alive) setMark(null); });
+    return () => { alive = false; };
+  }, [workspace, canUpload]);
+
+  // Saves an edited picture as a new library item. The original stays.
+  const saveEdited = async (file: File) => {
+    if (!user || !workspace) throw new Error('Your workspace is still loading. Try again in a moment.');
+    const result = await uploadMedia([file], user.id, workspace.id);
+    if (result.errors.length > 0) throw new Error(result.errors[0]);
+    setNotice(`Saved as a new image: ${result.uploaded[0]?.name ?? file.name}.`);
+    loadItems();
+  };
 
   const handleAdd = async () => {
     if (!user || !workspace || !form.name.trim() || !form.file_url.trim()) return;
@@ -125,9 +151,16 @@ export default function MediaPage() {
     setErrors([]);
     setUploadPercent(0);
     setUploading(true);
-    const result = await uploadMedia(files, user.id, workspace.id, setUploadPercent);
+    let toUpload = files;
+    const markErrors: string[] = [];
+    if (applyMark && watermarkReady(mark)) {
+      const marked = await watermarkFiles(files, mark!);
+      toUpload = marked.files;
+      markErrors.push(...marked.errors);
+    }
+    const result = toUpload.length > 0 ? await uploadMedia(toUpload, user.id, workspace.id, setUploadPercent) : { uploaded: [], errors: [] as string[] };
     setUploading(false);
-    setErrors(result.errors);
+    setErrors([...markErrors, ...result.errors]);
     if (result.uploaded.length > 0) {
       setNotice(`${result.uploaded.length} file${result.uploaded.length !== 1 ? 's' : ''} uploaded.`);
       loadItems();
@@ -200,6 +233,15 @@ export default function MediaPage() {
         actions={
           canUpload ? (
             <>
+              <Button variant="outline" onClick={() => setMarkOpen(true)}>
+                <Stamp className="mr-1.5 h-4 w-4" aria-hidden="true" /> Watermark
+              </Button>
+              {watermarkReady(mark) && (
+                <label className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium text-foreground">
+                  <Switch checked={applyMark} onCheckedChange={setApplyMark} aria-label="Apply watermark to new uploads" />
+                  Apply watermark
+                </label>
+              )}
               <Button variant="outline" onClick={() => { setAddError(''); setAddOpen(true); }}>
                 <LinkIcon className="mr-1.5 h-4 w-4" /> Add by URL
               </Button>
@@ -293,6 +335,12 @@ export default function MediaPage() {
                     <TypeIcon className={`h-10 w-10 ${tc.text}`} aria-hidden="true" />
                   </div>
                 )}
+                {canUpload && ft === 'image' && (
+                  <button onClick={() => setEditing({ name: item.name, url: item.file_url })} aria-label={`Edit image ${item.name}`}
+                    className="absolute left-2 top-2 flex h-10 w-10 items-center justify-center rounded-lg bg-card text-foreground shadow-float transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                )}
                 {canUpload && (
                   <button onClick={() => setToDelete(item)} aria-label={`Delete ${item.name}`}
                     className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-lg bg-destructive text-destructive-foreground shadow-float transition-colors hover:bg-destructive-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -331,6 +379,11 @@ export default function MediaPage() {
                   <span className="hidden text-xs text-muted-foreground sm:block">
                     {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                   </span>
+                  {canUpload && ft === 'image' && (
+                    <button onClick={() => setEditing({ name: item.name, url: item.file_url })} aria-label={`Edit image ${item.name}`} className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  )}
                   {canUpload && (
                     <button onClick={() => setToDelete(item)} aria-label={`Delete ${item.name}`} className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       <Trash2 className="h-4 w-4" />
@@ -344,6 +397,15 @@ export default function MediaPage() {
       )}
 
       {/* Add Asset Dialog */}
+      <ImageEditorDialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }} source={editing} onSave={saveEdited} />
+      {workspace && (
+        <WatermarkDialog
+          open={markOpen} onOpenChange={setMarkOpen} workspaceId={workspace.id} settings={mark} canEdit={canEditMark}
+          images={items.filter((i) => i.file_type === 'image').map((i) => ({ id: i.id, name: i.name, file_url: i.file_url }))}
+          onSaved={(s) => { setMark(s); setApplyMark(s.apply_by_default); }}
+        />
+      )}
+
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Add media by URL</DialogTitle></DialogHeader>

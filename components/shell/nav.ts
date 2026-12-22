@@ -1,5 +1,5 @@
 import {
-  BarChart3, FolderOpen, Layers, LayoutDashboard, MessageSquare, Send, PenLine,
+  BarChart3, FolderOpen, Layers, LayoutDashboard, MessageSquare, Send, PenLine, SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import type { WorkspaceRole, Permission } from '@/lib/workspace-context';
@@ -28,7 +28,10 @@ const POST_PAGES: NavItem[] = [
 const DASHBOARD: NavGroup = {
   label: 'Overview',
   icon: LayoutDashboard,
-  items: [{ href: '/dashboard', label: 'Dashboard' }],
+  items: [
+    { href: '/dashboard', label: 'Dashboard' },
+    { href: '/dashboard/resources', label: 'Resources' },
+  ],
 };
 
 const INSIGHTS: NavGroup = {
@@ -47,6 +50,7 @@ const PUBLISHING: NavGroup = {
     { href: '/dashboard/schedule',  label: 'Calendar' },
     { href: '/dashboard/publish',   label: 'Publish hub', require: 'create_content' },
     ...POST_PAGES,
+    { href: '/dashboard/feeds',     label: 'RSS feeds', require: 'create_content' },
     { href: '/dashboard/approvals', label: 'Approvals', also: '/dashboard/collaboration/approvals' },
   ],
 };
@@ -60,6 +64,16 @@ const ENGAGEMENT: NavGroup = {
   ],
 };
 
+const SETUP: NavGroup = {
+  label: 'Setup',
+  icon: SlidersHorizontal,
+  items: [
+    { href: '/dashboard/setup/queue-templates', label: 'Queue templates' },
+    { href: '/dashboard/setup/custom-fields',   label: 'Custom fields', also: '/dashboard/setup/mention-groups' },
+    { href: '/dashboard/setup/tags',            label: 'Post tags' },
+  ],
+};
+
 const NAV_MASTER_ADMIN: NavGroup[] = [
   DASHBOARD,
   {
@@ -69,6 +83,7 @@ const NAV_MASTER_ADMIN: NavGroup[] = [
       { href: '/admin/workspaces',  label: 'Workspaces' },
       { href: '/admin/users',       label: 'Users' },
       { href: '/admin/messages',    label: 'Messages' },
+      { href: '/admin/feature-requests', label: 'Feature requests' },
       { href: '/admin/ai-settings', label: 'AI Studio' },
     ],
   },
@@ -85,6 +100,7 @@ const NAV_MASTER_ADMIN: NavGroup[] = [
     ],
   },
   INSIGHTS,
+  SETUP,
 ];
 
 const NAV_ADMIN: NavGroup[] = [
@@ -113,6 +129,7 @@ const NAV_ADMIN: NavGroup[] = [
   PUBLISHING,
   ENGAGEMENT,
   INSIGHTS,
+  SETUP,
 ];
 
 const NAV_MANAGER: NavGroup[] = [
@@ -139,6 +156,7 @@ const NAV_MANAGER: NavGroup[] = [
   PUBLISHING,
   ENGAGEMENT,
   INSIGHTS,
+  SETUP,
 ];
 
 const NAV_CONTENT_CREATOR: NavGroup[] = [

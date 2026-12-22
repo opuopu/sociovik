@@ -15,8 +15,11 @@ import { SuccessState, ErrorState } from '@/components/ux/states';
 import { MotionList } from '@/components/ux/motion-list';
 import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
 import { RefreshCw, Trash2, AlertTriangle, Pencil, RotateCcw } from 'lucide-react';
+import { useLocalisation } from '@/lib/use-localisation';
+import { formatDate } from '@/lib/localisation';
 
 export default function FailedPage() {
+  const loc = useLocalisation();
   const { user } = useAuth();
   const { toast } = useToast();
   const [posts, setPosts] = useState<PublishingPost[]>([]);
@@ -161,7 +164,7 @@ export default function FailedPage() {
                 tone="danger"
                 platform={post.platform}
                 title={post.title || post.content}
-                meta={<>{pc?.label} · {new Date(post.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</>}
+                meta={<>{pc?.label} · {formatDate(post.created_at, loc)}</>}
                 status="failed"
                 actions={
                   <>

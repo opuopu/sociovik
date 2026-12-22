@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  ChevronDown, CreditCard, LogOut, Plus, Settings, ShieldCheck, SlidersHorizontal,
+  ChevronDown, CreditCard, Lightbulb, LogOut, Plus, Settings, ShieldCheck, SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
@@ -18,6 +18,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { FeatureRequestButton } from '@/components/feature-request-dialog';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { Logo } from '@/components/ux/logo';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
@@ -97,6 +98,12 @@ export function TopBar({ menu }: TopBarProps) {
               <span className="hidden sm:inline">Create post</span>
             </Link>
           </Button>
+        )}
+        {user && (
+          <FeatureRequestButton variant="ghost" size="sm" className="h-10 px-2.5 text-muted-foreground hover:text-foreground">
+            <Lightbulb className="h-4 w-4 lg:mr-1.5" aria-hidden="true" />
+            <span className="hidden lg:inline">Request a feature</span>
+          </FeatureRequestButton>
         )}
         {show.notifications && user && (
           <NotificationBell key={user.id} userId={user.id} active={onNotifications} className={focusOnLight} />

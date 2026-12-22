@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Copy, Mail } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -19,9 +19,13 @@ interface Props {
   workspaceId: string;
   emailConnected: boolean;
   invite: (email: string, role: WorkspaceRole, options?: InviteOptions) => Promise<{ link: string | null; error: string | null; emailError: string | null }>;
+  /** 'team' offers admin, manager and content scheduler; 'client' invites a client. */
+  kind?: 'team' | 'client';
 }
 
-export function InviteDialog({ open, onOpenChange, workspaceId, emailConnected, invite }: Props) {
+const TEAM_ROLES: WorkspaceRole[] = ['admin', 'manager', 'content_creator'];
+
+export function InviteDialog({ open, onOpenChange, workspaceId, emailConnected, invite, kind = 'team' }: Props) {
   const { toast } = useToast();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<WorkspaceRole>('content_creator');
@@ -31,6 +35,11 @@ export function InviteDialog({ open, onOpenChange, workspaceId, emailConnected, 
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
+
+  // The kind decides the starting role each time the dialog opens.
+  useEffect(() => {
+    if (open) { setRole(kind === 'client' ? 'client' : 'content_creator'); setPermissions([]); }
+  }, [open, kind]);
 
   const needsAccounts = roleNeedsAccounts(role);
   const noAccounts = needsAccounts && accountIds.length === 0 && groupIds.length === 0;
@@ -68,7 +77,7 @@ export function InviteDialog({ open, onOpenChange, workspaceId, emailConnected, 
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Invite team member</DialogTitle>
+          <DialogTitle>{kind === 'client' ? 'Invite client' : 'Invite team member'}</DialogTitle>
           <DialogDescription className="sr-only">Choose a role, its options and the accounts for the new member.</DialogDescription>
         </DialogHeader>
         {link ? (
@@ -95,13 +104,14 @@ export function InviteDialog({ open, onOpenChange, workspaceId, emailConnected, 
               <label htmlFor="invite-email" className={LABEL}>Email address</label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input id="invite-email" type="email" placeholder="teammate@company.com" value={email}
+                <Input id="invite-email" type="email" placeholder={kind === 'client' ? 'client@company.com' : 'teammate@company.com'} value={email}
                   onChange={(e) => setEmail(e.target.value)} className="pl-9" />
               </div>
             </div>
             <div>
-              <p className={LABEL}>Role</p>
+              <p className={LABEL}>{kind === 'client' ? 'What the client may do' : 'Role'}</p>
               <RolePicker name="invite-role" role={role} permissions={permissions}
+                roles={kind === 'client' ? ['client'] : TEAM_ROLES}
                 onChange={(r, p) => { setRole(r); setPermissions(p); }} />
             </div>
             {needsAccounts && (

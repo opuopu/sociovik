@@ -1,13 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabase';
 import { PLATFORM_META } from '@/lib/social';
 import {
-  listWorkspaceAccounts, listAllWorkspaceAccounts, shareAccounts, unshareAccounts, removeAccounts,
+  listWorkspaceAccounts, shareAccounts, unshareAccounts, removeAccounts,
   getAccountPauseInfo, setAccountPaused, type AccountPauseInfo,
-  type WorkspaceAccount, type AccountFilter,
 } from '@/lib/team-access';
+import {
+  listAccountsTable, listAllWorkspaceUsers, getAccountUsage, usageText, shortId, nextSort, ariaSort, allowedAccountSort,
+  type TableAccount, type AccountTableFilter, type AccountSort, type AccountUsage, type SortState, type PeopleKind,
+} from '@/lib/org-users';
+import { AccountPeopleDialog } from '@/components/accounts/account-people-dialog';
 import { saveAccountGroup, type AccountGroup } from '@/lib/account-groups';
 import { toCsv } from '@/lib/real-analytics';
 import {
@@ -32,8 +35,10 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { useToast } from '@/hooks/use-toast';
 import {
   Globe, Search, RefreshCw, ExternalLink, XCircle, Lock, Users, Download, FolderPlus, ChevronLeft, ChevronRight,
-  AlertCircle, Play, Pause,
+  AlertCircle, Play, Pause, ArrowDown, ArrowUp, ArrowUpDown,
 } from 'lucide-react';
+
+type WorkspaceAccount = TableAccount;
 
 const STATUS_UI: Record<string, { label: string; variant: 'success' | 'warning' | 'destructive' | 'neutral' }> = {
   connected: { label: 'Connected', variant: 'success' },
@@ -69,6 +74,30 @@ interface Props {
 
 interface Member { id: string; name: string }
 
+const STATUS_FILTERS: Record<string, { label: string; statuses: string[] }> = {
+  connected: { label: 'Connected', statuses: ['connected'] },
+  reconnect: { label: 'Needs reconnection', statuses: NEEDS_RECONNECT },
+  pending: { label: 'Pending', statuses: ['pending'] },
+};
+
+const SORT_LABELS: Record<AccountSort, string> = {
+  name: 'Name', platform: 'Platform', status: 'Status', team: 'Team members', clients: 'Clients',
+  connected_by: 'Connected by', last_connected: 'Last connected', created: 'Date added',
+};
+const DESC_FIRST: AccountSort[] = ['team', 'clients', 'last_connected', 'created'];
+const PART = 1000;
+
+/** Every account that matches, for "select all". If one page fails there is an error and no partial list. */
+async function listAllTable(workspaceId: string, filter: AccountTableFilter, sort: SortState<AccountSort>) {
+  const all: TableAccount[] = [];
+  for (;;) {
+    const page = await listAccountsTable(workspaceId, filter, sort, PART, all.length);
+    if (page.error) return { accounts: [] as TableAccount[], error: page.error };
+    all.push(...page.accounts);
+    if (page.accounts.length < PART) return { accounts: all, error: null };
+  }
+}
+
 export function WorkspaceAccounts({
   workspaceId, isAdmin, canGroup, canConnect, groups, reconnecting, onReconnect, onConnect, onChanged,
 }: Props) {
@@ -78,8 +107,15 @@ export function WorkspaceAccounts({
   const [search, setSearch] = useState('');
   const [platform, setPlatform] = useState(ALL);
   const [groupId, setGroupId] = useState(ALL);
-  const [needsReconnect, setNeedsReconnect] = useState(false);
+  const [statusKey, setStatusKey] = useState(ALL);
+  const needsReconnect = statusKey === 'reconnect';
+  const setNeedsReconnect = (on: boolean) => setStatusKey(on ? 'reconnect' : ALL);
   const [memberId, setMemberId] = useState(ALL);
+  const [clientId, setClientId] = useState(ALL);
+  const [sort, setSort] = useState<SortState<AccountSort>>({ key: 'name', desc: false });
+  const [clients, setClients] = useState<Member[]>([]);
+  const [usage, setUsage] = useState<AccountUsage | null>(null);
+  const [people, setPeople] = useState<{ account: { id: string; name: string }; kind: PeopleKind } | null>(null);
   const [page, setPage] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -102,13 +138,15 @@ export function WorkspaceAccounts({
 
   const requestId = useRef(0);
 
-  const filter: AccountFilter = useMemo(() => ({
+  const filter: AccountTableFilter = useMemo(() => ({
     search,
     platforms: platform === ALL ? [] : [platform],
     groupIds: groupId === ALL ? [] : [groupId],
-    statuses: needsReconnect ? NEEDS_RECONNECT : [],
+    statuses: STATUS_FILTERS[statusKey]?.statuses ?? [],
     memberId: isAdmin && memberId !== ALL ? memberId : null,
-  }), [search, platform, groupId, needsReconnect, memberId, isAdmin]);
+    clientId: isAdmin && clientId !== ALL ? clientId : null,
+  }), [search, platform, groupId, statusKey, memberId, clientId, isAdmin]);
+  const sortUsed = useMemo(() => ({ key: allowedAccountSort(sort.key, isAdmin), desc: sort.desc }), [sort, isAdmin]);
 
   // Debounce the search box.
   useEffect(() => {
@@ -127,7 +165,7 @@ export function WorkspaceAccounts({
   useEffect(() => {
     const id = ++requestId.current;
     setLoading(true);
-    listWorkspaceAccounts(workspaceId, filter, PAGE_SIZE, page * PAGE_SIZE)
+    listAccountsTable(workspaceId, filter, sortUsed, PAGE_SIZE, page * PAGE_SIZE)
       .then((res) => {
         if (id !== requestId.current) return;
         setError(res.error);
@@ -135,7 +173,7 @@ export function WorkspaceAccounts({
       })
       .catch((e: any) => { if (id === requestId.current) setError(e?.message ?? 'Request failed'); })
       .finally(() => { if (id === requestId.current) setLoading(false); });
-  }, [workspaceId, filter, page, reloadKey]);
+  }, [workspaceId, filter, sortUsed, page, reloadKey]);
 
   // Pause state of the accounts on this page.
   useEffect(() => {
@@ -171,20 +209,22 @@ export function WorkspaceAccounts({
     return () => { live = false; };
   }, [workspaceId, reloadKey]);
 
-  // People for the "assigned to" filter (owner and admin).
+  // People for the team member and client filters, and the account limit (owner and admin).
   useEffect(() => {
-    if (!isAdmin) { setMembers([]); return; }
+    if (!isAdmin) { setMembers([]); setClients([]); setUsage(null); return; }
     let live = true;
-    (async () => {
-      const { data } = await supabase.from('workspace_members').select('user_id').eq('workspace_id', workspaceId).eq('status', 'active');
-      const ids = (data ?? []).map((m: any) => m.user_id).filter(Boolean);
-      if (!ids.length) return;
-      const { data: profiles } = await supabase.rpc('get_teammate_profiles', { p_user_ids: ids });
-      const names = new Map<string, string>((profiles ?? []).map((p: any) => [p.id, p.full_name || p.email || 'Team member']));
-      if (live) setMembers(ids.map((id: string) => ({ id, name: names.get(id) ?? 'Team member' })).sort((a: Member, b: Member) => a.name.localeCompare(b.name)));
-    })().catch(() => {});
+    const named = (u: { user_id: string | null; name: string | null; email: string | null }) => ({ id: u.user_id as string, name: u.name || u.email || 'Team member' });
+    listAllWorkspaceUsers(workspaceId, ['manager', 'content_creator']).then((r) => { if (live && !r.error) setMembers(r.users.map(named)); }).catch(() => {});
+    listAllWorkspaceUsers(workspaceId, ['client']).then((r) => { if (live && !r.error) setClients(r.users.map(named)); }).catch(() => {});
     return () => { live = false; };
   }, [workspaceId, isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let live = true;
+    getAccountUsage(workspaceId).then((u) => { if (live) setUsage(u); }).catch(() => {});
+    return () => { live = false; };
+  }, [workspaceId, isAdmin, reloadKey]);
 
   const reload = () => { setReloadKey((k) => k + 1); onChanged(); };
 
@@ -197,7 +237,8 @@ export function WorkspaceAccounts({
   const pages = pageCount(total);
   const selectedList = useMemo(() => Array.from(selected.values()), [selected]);
   const pageAllSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
-  const filtering = search !== '' || platform !== ALL || groupId !== ALL || needsReconnect || memberId !== ALL;
+  const filtering = search !== '' || platform !== ALL || groupId !== ALL || statusKey !== ALL || memberId !== ALL || clientId !== ALL;
+  const sortBy = (key: AccountSort) => change(() => setSort((cur) => nextSort(cur, key, DESC_FIRST)));
 
   const toggle = (a: WorkspaceAccount) => setSelected((prev) => {
     const next = new Map(prev);
@@ -212,7 +253,7 @@ export function WorkspaceAccounts({
 
   const selectAllMatching = async () => {
     setSelectingAll(true);
-    const res = await listAllWorkspaceAccounts(workspaceId, filter).catch((e: any) => ({ accounts: [] as WorkspaceAccount[], error: e?.message ?? 'Request failed' }));
+    const res = await listAllTable(workspaceId, filter, sortUsed).catch((e: any) => ({ accounts: [] as WorkspaceAccount[], error: e?.message ?? 'Request failed' }));
     setSelectingAll(false);
     if (res.error) {
       toast({ title: 'Could not select all accounts', description: res.error, variant: 'destructive' });
@@ -327,10 +368,16 @@ export function WorkspaceAccounts({
 
   const identity = (a: WorkspaceAccount) => (
     <div className="flex min-w-0 items-center gap-3">
-      <Avatar className="h-10 w-10 shrink-0">
-        <AvatarImage src={a.avatar_url || undefined} alt="" referrerPolicy="no-referrer" className="object-cover" />
-        <AvatarFallback className="bg-muted text-muted-foreground"><PlatformIcon platform={a.platform} className="h-5 w-5" /></AvatarFallback>
-      </Avatar>
+      <span className="relative shrink-0">
+        <Avatar className="h-10 w-10">
+          <AvatarImage src={a.avatar_url || undefined} alt="" referrerPolicy="no-referrer" className="object-cover" />
+          <AvatarFallback className="bg-muted text-muted-foreground"><PlatformIcon platform={a.platform} className="h-5 w-5" /></AvatarFallback>
+        </Avatar>
+        <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-card" title={platformLabel(a.platform)}>
+          <PlatformIcon platform={a.platform} className="h-3 w-3" />
+          <span className="sr-only">{platformLabel(a.platform)}</span>
+        </span>
+      </span>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium text-foreground">{accountName(a)}</span>
@@ -388,6 +435,33 @@ export function WorkspaceAccounts({
       <PinterestBoardPicker accountId={a.id} boardId={a.board_name ? 'chosen' : undefined} boardName={a.board_name ?? undefined} onSaved={reload} />
     ) : null;
 
+  // Count of people; owner and admins click it to see and change who can use the account.
+  const peopleCount = (a: WorkspaceAccount, kind: PeopleKind) => {
+    const n = kind === 'team' ? a.team_count : a.client_count;
+    // Owner and admin may open the list for every account; others see only what they may manage.
+    if (!isAdmin && !a.can_manage) return <span className="text-muted-foreground">Private</span>;
+    const label = kind === 'team' ? plural(n ?? 0, 'team member') : plural(n ?? 0, 'client');
+    return (
+      <Button variant="ghost" size="sm" className="h-8 px-2 tabular-nums underline-offset-2 hover:underline"
+        onClick={() => setPeople({ account: { id: a.id, name: accountName(a) }, kind })}
+        aria-label={`${label} for ${accountName(a)}. Show or change`}>
+        {(n ?? 0).toLocaleString('en-IN')}
+      </Button>
+    );
+  };
+
+  const sortHead = (key: AccountSort, label: string, className?: string) => (
+    <TableHead className={className} aria-sort={ariaSort(sortUsed, key)}>
+      <button type="button" onClick={() => sortBy(key)} className="-ml-1 inline-flex min-h-8 items-center gap-1 rounded px-1 font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {label}
+        {sortUsed.key !== key ? <ArrowUpDown className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />
+          : sortUsed.desc ? <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />}
+      </button>
+    </TableHead>
+  );
+
+  const usageUi = usage ? usageText(usage) : null;
+
   // ── Render ─────────────────────────────────────────────────────────────────
   if (!loaded && loading) {
     return <div className="flex justify-center py-16"><Spinner label="Loading accounts" className="h-6 w-6" /></div>;
@@ -412,6 +486,13 @@ export function WorkspaceAccounts({
 
   return (
     <div>
+      {usageUi && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Account limit</span>
+          <Badge variant={usageUi.tone} aria-label={`Account limit: ${usageUi.text}`}>{usageUi.text}</Badge>
+          {usage?.locked && <span className="text-xs text-destructive">Choose a plan to add accounts.</span>}
+        </div>
+      )}
       {showReconnectNotice && (
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-warning-soft p-3 text-sm text-warning" role="status">
           <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -445,22 +526,41 @@ export function WorkspaceAccounts({
             </SelectContent>
           </Select>
         )}
-        <Select value={needsReconnect ? 'reconnect' : ALL} onValueChange={(v) => change(() => setNeedsReconnect(v === 'reconnect'))}>
-          <SelectTrigger aria-label="Filter by status" className="h-10 w-full sm:w-40"><SelectValue /></SelectTrigger>
+        <Select value={statusKey} onValueChange={(v) => change(() => setStatusKey(v))}>
+          <SelectTrigger aria-label="Filter by status" className="h-10 w-full sm:w-44"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>Any status</SelectItem>
-            <SelectItem value="reconnect">Needs reconnection</SelectItem>
+            {Object.entries(STATUS_FILTERS).map(([k, f]) => <SelectItem key={k} value={k}>{f.label}</SelectItem>)}
           </SelectContent>
         </Select>
         {isAdmin && members.length > 0 && (
           <Select value={memberId} onValueChange={(v) => change(() => setMemberId(v))}>
-            <SelectTrigger aria-label="Filter by assigned person" className="h-10 w-full sm:w-40"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Filter by team member" className="h-10 w-full sm:w-44"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>Anyone</SelectItem>
+              <SelectItem value={ALL}>Any team member</SelectItem>
               {members.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
             </SelectContent>
           </Select>
         )}
+        {isAdmin && clients.length > 0 && (
+          <Select value={clientId} onValueChange={(v) => change(() => setClientId(v))}>
+            <SelectTrigger aria-label="Filter by client" className="h-10 w-full sm:w-44"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Any client</SelectItem>
+              {clients.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
+        <Select value={`${sortUsed.key}:${sortUsed.desc ? 'desc' : 'asc'}`}
+          onValueChange={(v) => { const [k, d] = v.split(':'); change(() => setSort({ key: k as AccountSort, desc: d === 'desc' })); }}>
+          <SelectTrigger aria-label="Sort accounts" className="h-10 w-full sm:w-48"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {(Object.keys(SORT_LABELS) as AccountSort[]).filter((k) => isAdmin || (k !== 'team' && k !== 'clients')).flatMap((k) => [
+              <SelectItem key={`${k}:asc`} value={`${k}:asc`}>{SORT_LABELS[k]}, {DESC_FIRST.includes(k) ? 'low first' : 'A to Z'}</SelectItem>,
+              <SelectItem key={`${k}:desc`} value={`${k}:desc`}>{SORT_LABELS[k]}, {DESC_FIRST.includes(k) ? 'high first' : 'Z to A'}</SelectItem>,
+            ])}
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Selection bar */}
@@ -529,12 +629,14 @@ export function WorkspaceAccounts({
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10"><span className="sr-only">Select</span></TableHead>
-                  <TableHead>Account</TableHead>
-                  <TableHead>Platform</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>ID</TableHead>
+                  {sortHead('name', 'Account')}
+                  {sortHead('platform', 'Platform')}
+                  {sortHead('status', 'Status')}
                   <TableHead>Groups</TableHead>
-                  {isAdmin && <TableHead>Assigned</TableHead>}
-                  <TableHead>Connected by</TableHead>
+                  {isAdmin && sortHead('team', 'Team members')}
+                  {isAdmin && sortHead('clients', 'Clients')}
+                  {sortHead('connected_by', 'Last connected by')}
                   <TableHead className="text-right">Followers</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
@@ -545,15 +647,15 @@ export function WorkspaceAccounts({
                     <TableCell>
                       <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggle(a)} aria-label={`Select ${accountName(a)}`} />
                     </TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground" title={a.id}>{shortId(a.id)}</TableCell>
                     <TableCell className="max-w-[16rem]">{identity(a)}{picker(a)}</TableCell>
                     <TableCell>
                       <span className="flex items-center gap-2"><PlatformIcon platform={a.platform} className="h-4 w-4" />{platformLabel(a.platform)}</span>
                     </TableCell>
                     <TableCell>{statusBadge(a)}</TableCell>
                     <TableCell className="max-w-[14rem]">{groupChips(a)}</TableCell>
-                    {isAdmin && (
-                      <TableCell className="text-muted-foreground">{a.is_shared ? plural(a.member_count ?? 0, 'person', 'people') : 'Not shared'}</TableCell>
-                    )}
+                    {isAdmin && <TableCell>{peopleCount(a, 'team')}</TableCell>}
+                    {isAdmin && <TableCell>{peopleCount(a, 'client')}</TableCell>}
                     <TableCell className="text-sm">
                       <p className="text-foreground">{a.connected_by_name ?? 'Unknown'}</p>
                       <p className="text-xs text-muted-foreground">{dateText(a.last_connected_at)}</p>
@@ -581,8 +683,12 @@ export function WorkspaceAccounts({
                     </div>
                     <div className="mt-2 text-sm">{a.group_ids.length > 0 && groupChips(a)}</div>
                     {isAdmin && a.is_shared && (
-                      <p className="mt-2 text-sm text-muted-foreground">Assigned to {plural(a.member_count ?? 0, 'person', 'people')}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                        <span className="flex items-center gap-1">Team members {peopleCount(a, 'team')}</span>
+                        <span className="flex items-center gap-1">Clients {peopleCount(a, 'client')}</span>
+                      </div>
                     )}
+                    <p className="mt-1 font-mono text-xs text-muted-foreground">ID {shortId(a.id)}</p>
                     <p className="mt-2 text-xs text-muted-foreground">
                       Last connected by {a.connected_by_name ?? 'unknown'}{a.last_connected_at ? ` on ${dateText(a.last_connected_at)}` : ''}
                     </p>
@@ -611,6 +717,11 @@ export function WorkspaceAccounts({
           </div>
         )}
       </div>
+
+      {isAdmin && people && (
+        <AccountPeopleDialog workspaceId={workspaceId} account={people.account} kind={people.kind}
+          onClose={() => setPeople(null)} onSaved={reload} />
+      )}
 
       {/* Play confirmation */}
       <AlertDialog open={!!playTarget} onOpenChange={(o) => { if (!o && !pausing) setPlayTarget(null); }}>

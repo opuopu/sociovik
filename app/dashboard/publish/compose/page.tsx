@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
-import { publishPost } from '@/lib/social';
+import { PLATFORM_META, publishPost } from '@/lib/social';
 import { listAllWorkspaceAccounts, submitPostsForApproval } from '@/lib/team-access';
 import {
   approvalNotice, editResetsApproval, isOwnDraft, planRows, rowScheduledAt, rowStatus, submitLabel, usesApproval, RESET_NOTICE,
@@ -12,18 +12,28 @@ import {
 } from '@/lib/compose-plan';
 import {
   PLATFORM_PUBLISH_CONFIG, MEDIA_REQUIRED_PLATFORMS,
-  toLocalInputValue, localInputToUtcIso, nextFreeSlot, buildPostText, captionFor, textUsage, textWarning, showCaptionBoxes, partialResult,
+  toLocalInputValue, localInputToUtcIso, buildPostText, captionFor, textUsage, textWarning, partialResult,
   type SocialAccount, type PostTemplate,
 } from '@/lib/publish';
-import { ACCEPTED_MEDIA, isVideoUrl, mediaProblems } from '@/lib/media-checks';
+import { ACCEPTED_MEDIA, isVideoUrl, mediaProblems, type PlatformProblems, type PostMedia } from '@/lib/media-checks';
 import { PostingTimes } from '@/components/ai/posting-times';
-import { uploadMedia } from '@/lib/media-upload';
+import { uploadMedia, type UploadedMedia } from '@/lib/media-upload';
+import { watermarkFiles, watermarkReady, type WatermarkSettings } from '@/lib/image-canvas';
+import { getWatermark } from '@/lib/watermark';
+import { ExternalMediaMenu } from '@/components/publish/external-media/external-media-menu';
+import { ImageEditorDialog, type EditorSource } from '@/components/media/image-editor-dialog';
+import { BSKY_MAX_GRAPHEMES, blueskyCardLink, blueskyMediaProblems, graphemeCount } from '@/components/publish/bluesky-compose';
+import { Switch } from '@/components/ui/switch';
 import {
   FIRST_COMMENT_MAX, FIRST_COMMENT_NETWORKS, ALT_TEXT_MAX, appendSaved, altMapFrom, buildAltTexts, buildRecurrence, checkFirstComment,
   cleanFirstComment, cleanThumbnail, repeatInputFrom, thumbnailProblem,
   type RepeatEnd, type RepeatFreq, type Recurrence,
 } from '@/lib/post-options';
+import { ShortLinkOption, findLinks, overrideToSave } from '@/components/publish/short-link-option';
+import { getShortLinkSettings } from '@/lib/short-links-data';
 import { SavedCaptions } from '@/components/publish/saved-captions';
+import { FieldPicker, MentionPicker, TagPicker } from '@/components/publish/setup-pickers';
+import { setPostTags, tagIdsOfPost } from '@/lib/setup-data';
 import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
@@ -41,31 +51,74 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Skeleton } from '@/components/ux/skeleton';
 import { PlatformIcon } from '@/components/marketing/platforms';
 import { Collapse } from '@/components/ux/collapse';
-import { GroupPicker } from '@/components/publish/group-picker';
-import { AccountPicker } from '@/components/publish/account-picker';
+import { AccountsPanel, type PanelAccount } from '@/components/publish/accounts-panel';
+import { PostCommentsPanel } from '@/components/publish/post-comments';
+import { markPostsQueued, nextQueueSlots } from '@/lib/queue-templates';
+import { hasPrefill, modeOfKind, NO_SLOT_TEXT, parsePrefill, slotLabel, tabIsCustom, tabText, type SlotResult, type SubmitKind } from '@/lib/compose-queue';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmojiPicker, insertAtCursor } from '@/components/publish/emoji-picker';
 import { autosaveKey, clearSnapshot, composerInstanceKey, loadSnapshot, saveSnapshot, type ComposeSnapshot } from '@/components/publish/compose-autosave';
 import { useNeedsApproval } from '@/components/publish/use-approval';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { MotionList } from '@/components/ux/motion-list';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
+import { NetworkOptionsPanel } from '@/components/publish/network-options';
+import { ComposeAiDialog } from '@/components/publish/compose-ai-dialog';
+import { EMPTY_NETWORK_OPTIONS, networkOptionProblems, networkOptionsFrom, withNetworkMeta, type NetworkOptions } from '@/lib/network-options';
+import { useLocalisation } from '@/lib/use-localisation';
+import { formatStamp } from '@/lib/localisation';
+import { canManageSetup } from '@/lib/setup-rules';
 import {
   Send, ChevronDown, Image as ImageIcon, Link as LinkIcon,
   Hash, Layers, Zap, Check, CheckCircle, Heart, MessageCircle, Share2, Repeat2, ThumbsUp,
   Plus, X, Calendar, AlignLeft,
-  AlertCircle, Save, Upload, FileUp,
+  AlertCircle, Save, Upload, FileUp, Sparkles, Rss, FileText, Eye, MessageSquare, Users, Send as SendIcon, Pencil,
 } from 'lucide-react';
 import Link from 'next/link';
 
 const FALLBACK_COLOR = 'hsl(var(--muted-foreground))';
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
+const mediaBucketBase = () => `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/post-media/`;
+
+// Name and colour of every network. Ones the publish table does not list (Bluesky) come from the accounts table.
+const NETWORKS: Record<string, { label: string; color: string }> = {
+  ...Object.fromEntries(Object.entries(PLATFORM_META).map(([k, v]) => [k, { label: v.label, color: v.color }])),
+  ...PLATFORM_PUBLISH_CONFIG,
+};
+
+/** The file name at the end of a link. */
+function fileNameOf(url: string, fallback: string): string {
+  const last = url.split(/[?#]/)[0].split('/').pop() ?? '';
+  try { return decodeURIComponent(last) || fallback; } catch { return last || fallback; }
+}
+
+/** Length of the text on one network. Bluesky counts what a reader sees, so one emoji is one character. */
+function usageOf(platform: string, text: string, hasMedia = false) {
+  if (platform !== 'bluesky') return textUsage(platform, text, hasMedia);
+  const length = graphemeCount(text);
+  return { length, limit: BSKY_MAX_GRAPHEMES, over: length > BSKY_MAX_GRAPHEMES };
+}
+
+/** Media problems of every chosen network, with the Bluesky rules added. */
+function allMediaProblems(platforms: string[], media: PostMedia[], captions: Record<string, string>): Record<string, PlatformProblems> {
+  const out = mediaProblems(platforms, media, captions);
+  if (platforms.includes('bluesky') && media.length > 0) {
+    const b = blueskyMediaProblems(media.map((m) => ({ video: isVideoUrl(m.url), sizeBytes: m.sizeBytes })));
+    const blocking = [...(out.bluesky?.blocking ?? []), ...b.blocking];
+    const warnings = [...(out.bluesky?.warnings ?? []), ...b.warnings];
+    if (blocking.length > 0 || warnings.length > 0) out.bluesky = { blocking, warnings };
+  }
+  return out;
+}
 
 // ── Platform-specific mock preview ────────────────────────────────────────────
-function PlatformPreview({ platform, content, mediaUrls, accountName }: {
-  platform: string; content: string; mediaUrls: string[]; accountName: string;
+function PlatformPreview({ platform, content, mediaUrls, accountName, linkUrl }: {
+  platform: string; content: string; mediaUrls: string[]; accountName: string; linkUrl: string;
 }) {
-  const meta = PLATFORM_PUBLISH_CONFIG[platform];
-  const usage = textUsage(platform, content, mediaUrls.length > 0);
+  const meta = NETWORKS[platform];
+  const card = platform === 'bluesky' ? blueskyCardLink(content, linkUrl, mediaUrls.length) : null;
+  const usage = usageOf(platform, content, mediaUrls.length > 0);
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card">
@@ -93,7 +146,7 @@ function PlatformPreview({ platform, content, mediaUrls, accountName }: {
             )}
           </div>
         ) : (
-          platform === 'twitter' || platform === 'threads' ? null : (
+          platform === 'twitter' || platform === 'threads' || platform === 'bluesky' ? null : (
             <div className="mb-3 flex aspect-video items-center justify-center rounded-lg bg-muted">
               <ImageIcon className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
             </div>
@@ -104,6 +157,18 @@ function PlatformPreview({ platform, content, mediaUrls, accountName }: {
             <span className="text-muted-foreground">Start typing to see preview…</span>
           )}
         </p>
+        {card && (
+          <div className="mt-3 overflow-hidden rounded-lg border border-border">
+            <div className="flex aspect-[1.91/1] items-center justify-center bg-muted">
+              <LinkIcon className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
+            </div>
+            <div className="space-y-1 p-3">
+              <p className="truncate text-sm font-semibold text-foreground">{card.host}</p>
+              <p className="break-all text-xs text-muted-foreground">{card.url}</p>
+              <p className="text-xs text-muted-foreground">Link card. The title and picture of the page are added when the post is sent.</p>
+            </div>
+          </div>
+        )}
       </div>
       {/* Actions */}
       {platform === 'twitter' && (
@@ -127,7 +192,7 @@ function PlatformPreview({ platform, content, mediaUrls, accountName }: {
           <span className="flex items-center gap-1.5"><Repeat2 className="h-4 w-4" aria-hidden="true" /> Repost</span>
         </div>
       )}
-      {platform === 'twitter' && content && (
+      {(platform === 'twitter' || platform === 'bluesky') && content && (
         <div className="px-4 pb-3 text-xs">
           <span className={usage.over ? 'font-semibold text-destructive' : 'text-muted-foreground'}>
             {usage.limit - usage.length} characters remaining
@@ -200,8 +265,9 @@ export default function ComposePage() {
 
 function Composer() {
   const { user } = useAuth();
-  const { workspace, role, canDo, loading: workspaceLoading } = useWorkspace();
+  const { workspace, role, canDo, isOwner, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
+  const loc = useLocalisation();
 
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [templates, setTemplates] = useState<PostTemplate[]>([]);
@@ -217,12 +283,16 @@ function Composer() {
   const [utmMedium, setUtmMedium] = useState('social');
   const [scheduleMode, setScheduleMode] = useState<'now' | 'schedule' | 'queue' | 'draft'>('now');
   const [scheduledAt, setScheduledAt] = useState('');
-  const [selectedQueue, setSelectedQueue] = useState('');
-  const [queues, setQueues] = useState<{ id: string; name: string }[]>([]);
+  const [panelAccounts, setPanelAccounts] = useState<PanelAccount[]>([]);
+  const [rightTab, setRightTab] = useState<'preview' | 'comments' | 'accounts'>('accounts');
+  const [captionTab, setCaptionTab] = useState('original');
+  const [queueSlots, setQueueSlots] = useState<Record<string, SlotResult>>({});
+  const [queueLoading, setQueueLoading] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [previewPlatform, setPreviewPlatform] = useState('instagram');
   const [showTemplates, setShowTemplates] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showQueue, setShowQueue] = useState(false);
   const [showMediaUrl, setShowMediaUrl] = useState(false);
   const [dataLoaded, setDataLoaded] = useState(false);
   const [accountsError, setAccountsError] = useState<string | null>(null);
@@ -237,6 +307,17 @@ function Composer() {
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState('');
+  const [mark, setMark] = useState<WatermarkSettings | null>(null);
+  const [applyMark, setApplyMark] = useState(false);
+  const [editing, setEditing] = useState<{ index: number; source: EditorSource } | null>(null);
+  useEffect(() => {
+    if (!workspace) return;
+    let stale = false;
+    getWatermark(workspace.id)
+      .then((w) => { if (!stale) { setMark(w); setApplyMark(!!w?.apply_by_default && watermarkReady(w)); } })
+      .catch(() => { if (!stale) setMark(null); });
+    return () => { stale = true; };
+  }, [workspace]);
 
   // Post options
   const [repeatFreq, setRepeatFreq] = useState<RepeatFreq>('none');
@@ -245,10 +326,22 @@ function Composer() {
   const [repeatUntil, setRepeatUntil] = useState('');
   const [repeatCount, setRepeatCount] = useState('5');
   const [firstComment, setFirstComment] = useState('');
+  const [tagIds, setTagIds] = useState<string[]>([]);
   const [altTexts, setAltTexts] = useState<Record<string, string>>({});
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [thumbUploading, setThumbUploading] = useState(false);
   const [thumbError, setThumbError] = useState('');
+  const [netOpts, setNetOpts] = useState<NetworkOptions>(EMPTY_NETWORK_OPTIONS);
+
+  const [shortenDefault, setShortenDefault] = useState(false);
+  const [shortenChoice, setShortenChoice] = useState<boolean | null>(null);
+  const [postMeta, setPostMeta] = useState<Record<string, unknown>>({});
+  useEffect(() => {
+    if (!workspace) return;
+    let stale = false;
+    getShortLinkSettings(workspace.id).then((r) => { if (!stale && r.data) setShortenDefault(r.data.auto_shorten); });
+    return () => { stale = true; };
+  }, [workspace]);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -279,6 +372,9 @@ function Composer() {
         user_id: a.connected_by ?? '',
       }));
     setAccounts(selectable);
+    setPanelAccounts(res.accounts.filter((a) => a.can_post && a.is_active !== false && a.platform !== 'whatsapp').map((a) => ({
+      id: a.id, platform: a.platform, name: a.name ?? '', handle: a.username, connection_status: a.connection_status,
+    })));
     setDataLoaded(true);
     if (selectable.length > 0) setPreviewPlatform((p) => (selectable.some((a) => a.platform === p) ? p : selectable[0].platform));
   }, [workspace]);
@@ -298,6 +394,7 @@ function Composer() {
     restoreChecked.current = true;
     const params = new URLSearchParams(window.location.search);
     if (params.get('post') || params.get('draft')) return;
+    if (hasPrefill(parsePrefill(window.location.search, mediaBucketBase()))) { setAutosaveOn(true); return; }
     const saved = loadSnapshot(storeKey);
     if (saved) setPendingRestore(saved); else setAutosaveOn(true);
   }, [storeKey, dataLoaded]);
@@ -332,12 +429,15 @@ function Composer() {
     setAutosaveOn(true);
   };
 
-  const insertEmoji = (emoji: string) => {
+  const insertEmoji = (emoji: string) => insertText(emoji);
+
+  const insertText = (emoji: string) => {
     const ta = textareaRef.current;
-    const start = ta?.selectionStart ?? content.length;
-    const end = ta?.selectionEnd ?? content.length;
-    const next = insertAtCursor(content, emoji, start, end);
-    setContent(next.text);
+    const cur = openTabText();
+    const start = ta?.selectionStart ?? cur.length;
+    const end = ta?.selectionEnd ?? cur.length;
+    const next = insertAtCursor(cur, emoji, start, end);
+    setOpenTabText(next.text);
     window.requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (!el) return;
@@ -348,15 +448,11 @@ function Composer() {
 
   useEffect(() => {
     if (!user || !workspace) return;
-    Promise.all([
-      supabase.from('post_templates').select('*').eq('workspace_id', workspace.id).eq('is_active', true).limit(20),
-      supabase.from('post_queues').select('id, name').eq('workspace_id', workspace.id).eq('is_active', true),
-    ]).then(([tmplRes, queueRes]) => {
-      const loadErr = tmplRes.error ?? queueRes.error;
-      if (loadErr) toast({ title: 'Could not load compose data', description: loadErr.message, variant: 'destructive' });
-      setTemplates(tmplRes.data ?? []);
-      setQueues(queueRes.data ?? []);
-    });
+    supabase.from('post_templates').select('*').eq('workspace_id', workspace.id).eq('is_active', true).limit(20)
+      .then((tmplRes) => {
+        if (tmplRes.error) toast({ title: 'Could not load compose data', description: tmplRes.error.message, variant: 'destructive' });
+        setTemplates(tmplRes.data ?? []);
+      });
   }, [user, workspace]);
 
   // "Use in post" links carry only a draft id. The draft is read through the normal
@@ -379,15 +475,16 @@ function Composer() {
     })();
   }, [user, workspace, accounts]);
 
-  // "Use in post" from the media studio passes one file made by the studio. Only files in our own
-  // media bucket are accepted.
+  // Links from the media studio (?media=) and from feed items (?text=&link=) fill the editor. Only files in our
+  // own media bucket and http(s) links are accepted.
   const studioMediaLoaded = useRef(false);
   useEffect(() => {
     if (studioMediaLoaded.current) return;
     studioMediaLoaded.current = true;
-    const media = new URLSearchParams(window.location.search).get('media');
-    const base = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/post-media/`;
-    if (media && media.startsWith(base)) setMediaUrls([media]);
+    const f = parsePrefill(window.location.search, mediaBucketBase());
+    if (f.media) setMediaUrls([f.media]);
+    if (f.text) setContent(f.text);
+    if (f.link) { setLinkUrl(f.link); setShowAdvanced(true); }
   }, []);
 
   // "Edit" on the Drafts page opens a saved post. Only the user's own drafts load, and saving
@@ -410,6 +507,11 @@ function Composer() {
       setLinkUrl(data.link_url ?? '');
       if (data.link_url) setShowAdvanced(true);
       setFirstComment(data.first_comment ?? '');
+      const meta = data.metadata && typeof data.metadata === 'object' && !Array.isArray(data.metadata) ? data.metadata as Record<string, unknown> : {};
+      setPostMeta(meta);
+      setNetOpts(networkOptionsFrom(meta));
+      setShortenChoice(typeof meta.shortenLinks === 'boolean' ? meta.shortenLinks : null);
+      tagIdsOfPost(data.id).then(setTagIds);
       setAltTexts(altMapFrom(data.media_urls, data.media_alt_texts));
       setThumbnailUrl(data.video_thumbnail_url ?? null);
       if (data.recurrence) {
@@ -464,18 +566,43 @@ function Composer() {
     setMediaErrors([]);
     setUploadPercent(0);
     setUploading(true);
-    const result = await uploadMedia(files, user.id, workspace.id, setUploadPercent);
+    let toUpload = files;
+    const markErrors: string[] = [];
+    if (applyMark && watermarkReady(mark)) {
+      const marked = await watermarkFiles(files, mark!);
+      toUpload = marked.files;
+      markErrors.push(...marked.errors);
+    }
+    const result = toUpload.length > 0 ? await uploadMedia(toUpload, user.id, workspace.id, setUploadPercent) : { uploaded: [], errors: [] as string[] };
     setUploading(false);
-    setMediaErrors(result.errors);
+    setMediaErrors([...markErrors, ...result.errors]);
     setMediaSizes((prev) => {
       const next = { ...prev };
       for (const m of result.uploaded) {
-        const f = files.find((x) => x.name.slice(0, 200) === m.name);
+        const f = toUpload.find((x) => x.name.slice(0, 200) === m.name);
         if (f) next[m.file_url] = f.size;
       }
       return next;
     });
     setMediaUrls((prev) => [...prev, ...result.uploaded.map((m) => m.file_url)]);
+  };
+
+  // Files from Unsplash, Google Drive, Dropbox or Canva are already copied into the library.
+  const addImported = (items: UploadedMedia[]) => {
+    setMediaUrls((prev) => [...prev, ...items.map((m) => m.file_url).filter((u) => !prev.includes(u))]);
+  };
+
+  // The edited picture is saved as a new file and takes the place of the old one in this post.
+  const saveEdited = async (file: File) => {
+    if (!user || !workspace || !editing) throw new Error('Your workspace is still loading. Try again in a moment.');
+    const { index } = editing;
+    const oldUrl = mediaUrls[index];
+    const result = await uploadMedia([file], user.id, workspace.id);
+    const added = result.uploaded[0];
+    if (result.errors.length > 0 || !added) throw new Error(result.errors[0] ?? 'The upload failed.');
+    setMediaSizes((prev) => ({ ...prev, [added.file_url]: file.size }));
+    setAltTexts((prev) => (prev[oldUrl] ? { ...prev, [added.file_url]: prev[oldUrl] } : prev));
+    setMediaUrls((prev) => (prev[index] === oldUrl ? prev.map((u, j) => (j === index ? added.file_url : u)) : [...prev, added.file_url]));
   };
 
   const handleThumbnail = async (file: File | undefined) => {
@@ -518,10 +645,18 @@ function Composer() {
     setMediaUrls((prev) => prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url]);
   };
 
+  // The editor shows the original draft, or the caption of one network.
+  const openTabText = () => (tabKey === 'original' ? content : tabText(tabKey, content, platformCaptions));
+  const setOpenTabText = (v: string) => {
+    if (tabKey === 'original') { setContent(v); return; }
+    setUseCustomCaptions(true);
+    setPlatformCaptions((prev) => ({ ...prev, [tabKey]: v }));
+  };
+
   /** The full text one network receives: its caption plus the hashtags. */
   const textFor = (platform: string) =>
     buildPostText(captionFor(platform, content, platformCaptions, useCustomCaptions), hashtags);
-  const usageFor = (platform: string) => textUsage(platform, textFor(platform), mediaUrls.length > 0);
+  const usageFor = (platform: string) => usageOf(platform, textFor(platform), mediaUrls.length > 0);
 
   const buildUtmUrl = (url: string) => {
     if (!url || !utmSource) return url;
@@ -544,7 +679,9 @@ function Composer() {
     if (plat) captionByPlatform[plat] = textFor(plat);
   }
 
-  const handlePublish = async () => {
+  const handlePublish = async (kind: SubmitKind) => {
+    const mode = modeOfKind(kind);
+    const sendForApproval = kind === 'review' || usesApproval(mode, approval.needs);
     if (!user || selectedAccounts.length === 0 || !content.trim()) {
       toast({ title: 'Missing required fields', description: 'Select at least one account and add content.', variant: 'destructive' });
       return;
@@ -563,25 +700,30 @@ function Composer() {
       toast({ title: 'Account needs reconnecting', description: `${badAcct.account_display_name || badAcct.account_username} is not connected. Reconnect it on the Accounts page.`, variant: 'destructive' });
       return;
     }
-    if (scheduleMode !== 'draft') {
+    if (mode !== 'draft') {
       const overAcct = targets.find((a) => usageFor(a.platform).over);
       if (overAcct) {
-        toast({ title: 'Text too long', description: `Over the ${PLATFORM_PUBLISH_CONFIG[overAcct.platform]?.label ?? overAcct.platform} limit.`, variant: 'destructive' });
+        toast({ title: 'Text too long', description: `Over the ${NETWORKS[overAcct.platform]?.label ?? overAcct.platform} limit.`, variant: 'destructive' });
         return;
       }
-      const blockedBy = Object.entries(mediaProblems(targets.map((a) => a.platform), mediaItems, captionByPlatform)).find(([, v]) => v.blocking.length > 0);
+      const blockedBy = Object.entries(allMediaProblems(targets.map((a) => a.platform), mediaItems, captionByPlatform)).find(([, v]) => v.blocking.length > 0);
       if (blockedBy) {
-        toast({ title: `${PLATFORM_PUBLISH_CONFIG[blockedBy[0]]?.label ?? blockedBy[0]}: media problem`, description: blockedBy[1].blocking[0], variant: 'destructive' });
+        toast({ title: `${NETWORKS[blockedBy[0]]?.label ?? blockedBy[0]}: media problem`, description: blockedBy[1].blocking[0], variant: 'destructive' });
+        return;
+      }
+      const optionProblem = networkOptionProblems(netOpts, targets.map((a) => a.platform), mediaUrls, isVideoUrl).find((x) => x.blocking);
+      if (optionProblem) {
+        toast({ title: `${NETWORKS[optionProblem.platform]?.label ?? optionProblem.platform}: options`, description: optionProblem.message, variant: 'destructive' });
         return;
       }
       const needMedia = targets.find((a) => MEDIA_REQUIRED_PLATFORMS.includes(a.platform));
       if (needMedia && mediaUrls.length === 0) {
-        toast({ title: 'Media required', description: `${PLATFORM_PUBLISH_CONFIG[needMedia.platform]?.label ?? needMedia.platform} posts need an image or video.`, variant: 'destructive' });
+        toast({ title: 'Media required', description: `${NETWORKS[needMedia.platform]?.label ?? needMedia.platform} posts need an image or video.`, variant: 'destructive' });
         return;
       }
     }
     let scheduledIso: string | null = null;
-    if (scheduleMode === 'schedule') {
+    if (mode === 'schedule') {
       scheduledIso = scheduledAt ? localInputToUtcIso(scheduledAt) : null;
       if (!scheduledIso) { toast({ title: 'Pick a date/time', variant: 'destructive' }); return; }
       if (new Date(scheduledIso).getTime() < Date.now() + 60_000) {
@@ -589,14 +731,10 @@ function Composer() {
         return;
       }
     }
-    if (scheduleMode === 'queue' && !selectedQueue) {
-      toast({ title: 'Choose a queue', variant: 'destructive' });
-      return;
-    }
     const commentCheck = checkFirstComment(firstComment, targets.map((a) => a.platform));
     if (commentCheck.error) { toast({ title: 'First comment', description: commentCheck.error, variant: 'destructive' }); return; }
     let recurrence: Recurrence | null = null;
-    if (scheduleMode === 'schedule') {
+    if (mode === 'schedule') {
       const rec = buildRecurrence({
         freq: repeatFreq, interval: repeatInterval, end: repeatEnd, until: repeatUntil, count: repeatCount,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: scheduledAt.slice(0, 10),
@@ -607,33 +745,31 @@ function Composer() {
 
     setPublishing(true);
     const nameOf = (a: SocialAccount) =>
-      `${PLATFORM_PUBLISH_CONFIG[a.platform]?.label ?? a.platform} (${a.account_display_name || a.account_username})`;
+      `${NETWORKS[a.platform]?.label ?? a.platform} (${a.account_display_name || a.account_username})`;
     const succeeded: string[] = [];
     const failures: string[] = [];
     const savedIds: string[] = [];
     let submitError: string | null = null;
+    const slotOf: Record<string, string> = {};
     let editedOk = false;
+    let tagFailed = false;
     try {
-      // Queue mode: one slot shared by all selected accounts
-      let slotIso: string | null = null;
-      let nextPos = 1;
-      if (scheduleMode === 'queue') {
-        const [qRes, itemsRes] = await Promise.all([
-          supabase.from('post_queues').select('schedule_times').eq('id', selectedQueue).single(),
-          supabase.from('post_queue_items').select('position, scheduled_for').eq('queue_id', selectedQueue).neq('status', 'cancelled'),
-        ]);
-        if (qRes.error || itemsRes.error) {
-          toast({ title: 'Could not read queue', description: (qRes.error ?? itemsRes.error)!.message, variant: 'destructive' });
-          return;
+      // Queue mode: the database gives each account its next free time (ADR-018).
+      if (mode === 'queue') {
+        if (!workspace) { toast({ title: 'Your workspace is still loading', variant: 'destructive' }); return; }
+        for (const acct of targets) {
+          const r = await nextQueueSlots(acct.id, workspace.id, 1);
+          if (r.error || !r.slots[0]) {
+            toast({
+              title: `${nameOf(acct)}: no queue time`,
+              description: r.error ?? NO_SLOT_TEXT,
+              variant: 'destructive',
+              action: <ToastAction altText="Open queue templates" onClick={() => { window.location.href = '/dashboard/setup/queue-templates'; }}>Queue templates</ToastAction>,
+            });
+            return;
+          }
+          slotOf[acct.id] = r.slots[0];
         }
-        const taken = (itemsRes.data ?? []).map((i: any) => i.scheduled_for).filter(Boolean) as string[];
-        nextPos = Math.max(0, ...(itemsRes.data ?? []).map((i: any) => i.position ?? 0)) + 1;
-        const slot = nextFreeSlot((qRes.data?.schedule_times ?? []) as any, taken);
-        if (!slot) {
-          toast({ title: 'No free slot', description: 'This queue has no schedule times. Add times on the Queue page.', variant: 'destructive' });
-          return;
-        }
-        slotIso = slot.toISOString();
       }
 
       const plan = planRows(targets.map((a) => a.id), editingPost);
@@ -641,14 +777,18 @@ function Composer() {
         const label = nameOf(acct);
         const finalContent = textFor(acct.platform);
         const finalLink = linkUrl ? buildUtmUrl(linkUrl) : '';
+        const { shortenLinks: _old, ...otherMeta } = postMeta;
+        const saveOverride = overrideToSave(shortenChoice, shortenDefault, findLinks(`${finalContent}\n${firstComment}`).length > 0);
+        const baseMeta = withNetworkMeta(otherMeta, netOpts, targets.map((a) => a.platform), mediaUrls.filter((u) => !isVideoUrl(u)));
         const fields = {
+          metadata: saveOverride === null ? baseMeta : { ...baseMeta, shortenLinks: saveOverride },
           social_account_id: acct.id,
           platform: acct.platform,
           content: finalContent,
           title: finalContent.slice(0, 80),
           // A post that needs approval is only ever stored as a draft with its wanted time.
-          status: rowStatus(scheduleMode, approval.needs),
-          scheduled_at: rowScheduledAt(scheduleMode, scheduledIso, slotIso),
+          status: rowStatus(mode, approval.needs),
+          scheduled_at: rowScheduledAt(mode, scheduledIso, slotOf[acct.id] ?? null),
           media_urls: mediaUrls,
           link_url: finalLink,
           recurrence,
@@ -680,29 +820,26 @@ function Composer() {
           rowId = row.id;
         }
 
+        // Tags are a separate list. A tag failure never stops the post.
+        if (workspace && (tagIds.length > 0 || editingPost)) {
+          const tagErr = await setPostTags(workspace.id, rowId, tagIds);
+          if (tagErr) tagFailed = true;
+        }
+
         // Posts that need approval are sent for approval in one call after every row is saved.
-        if (scheduleMode === 'now' && !usesApproval(scheduleMode, approval.needs)) {
+        if (mode === 'now' && !sendForApproval) {
           const res = await publishPost(rowId);
           if (!res.success) { failures.push(`${label}: ${res.error ?? 'publish failed'} (see Failed Posts)`); continue; }
-        }
-        if (scheduleMode === 'queue') {
-          const { error: linkErr } = await supabase.from('post_queue_items').insert({
-            queue_id: selectedQueue,
-            workspace_id: workspace?.id,
-            post_id: rowId,
-            content: finalContent,
-            platform: acct.platform,
-            position: nextPos++,
-            scheduled_for: slotIso,
-            status: 'queued',
-          });
-          if (linkErr) { failures.push(`${label}: scheduled but not linked to queue (${linkErr.message})`); continue; }
         }
         savedIds.push(rowId);
         succeeded.push(acct.id);
       }
 
-      if (usesApproval(scheduleMode, approval.needs) && savedIds.length > 0) {
+      if (mode === 'queue' && savedIds.length > 0) {
+        const markErr = await markPostsQueued(savedIds);
+        if (markErr) console.warn('[compose] queue mark not saved:', markErr);
+      }
+      if (sendForApproval && savedIds.length > 0) {
         submitError = await submitPostsForApproval(savedIds);
       }
     } catch (err: any) {
@@ -717,7 +854,9 @@ function Composer() {
       setEditingPost(null);
       window.history.replaceState(null, '', window.location.pathname);
     }
-    if (submitError) {
+    if (submitError && kind === 'review') {
+      toast({ title: 'Saved as draft, not shared', description: `${submitError} Your draft is kept. Your team can still comment on it from Drafts.`, variant: 'destructive' });
+    } else if (submitError) {
       // The drafts exist and stay. Posting never goes ahead without approval.
       toast({
         title: 'Saved as drafts, not sent for approval',
@@ -726,15 +865,19 @@ function Composer() {
       });
     } else if (succeeded.length > 0) {
       const worked = targets.filter((a) => succeeded.includes(a.id)).map(nameOf);
-      const when = usesApproval(scheduleMode, approval.needs) ? 'Sent for approval'
-        : scheduleMode === 'schedule' ? `Scheduled for ${new Date(scheduledAt).toLocaleString('en-IN')}`
-        : scheduleMode === 'queue' ? 'Added to queue'
-        : scheduleMode === 'draft' ? 'Saved as draft' : 'Published';
-      const note = approvalNotice(scheduleMode, approval.needs);
+      const queueTimes = mode === 'queue'
+        ? targets.filter((a) => succeeded.includes(a.id)).map((a) => `${nameOf(a)}: ${slotLabel(slotOf[a.id], workspace?.timezone)}`).join('; ')
+        : '';
+      const when = sendForApproval ? (kind === 'review' ? 'Saved and shared for review' : 'Sent for approval')
+        : mode === 'schedule' ? `Scheduled for ${formatStamp(new Date(scheduledAt), loc)}`
+        : mode === 'queue' ? 'Added to queue'
+        : mode === 'draft' ? 'Saved as draft' : 'Published';
+      const note = approvalNotice(mode, approval.needs);
       toast(failures.length > 0
         ? { ...partialResult(when, worked, failures), variant: 'destructive' }
-        : { title: `${when} (${succeeded.length} account${succeeded.length !== 1 ? 's' : ''})`, description: note ?? undefined, variant: 'success' });
+        : { title: `${when} (${succeeded.length} account${succeeded.length !== 1 ? 's' : ''})`, description: queueTimes || (note ?? undefined), variant: 'success' });
     }
+    if (tagFailed) toast({ title: 'Tags not saved', description: 'The post was saved, but its tags could not be added. Edit the post to add them again.', variant: 'destructive' });
     if (failures.length > 0) {
       if (succeeded.length === 0 && failures.some(isLockedPublishMessage)) {
         // The workspace has no plan after its free trial (ADR-014).
@@ -755,6 +898,9 @@ function Composer() {
       setLinkUrl('');
       setScheduledAt('');
       setFirstComment('');
+      setShortenChoice(null);
+      setPostMeta({});
+      setTagIds([]);
       setAltTexts({});
       setThumbnailUrl(null);
       setRepeatFreq('none');
@@ -769,7 +915,22 @@ function Composer() {
     const active = activeKey ? activeKey.split(',') : [];
     if (active.length > 0) setPreviewPlatform((p) => (active.includes(p) ? p : active[0]));
   }, [activeKey]);
+  // Next queue time of each selected account, read only when the person opens the queue times.
+  const selKey = selectedAccounts.join(',');
+  useEffect(() => {
+    if (!workspace || !showQueue || !selKey) { setQueueSlots({}); return; }
+    const ids = selKey.split(',').slice(0, 20);
+    let stale = false;
+    setQueueLoading(true);
+    Promise.all(ids.map(async (id) => {
+      const r = await nextQueueSlots(id, workspace.id, 1);
+      return [id, { iso: r.slots[0] ?? null, error: r.error }] as const;
+    })).then((rows) => { if (stale) return; setQueueSlots(Object.fromEntries(rows)); setQueueLoading(false); });
+    return () => { stale = true; };
+  }, [workspace, showQueue, selKey]);
   const primaryPlatform = activePlatforms[0] ?? previewPlatform;
+  // A tab of a network that is no longer selected falls back to the original draft.
+  const tabKey = captionTab !== 'original' && activePlatforms.includes(captionTab) ? captionTab : 'original';
   // Networks that post the main text. One that is over its limit is shown first.
   const mainTextPlatforms = (activePlatforms.length > 0 ? activePlatforms : [primaryPlatform])
     .filter((p) => !useCustomCaptions || platformCaptions[p] === undefined);
@@ -780,7 +941,7 @@ function Composer() {
   // A draft may be saved at any length.
   const textBlocked = scheduleMode !== 'draft' && overLimitPlatforms.length > 0;
 
-  const problems = mediaProblems(activePlatforms, mediaItems, captionByPlatform);
+  const problems = allMediaProblems(activePlatforms, mediaItems, captionByPlatform);
   const mediaBlocked = scheduleMode !== 'draft' && Object.values(problems).some((v) => v.blocking.length > 0);
 
   const previewAccount = accounts.find((a) => a.platform === previewPlatform);
@@ -793,14 +954,33 @@ function Composer() {
     : uploading ? 'Wait for the upload to finish.'
     : selectedAccounts.length === 0 ? 'Select at least one account to continue.'
     : !content.trim() ? 'Write some content to continue.'
-    : textBlocked ? `Shorten the text to fit the limit: ${overLimitPlatforms.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}.`
-    : mediaBlocked ? 'Fix the media problem shown in step 3.'
-    : scheduleMode === 'queue' && !selectedQueue ? 'Choose a queue to continue.'
+    : textBlocked ? `Shorten the text to fit the limit: ${overLimitPlatforms.map((p) => NETWORKS[p]?.label ?? p).join(', ')}.`
+    : mediaBlocked ? 'Fix the media problem shown in step 2.'
     : workspace && !approval.ready ? 'Your role is still loading.'
     : '';
 
   const mediaNeededBy = scheduleMode === 'draft' ? [] : activePlatforms.filter((p) => MEDIA_REQUIRED_PLATFORMS.includes(p));
   const readyToSend = !blockedReason && (scheduleMode !== 'schedule' || !!scheduledAt);
+
+  const noDraft = publishing || uploading || selectedAccounts.length === 0 || !content.trim();
+  const noSend = noDraft || textBlocked || mediaBlocked || (!!workspace && !approval.ready);
+  const focusDate = () => window.setTimeout(() => {
+    const el = document.getElementById('compose-schedule-at');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el?.focus();
+  }, 150);
+  // First press opens the date. Once a date is chosen, the same button schedules.
+  const clickSchedule = () => {
+    if (approval.needs) { handlePublish(scheduleMode === 'schedule' ? 'schedule' : 'now'); return; }
+    if (scheduleMode === 'schedule' && scheduledAt) { handlePublish('schedule'); return; }
+    setScheduleMode('schedule');
+    focusDate();
+  };
+  const scheduleRecurring = () => {
+    setScheduleMode('schedule');
+    if (repeatFreq === 'none') setRepeatFreq('weekly');
+    focusDate();
+  };
 
   return (
     <PageContainer className="animate-fade-up">
@@ -814,10 +994,27 @@ function Composer() {
         }
       />
 
+      <nav aria-label="Create post sections" className="mb-6 flex gap-1 overflow-x-auto border-b border-border">
+        {[
+          { label: 'Create Post', href: null as string | null, icon: Plus },
+          { label: 'AI', href: '/dashboard/generate', icon: Sparkles },
+          { label: 'Drafts', href: '/dashboard/publish/posts?status=draft', icon: FileText },
+          { label: 'Feed Content', href: '/dashboard/feeds', icon: Rss },
+        ].map((t) => t.href === null ? (
+          <span key={t.label} aria-current="page" className="-mb-px flex min-h-11 shrink-0 items-center gap-2 border-b-2 border-primary px-4 text-sm font-semibold text-primary">
+            <t.icon className="h-4 w-4" aria-hidden="true" />{t.label}
+          </span>
+        ) : (
+          <Link key={t.label} href={t.href} className={`-mb-px flex min-h-11 shrink-0 items-center gap-2 border-b-2 border-transparent px-4 text-sm font-medium text-muted-foreground hover:text-foreground ${FOCUS}`}>
+            <t.icon className="h-4 w-4" aria-hidden="true" />{t.label}
+          </Link>
+        ))}
+      </nav>
+
       {pendingRestore && (
         <div role="region" aria-label="Unsent post found" className="mb-6 flex flex-col gap-3 rounded-lg bg-info-soft p-4 text-sm text-info sm:flex-row sm:items-center sm:justify-between">
           <p className="min-w-0 break-words">
-            You have an unsent post from {new Date(pendingRestore.savedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: “{pendingRestore.content.trim().slice(0, 80) || pendingRestore.hashtags.slice(0, 80) || pendingRestore.linkUrl.slice(0, 80)}”
+            You have an unsent post from {formatStamp(new Date(pendingRestore.savedAt), loc)}: “{pendingRestore.content.trim().slice(0, 80) || pendingRestore.hashtags.slice(0, 80) || pendingRestore.linkUrl.slice(0, 80)}”
           </p>
           <div className="flex shrink-0 gap-2">
             <Button size="sm" className="h-10" onClick={restoreAutosave}>Restore</Button>
@@ -829,56 +1026,39 @@ function Composer() {
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_24rem]">
         {/* ── Left: Editor ── */}
         <div className="min-w-0 space-y-6 [&_button]:scroll-mb-32 [&_input]:scroll-mb-32 [&_textarea]:scroll-mb-32">
-          {/* Account selector */}
-          <Panel
-            step={1}
-            done={selectedAccounts.length > 0}
-            title="Select accounts"
-          >
-            <GroupPicker
-              workspaceId={workspace?.id}
-              enabled={dataLoaded && accounts.length > 0 && !!role && role !== 'client'}
-              accounts={accounts}
-              selected={selectedAccounts}
-              onChange={(ids) => {
-                setSelectedAccounts(ids);
-                const first = accounts.find((x) => ids.includes(x.id));
-                if (first) setPreviewPlatform(first.platform);
-              }}
-            />
-            <LoadingSwap loading={!dataLoaded && (workspaceLoading || !!workspace)}
-              skeleton={<div className="flex flex-wrap gap-2">{[40, 48, 36].map((w) => <Skeleton key={w} className={`h-11 rounded-lg ${w === 40 ? 'w-40' : w === 48 ? 'w-48' : 'w-36'}`} />)}</div>}>
-              {() => accountsError ? (
-                <div role="alert" className="flex flex-col items-start gap-3 rounded-lg bg-destructive-soft p-4 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
-                  <p className="min-w-0 break-words">Could not load your accounts. {accountsError}</p>
-                  <Button variant="outline" onClick={() => { setDataLoaded(false); loadAccounts(); }}>Retry</Button>
-                </div>
-              ) : accounts.length === 0 ? (
-                <div className="flex flex-col items-start gap-4 rounded-lg bg-muted p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-sm text-muted-foreground">No accounts you can post to</p>
-                  <Button variant="outline" asChild>
-                    <Link href="/dashboard/accounts">Connect social accounts</Link>
-                  </Button>
-                </div>
-              ) : (
-                <AccountPicker
-                  idPrefix="compose-accounts"
-                  accounts={pickerAccounts}
-                  selected={selectedAccounts}
-                  onChange={(ids, touched) => {
-                    const added = ids.find((id) => !selectedAccounts.includes(id)) ?? touched;
-                    setSelectedAccounts(ids);
-                    const target = accounts.find((x) => x.id === added) ?? accounts.find((x) => ids.includes(x.id));
-                    if (target) setPreviewPlatform(target.platform);
-                  }}
-                />
+          {/* Chosen accounts: the list is in the right panel */}
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-foreground">
+                {selectedAccounts.length === 0 ? 'No accounts selected' : `${selectedAccounts.length} account${selectedAccounts.length === 1 ? '' : 's'} selected`}
+              </p>
+              {selectedAccounts.length > 0 && (
+                <p className="truncate text-sm text-muted-foreground">
+                  {selectedAccounts.slice(0, 3).map((id) => accounts.find((a) => a.id === id)?.account_display_name || accounts.find((a) => a.id === id)?.account_username).filter(Boolean).join(', ')}
+                  {selectedAccounts.length > 3 ? ` and ${selectedAccounts.length - 3} more` : ''}
+                </p>
               )}
-            </LoadingSwap>
-          </Panel>
+            </div>
+            <Button variant="outline" onClick={() => { setRightTab('accounts'); document.getElementById('compose-side')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+              {selectedAccounts.length === 0 ? 'Choose accounts' : 'Change accounts'}
+            </Button>
+          </div>
+          {accountsError && (
+            <div role="alert" className="flex flex-col items-start gap-3 rounded-lg bg-destructive-soft p-4 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+              <p className="min-w-0 break-words">Could not load your accounts. {accountsError}</p>
+              <Button variant="outline" onClick={() => { setDataLoaded(false); loadAccounts(); }}>Retry</Button>
+            </div>
+          )}
+          {dataLoaded && !accountsError && accounts.length === 0 && (
+            <div className="flex flex-col items-start gap-4 rounded-lg bg-muted p-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-muted-foreground">No accounts you can post to</p>
+              <Button variant="outline" asChild><Link href="/dashboard/accounts">Connect social accounts</Link></Button>
+            </div>
+          )}
 
           {/* Content */}
           <Panel
-            step={2}
+            step={1}
             done={!!content.trim() && !textBlocked}
             title="Content"
             aside={
@@ -894,47 +1074,73 @@ function Composer() {
           >
             <div className="space-y-5">
               <div>
+                {activePlatforms.length > 0 && (
+                  <Tabs value={tabKey} onValueChange={setCaptionTab} className="mb-3">
+                    <TabsList aria-label="Text for" className="max-w-full">
+                      <TabsTrigger value="original">Original draft</TabsTrigger>
+                      {activePlatforms.map((p) => (
+                        <TabsTrigger key={p} value={p} className="gap-1.5">
+                          <PlatformIcon platform={p} className="h-4 w-4" />
+                          <span className="sr-only sm:not-sr-only">{NETWORKS[p]?.label ?? p}</span>
+                          {tabIsCustom(p, content, platformCaptions) && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-label="Has its own text" />}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
+                )}
                 <div className="mb-2 flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <label htmlFor="compose-content" className="text-sm font-semibold text-foreground">Content *</label>
-                    <EmojiPicker onPick={insertEmoji} />
-                  </div>
-                  <span id="compose-content-count" className={`text-xs font-medium tabular-nums ${overLimit ? 'text-destructive' : 'text-muted-foreground'}`}>
-                    {mainUsage && countedPlatform
-                      ? `${PLATFORM_PUBLISH_CONFIG[countedPlatform]?.label ?? countedPlatform}: ${mainUsage.length}/${mainUsage.limit}`
-                      : 'Every network has its own caption'}
+                  <label htmlFor="compose-content" className="text-sm font-semibold text-foreground">
+                    {tabKey === 'original' ? 'Original draft *' : `${NETWORKS[tabKey]?.label ?? tabKey} text`}
+                  </label>
+                  <span id="compose-content-count" className={`text-xs font-medium tabular-nums ${(tabKey === 'original' ? overLimit : usageFor(tabKey).over) ? 'text-destructive' : 'text-muted-foreground'}`}>
+                    {tabKey !== 'original' ? `${usageFor(tabKey).length}/${usageFor(tabKey).limit}`
+                      : mainUsage && countedPlatform
+                        ? `${NETWORKS[countedPlatform]?.label ?? countedPlatform}: ${mainUsage.length}/${mainUsage.limit}`
+                        : 'Every network has its own caption'}
                   </span>
                 </div>
-                <Textarea id="compose-content" ref={textareaRef} value={content} onChange={(e) => setContent(e.target.value)}
-                  aria-describedby="compose-content-count" aria-invalid={overLimit}
-                  placeholder="Write your post content here… Use #hashtags, @mentions, or insert a template."
-                  className={`min-h-[220px] resize-y text-base leading-relaxed ${overLimit ? 'border-destructive' : ''}`} />
+                {/* Toolbar */}
+                <div role="toolbar" aria-label="Post tools" className="mb-2 flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" className="h-10"
+                    onClick={() => (canDo('upload_media') ? fileInputRef.current?.click() : openLibrary())} pending={uploading}>
+                    <ImageIcon className="mr-1.5 h-4 w-4" aria-hidden="true" />Media
+                  </Button>
+                  <EmojiPicker onPick={insertEmoji} />
+                  {workspace && <FieldPicker workspaceId={workspace.id} onPick={insertText} />}
+                  {workspace && <MentionPicker workspaceId={workspace.id} platforms={activePlatforms} onPick={(t) => insertText(t.startsWith(' ') ? t : ` ${t} `)} />}
+                  <Button type="button" variant="outline" size="sm" className="h-10" onClick={() => document.getElementById('compose-hashtags')?.focus()}>
+                    <Hash className="mr-1.5 h-4 w-4" aria-hidden="true" />Hashtag
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" className="h-10" aria-expanded={showAdvanced}
+                    onClick={() => { setShowAdvanced(true); window.setTimeout(() => document.getElementById('compose-utm-source')?.focus(), 250); }}>
+                    <LinkIcon className="mr-1.5 h-4 w-4" aria-hidden="true" />UTM
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" className="h-10" onClick={openLibrary}>
+                    <Layers className="mr-1.5 h-4 w-4" aria-hidden="true" />Post from library
+                  </Button>
+                  <ComposeAiDialog currentText={openTabText()} platform={tabKey === 'original' ? (activePlatforms[0] ?? 'general') : tabKey}
+                    onUse={(text, how) => (how === 'replace' ? setOpenTabText(text) : insertText(text))} />
+                </div>
+                <Textarea id="compose-content" ref={textareaRef} value={openTabText()} onChange={(e) => setOpenTabText(e.target.value)}
+                  aria-describedby="compose-content-count" aria-invalid={tabKey === 'original' ? overLimit : usageFor(tabKey).over}
+                  placeholder={tabKey === 'original' ? 'Write your post content here… Use #hashtags, @mentions, or insert a template.' : `Text for ${NETWORKS[tabKey]?.label ?? tabKey}`}
+                  className={`min-h-[220px] resize-y text-base leading-relaxed ${(tabKey === 'original' ? overLimit : usageFor(tabKey).over) ? 'border-destructive' : ''}`} />
+                {tabKey !== 'original' && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      {tabIsCustom(tabKey, content, platformCaptions) ? 'This network posts its own text.' : 'Same as the original draft. Edit it to give this network its own text.'}
+                    </p>
+                    {platformCaptions[tabKey] !== undefined && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setPlatformCaptions((prev) => { const n = { ...prev }; delete n[tabKey]; return n; })}>
+                        Use original text
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* Per-platform captions */}
-              {showCaptionBoxes(activePlatforms, platformCaptions) && (
-                <div>
-                  <MoreToggle open={useCustomCaptions} controls="compose-captions" onClick={() => setUseCustomCaptions(!useCustomCaptions)}>
-                    {useCustomCaptions ? 'Using platform-specific captions' : 'Add platform-specific captions'}
-                  </MoreToggle>
-                  <Collapse id="compose-captions" open={useCustomCaptions}>
-                    <div className="mt-3 space-y-5 rounded-lg bg-muted p-4">
-                      {activePlatforms.map((p) => (
-                        <div key={p}>
-                          <label htmlFor={`compose-caption-${p}`} className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
-                            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color }} aria-hidden="true" />
-                            {PLATFORM_PUBLISH_CONFIG[p]?.label}
-                            <span className={`ml-auto text-xs tabular-nums ${usageFor(p).over ? 'text-destructive' : 'text-muted-foreground'}`}>{usageFor(p).length}/{usageFor(p).limit}</span>
-                          </label>
-                          <Textarea id={`compose-caption-${p}`} value={platformCaptions[p] ?? content}
-                            onChange={(e) => setPlatformCaptions((prev) => ({ ...prev, [p]: e.target.value }))}
-                            className="min-h-[100px] resize-y bg-background text-sm" placeholder={`Caption for ${PLATFORM_PUBLISH_CONFIG[p]?.label}…`} />
-                        </div>
-                      ))}
-                    </div>
-                  </Collapse>
-                </div>
-              )}
+              <ShortLinkOption text={`${content}\n${Object.values(platformCaptions).join('\n')}\n${firstComment}`}
+                workspaceDefault={shortenDefault} choice={shortenChoice} onChange={setShortenChoice} />
 
               {activePlatforms.map((p) => {
                 const warning = textWarning(p, textFor(p));
@@ -951,6 +1157,8 @@ function Composer() {
                 <p id="compose-hashtags-hint" className="mt-1.5 text-xs text-muted-foreground">Added below the text on every network and counted in its limit.</p>
               </div>
 
+              {workspace && <TagPicker workspaceId={workspace.id} value={tagIds} onChange={setTagIds} canCreate={canManageSetup(role, isOwner)} />}
+
               {/* First comment */}
               <div>
                 <label htmlFor="compose-first-comment" className="mb-2 flex items-center justify-between gap-3 text-sm font-semibold text-foreground">
@@ -960,13 +1168,17 @@ function Composer() {
                 <Textarea id="compose-first-comment" value={firstComment} maxLength={FIRST_COMMENT_MAX} onChange={(e) => setFirstComment(e.target.value)}
                   aria-describedby="compose-first-comment-hint" className="min-h-[80px] resize-y text-sm" placeholder="Optional. Posted as the first comment right after the post." />
                 <p id="compose-first-comment-hint" className="mt-1.5 text-xs text-muted-foreground">
-                  Works on {FIRST_COMMENT_NETWORKS.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}. Other networks skip it. LinkedIn takes up to 1250 characters.
+                  Works on {FIRST_COMMENT_NETWORKS.map((p) => NETWORKS[p]?.label ?? p).join(', ')}. Other networks skip it. LinkedIn takes up to 1250 characters.
                 </p>
                 {(() => {
                   const w = checkFirstComment(firstComment, activePlatforms).warning;
                   return w ? <div className="mt-2"><Notice tone="warning">{w}</Notice></div> : null;
                 })()}
               </div>
+
+              <NetworkOptionsPanel platforms={activePlatforms} mediaUrls={mediaUrls} isVideo={isVideoUrl} value={netOpts} onChange={setNetOpts}
+                userId={user?.id ?? null} problems={networkOptionProblems(netOpts, activePlatforms, mediaUrls, isVideoUrl)}
+                accountOf={Object.fromEntries(['instagram', 'facebook'].map((p) => [p, selectedAccounts.find((id) => accounts.find((a) => a.id === id)?.platform === p)]))} />
 
               {/* Link and tracking: few posts need them */}
               <div>
@@ -1009,13 +1221,13 @@ function Composer() {
 
           {/* Media */}
           <Panel
-            step={3}
+            step={2}
             done={mediaUrls.length > 0 && !mediaBlocked}
             title="Media"
             aside={mediaUrls.length > 0
               ? <Badge variant="info">{mediaUrls.length} added</Badge>
               : <span className={`text-sm ${mediaNeededBy.length > 0 ? 'font-medium text-warning' : 'text-muted-foreground'}`}>
-                  {mediaNeededBy.length > 0 ? `Needed for ${mediaNeededBy.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}` : 'Optional'}
+                  {mediaNeededBy.length > 0 ? `Needed for ${mediaNeededBy.map((p) => NETWORKS[p]?.label ?? p).join(', ')}` : 'Optional'}
                 </span>}
           >
             <div className="space-y-4">
@@ -1031,7 +1243,16 @@ function Composer() {
                   <Button variant="outline" onClick={openLibrary}>
                     <ImageIcon className="mr-2 h-4 w-4" aria-hidden="true" />Choose from library
                   </Button>
+                  {workspace && canDo('upload_media') && (
+                    <ExternalMediaMenu workspaceId={workspace.id} onPick={addImported} disabled={uploading} />
+                  )}
                 </div>
+                {canDo('upload_media') && watermarkReady(mark) && (
+                  <label className="mt-3 flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-foreground">
+                    <Switch checked={applyMark} onCheckedChange={setApplyMark} aria-label="Add the workspace watermark to images you upload here" />
+                    Add watermark to uploaded images
+                  </label>
+                )}
                 {uploading && (
                   <div className="mt-4 animate-fade-in">
                     <p className="mb-1.5 text-sm font-medium tabular-nums text-foreground">Uploading… {uploadPercent}%</p>
@@ -1053,6 +1274,15 @@ function Composer() {
                     ) : (
                       <img src={url} alt="" className="w-full h-full object-cover" />
                     )}
+                    {!isVideoUrl(url) && canDo('upload_media') && url.startsWith(mediaBucketBase()) && (
+                      <button type="button" aria-label={`Edit image ${i + 1}`}
+                        onClick={() => setEditing({ index: i, source: { name: fileNameOf(url, `image-${i + 1}.jpg`), url } })}
+                        className="group absolute left-0 top-0 flex h-11 w-11 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground/80 text-background transition-colors group-hover:bg-primary">
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
+                      </button>
+                    )}
                     <button aria-label="Remove media" onClick={() => setMediaUrls((prev) => prev.filter((_, j) => j !== i))}
                       className="group absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                       <span className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground/80 text-background transition-colors group-hover:bg-destructive">
@@ -1065,7 +1295,7 @@ function Composer() {
               {hasImage && (
                 <div className="space-y-3 rounded-lg bg-muted p-4">
                   <p className="text-sm font-semibold text-foreground">Alt text</p>
-                  <p className="text-xs text-muted-foreground">Describes each image for people who use screen readers. Used on Facebook, Instagram, X, LinkedIn and Pinterest.</p>
+                  <p className="text-xs text-muted-foreground">Describes each image for people who use screen readers. Used on Facebook, Instagram, X, LinkedIn, Pinterest and Bluesky.</p>
                   {mediaUrls.map((url, i) => isVideoUrl(url) ? null : (
                     <div key={`${url}#${i}`} className="flex items-center gap-3">
                       <img src={url} alt="" className="h-11 w-11 shrink-0 rounded-md object-cover" />
@@ -1096,10 +1326,10 @@ function Composer() {
               {Object.entries(problems).map(([p, v]) => (
                 <div key={p} role="alert" className="space-y-2 empty:hidden">
                   {v.blocking.map((m, i) => (
-                    <Notice key={`b${i}`} tone="destructive">{PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}: {m}</Notice>
+                    <Notice key={`b${i}`} tone="destructive">{NETWORKS[p]?.label ?? p}: {m}</Notice>
                   ))}
                   {v.warnings.map((m, i) => (
-                    <Notice key={`w${i}`} tone="warning">{PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}: {m}</Notice>
+                    <Notice key={`w${i}`} tone="warning">{NETWORKS[p]?.label ?? p}: {m}</Notice>
                   ))}
                 </div>
               ))}
@@ -1123,23 +1353,11 @@ function Composer() {
           </Panel>
 
           {/* Schedule mode */}
-          <Panel step={4} done={readyToSend} title="When to publish">
+          <Panel step={3} done={readyToSend} title="Schedule">
             <div className="space-y-5">
-              <div role="group" aria-label="When to publish" className="group/slide relative isolate grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {[
-                  { id: 'now',      label: 'Publish now', icon: Zap },
-                  { id: 'schedule', label: 'Schedule',    icon: Calendar },
-                  { id: 'queue',    label: 'Add to queue', icon: AlignLeft },
-                  { id: 'draft',    label: 'Save draft',  icon: Save },
-                ].map((m) => (
-                  <button key={m.id} onClick={() => setScheduleMode(m.id as any)} aria-pressed={scheduleMode === m.id}
-                    className={`flex min-h-[4.5rem] flex-col items-center justify-center gap-2 rounded-lg border p-3 text-sm font-semibold transition-colors ${FOCUS} ${scheduleMode === m.id ? 'border-primary bg-primary/10 text-foreground group-data-[slide=ready]/slide:border-transparent group-data-[slide=ready]/slide:bg-transparent' : 'border-input text-muted-foreground hover:border-accent-foreground/30 hover:bg-muted hover:text-foreground'}`}>
-                    <m.icon className={`h-5 w-5 ${scheduleMode === m.id ? 'text-primary' : ''}`} aria-hidden="true" />
-                    {m.label}
-                  </button>
-                ))}
-                <SlidingIndicator className="rounded-lg border border-primary bg-primary/10" />
-              </div>
+              <p className="text-sm text-muted-foreground">
+                Use <span className="font-semibold text-foreground">Schedule post</span> below to pick a date and time. Its menu has Post now, Add to queue and Schedule recurring.
+              </p>
 
               {approvalNotice(scheduleMode, approval.needs) && (
                 <p role="status" className="rounded-lg bg-info-soft p-3 text-sm text-info">{approvalNotice(scheduleMode, approval.needs)}</p>
@@ -1212,80 +1430,157 @@ function Composer() {
                       userId={user.id}
                       workspaceId={workspace?.id}
                       platform={primaryPlatform ?? 'general'}
-                      platformLabel={PLATFORM_PUBLISH_CONFIG[primaryPlatform]?.label ?? primaryPlatform ?? ''}
+                      platformLabel={NETWORKS[primaryPlatform]?.label ?? primaryPlatform ?? ''}
                     />
                   )}
                 </div>
               )}
 
-              {scheduleMode === 'queue' && (
-                <div className="animate-fade-in">
-                  <p id="compose-queue-label" className="mb-2 text-sm font-semibold text-foreground">Select queue</p>
-                  {queues.length === 0 ? (
-                    <Notice tone="warning">
-                      No queues yet. <Link href="/dashboard/publish/queue" className="font-semibold underline">Create a queue</Link>
-                    </Notice>
-                  ) : (
-                    <Select value={selectedQueue} onValueChange={setSelectedQueue}>
-                      <SelectTrigger className="h-11" aria-labelledby="compose-queue-label"><SelectValue placeholder="Choose a queue…" /></SelectTrigger>
-                      <SelectContent>{queues.map((q) => <SelectItem key={q.id} value={q.id}>{q.name}</SelectItem>)}</SelectContent>
-                    </Select>
-                  )}
-                </div>
-              )}
+              <div>
+                <MoreToggle open={showQueue} controls="compose-queue-times" onClick={() => setShowQueue(!showQueue)}>
+                  Queue times
+                </MoreToggle>
+                <Collapse id="compose-queue-times" open={showQueue}>
+                  <div className="mt-3 space-y-2 rounded-lg bg-muted p-4">
+                    <p className="text-sm text-muted-foreground">The next free time each account gets when you choose Add to queue. Times come from its queue template.</p>
+                    {selectedAccounts.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">Select accounts to see their times.</p>
+                    ) : queueLoading ? (
+                      <p role="status" className="text-sm text-muted-foreground">Loading times…</p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {selectedAccounts.slice(0, 20).map((id) => {
+                          const a = accounts.find((x) => x.id === id);
+                          const r = queueSlots[id];
+                          return (
+                            <li key={id} className="flex items-center justify-between gap-3 text-sm">
+                              <span className="flex min-w-0 items-center gap-2 text-foreground">
+                                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: NETWORKS[a?.platform ?? '']?.color ?? FALLBACK_COLOR }} aria-hidden="true" />
+                                <span className="truncate">{a?.account_display_name || a?.account_username || 'Account'}</span>
+                              </span>
+                              <span className={`shrink-0 text-xs font-medium ${r?.iso ? 'text-foreground' : 'text-warning'}`}>
+                                {r?.iso ? slotLabel(r.iso, workspace?.timezone) : r?.error ?? NO_SLOT_TEXT}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    {selectedAccounts.length > 20 && <p className="text-xs text-muted-foreground">Showing the first 20 accounts.</p>}
+                    <p className="text-xs text-muted-foreground">
+                      <Link href="/dashboard/setup/queue-templates" className="font-medium text-primary underline">Queue templates</Link>
+                      {' · '}
+                      <Link href="/dashboard/publish/queue" className="font-medium text-primary underline">Requeue an account</Link>
+                    </p>
+                  </div>
+                </Collapse>
+              </div>
             </div>
           </Panel>
 
-          {/* Publish button: stays in reach while the form is scrolled */}
+          {/* Buttons: stay in reach while the form is scrolled */}
           <div className="sticky bottom-3 z-10 flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-float sm:flex-row sm:items-center sm:justify-between sm:px-6">
             {publishing ? (
-              <p className="min-w-0 text-sm text-muted-foreground">{usesApproval(scheduleMode, approval.needs) ? 'Sending…' : 'Publishing…'}</p>
+              <p className="min-w-0 text-sm text-muted-foreground">Saving…</p>
             ) : blockedReason ? (
               <p id="compose-blocked-reason" className="min-w-0 text-sm text-muted-foreground">{blockedReason}</p>
             ) : (
-              <p className="min-w-0 truncate text-sm font-medium text-foreground">{activePlatforms.map((p) => PLATFORM_PUBLISH_CONFIG[p]?.label ?? p).join(', ')}</p>
+              <p className="min-w-0 truncate text-sm font-medium text-foreground">{activePlatforms.map((p) => NETWORKS[p]?.label ?? p).join(', ')}</p>
             )}
-            <Button
-              size="lg"
-              className="w-full shrink-0 sm:w-auto sm:min-w-[13rem]"
-              aria-describedby={blockedReason ? 'compose-blocked-reason' : undefined}
-              onClick={handlePublish}
-              pending={publishing}
-              disabled={publishing || uploading || (!!workspace && !approval.ready) || selectedAccounts.length === 0 || !content.trim() || textBlocked || mediaBlocked || (scheduleMode === 'queue' && !selectedQueue)}>
-              {usesApproval(scheduleMode, approval.needs) ? <Send className="mr-2 h-5 w-5" aria-hidden="true" />
-                : scheduleMode === 'now' ? <Send className="mr-2 h-5 w-5" aria-hidden="true" />
-                : scheduleMode === 'schedule' ? <Calendar className="mr-2 h-5 w-5" aria-hidden="true" />
-                : scheduleMode === 'queue' ? <AlignLeft className="mr-2 h-5 w-5" aria-hidden="true" />
-                : <Save className="mr-2 h-5 w-5" aria-hidden="true" />}
-              {submitLabel(scheduleMode, approval.needs, selectedAccounts.length)}
-            </Button>
+            <div className="flex flex-col gap-2 sm:flex-row sm:shrink-0">
+              {/* Save as draft */}
+              <div className="flex">
+                <Button variant="outline" size="lg" className="min-w-0 flex-1 rounded-r-none sm:flex-none" aria-describedby={blockedReason ? 'compose-blocked-reason' : undefined}
+                  onClick={() => handlePublish('draft')} pending={publishing} disabled={noDraft}>
+                  <Save className="mr-2 h-5 w-5" aria-hidden="true" />Save as draft
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="lg" className="-ml-px rounded-l-none px-3" aria-label="More ways to save" disabled={noDraft || publishing}>
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => handlePublish('draft')}>Save as draft</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handlePublish('review')}>Save and share for review</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              {/* Schedule post */}
+              <div className="flex">
+                <Button size="lg" className="min-w-0 flex-1 rounded-r-none sm:min-w-[11rem]" aria-describedby={blockedReason ? 'compose-blocked-reason' : undefined}
+                  onClick={clickSchedule} pending={publishing} disabled={noSend}>
+                  <Calendar className="mr-2 h-5 w-5" aria-hidden="true" />{approval.needs ? 'Send for approval' : 'Schedule post'}
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="lg" className="rounded-l-none border-l border-primary-foreground/30 px-3" aria-label="More ways to post" disabled={noSend || publishing}>
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => handlePublish('now')}><SendIcon className="mr-2 h-4 w-4" aria-hidden="true" />Post now</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handlePublish('queue')}><AlignLeft className="mr-2 h-4 w-4" aria-hidden="true" />Add to queue</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={scheduleRecurring}><Repeat2 className="mr-2 h-4 w-4" aria-hidden="true" />Schedule recurring</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* ── Right: Preview ── */}
-        <div className="min-w-0 space-y-6 lg:sticky lg:top-[73px]">
-          <Panel
-            title="Preview"
-            aside={
-              <div className="-mr-1.5 flex flex-wrap">
-                {(activePlatforms.length > 0 ? activePlatforms : ['instagram', 'twitter', 'linkedin'].slice(0, 3)).map((p) => (
-                  <button key={p} onClick={() => setPreviewPlatform(p)}
-                    aria-label={`Preview ${PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}`} aria-pressed={previewPlatform === p} title={PLATFORM_PUBLISH_CONFIG[p]?.label ?? p}
-                    className="flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                    <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ring-offset-2 ring-offset-card transition-shadow ${previewPlatform === p ? 'ring-2 ring-primary' : ''}`}
-                      style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color ?? FALLBACK_COLOR }}>
-                      <PlatformIcon platform={p} className="h-4 w-4" />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            }
-          >
+        {/* ── Right: Preview, Comments, Accounts ── */}
+        <div id="compose-side" className="min-w-0 scroll-mt-24 lg:sticky lg:top-[73px] lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
+          <Card>
+            <Tabs value={rightTab} onValueChange={(v) => setRightTab(v as 'preview' | 'comments' | 'accounts')} className="px-5 pt-5 sm:px-6">
+              <TabsList aria-label="Side panel" className="w-full">
+                <TabsTrigger value="preview" className="flex-1"><Eye className="mr-1.5 h-4 w-4" aria-hidden="true" />Preview</TabsTrigger>
+                <TabsTrigger value="comments" className="flex-1"><MessageSquare className="mr-1.5 h-4 w-4" aria-hidden="true" />Comments</TabsTrigger>
+                <TabsTrigger value="accounts" className="flex-1">
+                  <Users className="mr-1.5 h-4 w-4" aria-hidden="true" />Accounts{selectedAccounts.length > 0 ? ` (${selectedAccounts.length})` : ''}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <div className="px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
+              {rightTab === 'accounts' && (
+                !dataLoaded ? (
+                  <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-11 rounded-lg" />)}</div>
+                ) : (
+                  <AccountsPanel
+                    workspaceId={workspace?.id}
+                    groupsEnabled={dataLoaded && accounts.length > 0 && !!role && role !== 'client'}
+                    accounts={panelAccounts}
+                    selected={selectedAccounts}
+                    onChange={(ids, touched) => {
+                      const added = ids.find((id) => !selectedAccounts.includes(id)) ?? touched;
+                      setSelectedAccounts(ids);
+                      const target = accounts.find((x) => x.id === added) ?? accounts.find((x) => ids.includes(x.id));
+                      if (target) setPreviewPlatform(target.platform);
+                    }}
+                  />
+                )
+              )}
+              {rightTab === 'comments' && <PostCommentsPanel postId={editingPost?.id ?? null} />}
+              {rightTab === 'preview' && (
+                <>
+                  <div className="-mx-1.5 mb-3 flex flex-wrap">
+                    {(activePlatforms.length > 0 ? activePlatforms : ['instagram', 'twitter', 'linkedin']).map((p) => (
+                      <button key={p} onClick={() => setPreviewPlatform(p)}
+                        aria-label={`Preview ${NETWORKS[p]?.label ?? p}`} aria-pressed={previewPlatform === p} title={NETWORKS[p]?.label ?? p}
+                        className="flex h-10 w-10 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                        <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ring-offset-2 ring-offset-card transition-shadow ${previewPlatform === p ? 'ring-2 ring-primary' : ''}`}
+                          style={{ backgroundColor: NETWORKS[p]?.color ?? FALLBACK_COLOR }}>
+                          <PlatformIcon platform={p} className="h-4 w-4" />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
             <PlatformPreview
               platform={previewPlatform}
               content={textFor(previewPlatform)}
               mediaUrls={mediaUrls}
               accountName={previewAccount?.account_display_name ?? previewAccount?.account_username ?? 'Your Account'}
+              linkUrl={linkUrl ? buildUtmUrl(linkUrl) : ''}
             />
 
             {/* Text length on each selected network */}
@@ -1300,8 +1595,8 @@ function Composer() {
                       <div key={p} className="space-y-2">
                         <div className="flex items-center justify-between gap-3 text-sm">
                           <span className="flex min-w-0 items-center gap-2 text-foreground">
-                            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: PLATFORM_PUBLISH_CONFIG[p]?.color }} aria-hidden="true" />
-                            <span className="truncate">{PLATFORM_PUBLISH_CONFIG[p]?.label}</span>
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: NETWORKS[p]?.color }} aria-hidden="true" />
+                            <span className="truncate">{NETWORKS[p]?.label}</span>
                           </span>
                           <span className={`shrink-0 text-xs font-medium tabular-nums ${over ? 'text-destructive' : 'text-muted-foreground'}`}>
                             {length}/{limit}
@@ -1317,9 +1612,14 @@ function Composer() {
                 </div>
               </div>
             )}
-          </Panel>
+                </>
+              )}
+            </div>
+          </Card>
         </div>
       </div>
+
+      <ImageEditorDialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }} source={editing?.source ?? null} onSave={saveEdited} />
 
       {/* Media library picker */}
       <Dialog open={showLibrary} onOpenChange={setShowLibrary}>

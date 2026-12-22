@@ -19,11 +19,14 @@ import { ErrorState } from '@/components/ux/states';
 import { Spinner } from '@/components/ux/spinner';
 import { PostRow } from '@/components/publish/post-row';
 import { useNeedsApproval } from '@/components/publish/use-approval';
+import { useLocalisation } from '@/lib/use-localisation';
+import { formatStamp } from '@/lib/localisation';
 
 const PAGE = 25;
 
 /** Posts saved with "Save draft" in the composer. They are rows of publishing_posts, not AI drafts. */
 export function PostDrafts() {
+  const loc = useLocalisation();
   const { user } = useAuth();
   const { workspace, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
@@ -120,7 +123,7 @@ export function PostDrafts() {
           {posts.map((post) => {
             const state = approvalLabel(post);
             const when = post.scheduled_at
-              ? new Date(post.scheduled_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+              ? formatStamp(post.scheduled_at, loc)
               : 'No time set';
             const account = (post.social_account_id && names[post.social_account_id]) || 'Account';
             return (

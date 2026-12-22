@@ -4,14 +4,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
+import { useLocalisation } from '@/lib/use-localisation';
 import { listAccountGroups, type AccountGroup } from '@/lib/account-groups';
 import { loadActiveMembers, type MemberOption } from '@/lib/collaboration';
 import { approvalLabel } from '@/lib/compose-plan';
 import { listAllWorkspaceAccounts, type WorkspaceAccount } from '@/lib/team-access';
 import { PLATFORM_PUBLISH_CONFIG } from '@/lib/publish';
 import {
-  bulkResult, canCancel, canDelete, canRetry, canSelect, countPosts, editLink, hasFilter, lastPage, NO_COUNTS, NO_FILTER,
-  openLink, pageLabel, POST_TABS, tabFrom, whenText, type ListedPost, type PostCounts, type PostFilter, type PostTab,
+  bulkResult, canCancel, canDelete, canQueue, canRemove, canReschedule, canRetry, canSaveToLibrary, canSelect, canTag, countPosts, editLink,
+  hasFilter, lastPage, NO_COUNTS, NO_FILTER, onByText, openLink, pageLabel, POST_TABS, tabFrom, type ListedPost, type PostCounts, type PostFilter, type PostTab,
 } from '@/lib/post-list';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -27,9 +28,15 @@ import { PageHeader } from '@/components/ux/page-header';
 import { Segmented, segmentItem } from '@/components/ux/segmented';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { PostListLoading, PostRow } from '@/components/publish/post-row';
-import { ChevronLeft, ChevronRight, ExternalLink, FileText, Plus, Search } from 'lucide-react';
+import { MediaThumb, RescheduleDialog, TagDialog } from '@/components/publish/manage-parts';
+import { listTags, type PostTag } from '@/lib/setup-data';
+import { ConfirmDelete, TagChip } from '@/components/publish/setup-parts';
+import { supabase } from '@/lib/supabase';
+import { PostCommentsPanel } from '@/components/publish/post-comments';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { BookmarkPlus, CalendarClock, ChevronLeft, ChevronRight, ExternalLink, FileText, ListPlus, MessageSquare, Plus, Search, Tag as TagIcon, Trash2 } from 'lucide-react';
 import { AccountFilter } from './account-filter';
-import { cancelScheduled, deleteDrafts, listPosts, retryPost } from './data';
+import { addToQueue, cancelScheduled, deletePost, deleteDrafts, listPosts, loadExtras, reschedulePost, retryPost, saveToLibrary, type PostExtras } from './data';
 
 type Bulk = { kind: 'delete' | 'cancel'; ids: string[] };
 const BULK = {
@@ -55,6 +62,7 @@ function FilterSelect({ label, any, value, options, onChange }: {
 export default function AllPostsPage() {
   const { user } = useAuth();
   const { workspace, role } = useWorkspace();
+  const loc = useLocalisation();
   const { toast } = useToast();
   const userId = user?.id;
   const workspaceId = workspace?.id;
@@ -74,10 +82,33 @@ export default function AllPostsPage() {
   const [accounts, setAccounts] = useState<WorkspaceAccount[]>([]);
   const [groups, setGroups] = useState<AccountGroup[]>([]);
   const [members, setMembers] = useState<MemberOption[]>([]);
+  const [tags, setTags] = useState<PostTag[]>([]);
+  const [extras, setExtras] = useState<Record<string, PostExtras>>({});
+  const [tagFor, setTagFor] = useState<ListedPost | null>(null);
+  const [moveFor, setMoveFor] = useState<ListedPost | null>(null);
+  const [removeFor, setRemoveFor] = useState<ListedPost | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
+  // The post whose comments are open, and the comment counts seen so far.
+  const [commentsFor, setCommentsFor] = useState<string | null>(null);
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
 
   useEffect(() => {
-    setFilter({ ...NO_FILTER, tab: tabFrom(new URLSearchParams(window.location.search).get('status')) });
+    const params = new URLSearchParams(window.location.search);
+    setFilter({ ...NO_FILTER, tab: tabFrom(params.get('status')) });
+    const id = params.get('post');
+    if (id && params.get('comments') === '1') setCommentsFor(id);
   }, []);
+
+  const openComments = (id: string | null) => {
+    setCommentsFor(id);
+    const url = new URL(window.location.href);
+    if (id) { url.searchParams.set('post', id); url.searchParams.set('comments', '1'); }
+    else { url.searchParams.delete('post'); url.searchParams.delete('comments'); }
+    window.history.replaceState(window.history.state, '', url);
+  };
+  const onCount = useCallback((n: number) => {
+    if (commentsFor) setCommentCounts((c) => (c[commentsFor] === n ? c : { ...c, [commentsFor]: n }));
+  }, [commentsFor]);
 
   // Another workspace has other accounts, groups and people.
   const lastWorkspace = useRef<string | undefined>(undefined);
@@ -93,6 +124,8 @@ export default function AllPostsPage() {
     setAccounts([]);
     setGroups([]);
     setMembers([]);
+    setTags([]);
+    listTags(workspaceId).then((r) => { if (!stale && r.data) setTags(r.data); });
     listAllWorkspaceAccounts(workspaceId).then((r) => { if (!stale) setAccounts(r.accounts); });
     loadActiveMembers(workspaceId).then((r) => { if (!stale) setMembers(r.members); });
     // Clients have no groups.
@@ -105,16 +138,26 @@ export default function AllPostsPage() {
     if (!workspaceId || !filter) return;
     const mine = ++run.current;
     setLoading(true);
-    const result = await listPosts(workspaceId, filter, page);
+    const result = await listPosts(workspaceId, filter, page, userId);
     if (mine !== run.current) return; // a newer load has started
     setError(result.error);
     setPosts(result.posts);
     setCounts(result.counts);
     setSelected(new Set());
     setLoading(false);
+    loadExtras(result.posts.map((p) => p.id)).then((x) => { if (mine === run.current) setExtras(x); });
+    const ids = result.posts.map((p) => p.id);
+    if (ids.length) {
+      supabase.rpc('post_comment_counts', { p_post_ids: ids }).then(({ data }) => {
+        if (mine !== run.current || !Array.isArray(data)) return;
+        const found: Record<string, number> = {};
+        for (const row of data as { post_id: string; count: number }[]) found[row.post_id] = Number(row.count);
+        setCommentCounts((c) => ({ ...c, ...found }));
+      });
+    }
     const last = lastPage(result.counts[filter.tab]);
     if (!result.error && page > last) setPage(last);
-  }, [workspaceId, filter, page]);
+  }, [workspaceId, userId, filter, page]);
   useEffect(() => { load(); }, [load]);
 
   const change = useCallback((patch: Partial<PostFilter>) => {
@@ -179,6 +222,22 @@ export default function AllPostsPage() {
     setRetrying(null);
   };
 
+  const act = async (key: string, post: ListedPost, work: () => Promise<string | null>, done: string, failTitle: string) => {
+    if (acting) return;
+    setActing(`${key}:${post.id}`);
+    const err = await work();
+    if (err) toast({ title: failTitle, description: err, variant: 'destructive' });
+    else toast({ title: done, variant: 'success' });
+    if (!err && key !== 'library') await load();
+    setActing(null);
+  };
+  const queue = (post: ListedPost) => { if (userId && workspaceId) act('queue', post, () => addToQueue(userId, workspaceId, post), 'Added to the queue', 'Could not add to the queue'); };
+  const toLibrary = (post: ListedPost) => { if (userId && workspaceId) act('library', post, () => saveToLibrary(userId, workspaceId, post), 'Saved to the library', 'Could not save to the library'); };
+  const move = async (iso: string | null) => {
+    const post = moveFor; setMoveFor(null);
+    if (iso && post && userId) await act('move', post, () => reschedulePost(userId, post.id, iso), 'Post rescheduled', 'Could not reschedule');
+  };
+
   const tab = filter?.tab ?? 'all';
   const total = counts[tab];
   const filtered = !!filter && hasFilter(filter);
@@ -189,6 +248,8 @@ export default function AllPostsPage() {
     const approval = post.state === 'waiting' || post.state === 'rejected' ? approvalLabel(post) : null;
     const edit = editLink(post);
     const live = openLink(post);
+    const ex = extras[post.id];
+    const busyOn = (k: string) => acting === `${k}:${post.id}`;
     const checkbox = canSelect(post) ? (
       <label className="-m-1.5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center">
         <span className="sr-only">Select post: {name.slice(0, 60)}</span>
@@ -203,7 +264,8 @@ export default function AllPostsPage() {
         <PostRow
           platform={post.platform}
           title={name}
-          meta={`${post.account_name ? `${post.account_name} · ` : ''}${network} · ${whenText(post)}`}
+          thumb={<MediaThumb media={ex?.media ?? []} platform={post.platform} />}
+          meta={`${network}${post.account_name ? ` · ${post.account_name}` : ''}`}
           status={approval ? undefined : post.status}
           tone={post.state === 'failed' ? 'danger' : 'default'}
           leading={selectable.length > 0 ? checkbox : undefined}
@@ -218,14 +280,47 @@ export default function AllPostsPage() {
                 <Button size="sm" variant="outline" className="h-10" onClick={() => retry(post)} pending={retrying === post.id} disabled={!!retrying}>Retry</Button>
               )}
               {edit && <Button asChild variant="outline" size="sm" className="h-10"><Link href={edit.href}>{edit.label}</Link></Button>}
+              {canQueue(post) && (
+                <Button size="sm" variant="outline" className="h-10" onClick={() => queue(post)} pending={busyOn('queue')} disabled={!!acting}>
+                  <ListPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add to queue
+                </Button>
+              )}
+              {canReschedule(post) && (
+                <Button size="sm" variant="outline" className="h-10" onClick={() => setMoveFor(post)} disabled={!!acting}>
+                  <CalendarClock className="mr-1.5 h-4 w-4" aria-hidden="true" />Reschedule
+                </Button>
+              )}
+              <Button size="sm" variant="outline" className="h-10" onClick={() => openComments(post.id)}>
+                <MessageSquare className="mr-1.5 h-4 w-4" aria-hidden="true" />Comments{commentCounts[post.id] !== undefined ? ` (${commentCounts[post.id]})` : ''}
+              </Button>
+              {canTag(post) && (
+                <Button size="icon" variant="ghost" className="h-10 w-10 text-muted-foreground" aria-label="Tags" title="Tags" onClick={() => setTagFor(post)} disabled={!!acting}>
+                  <TagIcon className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
+              {canSaveToLibrary(post) && (
+                <Button size="icon" variant="ghost" className="h-10 w-10 text-muted-foreground" aria-label="Save to library" title="Save to library" onClick={() => toLibrary(post)} pending={busyOn('library')} disabled={!!acting}>
+                  <BookmarkPlus className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
+              {canRemove(post) && (
+                <Button size="icon" variant="ghost" className="h-10 w-10 text-muted-foreground hover:bg-destructive-soft hover:text-destructive" aria-label="Delete post" title="Delete post" onClick={() => setRemoveFor(post)} disabled={!!acting}>
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
             </>
           }
         >
-          <p className="mt-1 text-xs text-muted-foreground">By {post.is_mine ? 'you' : post.author_name ?? 'a teammate'}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{onByText(post, loc)}</p>
+          {(ex?.tags.length ? ex.tags : post.tag_ids ?? []).length > 0 && (
+            <p className="mt-1.5 flex flex-wrap gap-1.5">
+              {(ex?.tags.length ? ex.tags : post.tag_ids ?? []).map((id) => tags.find((t) => t.id === id)).filter((t): t is PostTag => !!t).map((t) => <TagChip key={t.id} tag={t} />)}
+            </p>
+          )}
           {approval && <Badge variant={approval.tone} className="mt-1.5 max-w-full whitespace-normal break-words text-left">{approval.text}</Badge>}
           {post.state === 'failed' && post.error_message && (
-            <p className="mt-2 break-words rounded-lg bg-destructive-soft px-3 py-2 text-xs text-foreground">
-              <span className="font-semibold text-destructive">Error:</span> {post.error_message}
+            <p className="mt-2 break-words rounded-lg bg-destructive-soft px-3 py-2 text-xs text-destructive">
+              <span className="font-semibold">Error:</span> {post.error_message}
             </p>
           )}
         </PostRow>
@@ -272,6 +367,10 @@ export default function AllPostsPage() {
           <FilterSelect label="Author" any="All authors" value={filter?.authorId ?? ''} onChange={(authorId) => change({ authorId })}
             options={members.map((m) => ({ value: m.user_id, label: m.user_id === userId ? `${m.name} (you)` : m.name }))} />
         )}
+        {tags.length > 0 && (
+          <FilterSelect label="Tag" any="All tags" value={filter?.tagId ?? ''} onChange={(tagId) => change({ tagId })}
+            options={tags.map((t) => ({ value: t.id, label: t.name }))} />
+        )}
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="w-10 shrink-0">From</span>
           <Input type="date" value={filter?.from ?? ''} max={filter?.to || undefined} onChange={(e) => change({ from: e.target.value })} className="h-10" />
@@ -310,7 +409,7 @@ export default function AllPostsPage() {
       ) : posts.length === 0 ? (
         filtered || tab !== 'all' ? (
           <EmptyState icon={FileText} title="No posts found" description={filtered ? 'Change or clear the filters to see more.'
-              : tab === 'draft' || tab === 'rejected' ? `You have no ${tab === 'draft' ? 'drafts' : 'rejected posts'}. Those of teammates are not shown.` : 'No post has this status.'}
+              : tab === 'draft' || tab === 'rejected' ? `You have no ${tab === 'draft' ? 'drafts' : 'rejected posts'}. Those of teammates are not shown.` : tab === 'unscheduled' ? 'Posts you take out of the schedule appear here.' : 'No post has this status.'}
             actionLabel={filtered ? 'Clear filters' : 'Show all posts'} onAction={filtered ? clearFilters : () => chooseTab('all')} />
         ) : (
           <EmptyState icon={FileText} title="No posts yet" description="Posts you write, schedule or publish appear here."
@@ -331,6 +430,28 @@ export default function AllPostsPage() {
             </div>
           </nav>
         </>
+      )}
+
+      {tagFor && workspaceId && (
+        <TagDialog workspaceId={workspaceId} postId={tagFor.id} tags={tags} current={extras[tagFor.id]?.tags ?? tagFor.tag_ids ?? []}
+          onClose={(saved) => {
+            if (saved) { const id = tagFor.id; setExtras((x) => ({ ...x, [id]: { media: x[id]?.media ?? [], type: x[id]?.type ?? null, tags: saved } })); toast({ title: 'Tags saved', variant: 'success' }); }
+            setTagFor(null);
+          }} />
+      )}
+      <Sheet open={!!commentsFor} onOpenChange={(o) => { if (!o) openComments(null); }}>
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Comments</SheetTitle>
+            <SheetDescription>Team notes on this post.</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4">{commentsFor && <PostCommentsPanel postId={commentsFor} onCount={onCount} />}</div>
+        </SheetContent>
+      </Sheet>
+      {moveFor && <RescheduleDialog initial={moveFor.scheduled_at} onClose={move} />}
+      {removeFor && userId && (
+        <ConfirmDelete title="Delete this post?" description="It will be removed for good. This cannot be undone."
+          run={() => deletePost(userId, removeFor.id)} onClose={(deleted) => { setRemoveFor(null); if (deleted) { toast({ title: 'Post deleted', variant: 'success' }); load(); } }} />
       )}
 
       <AlertDialog open={!!confirm} onOpenChange={(open) => { if (!open && !working) setConfirm(null); }}>

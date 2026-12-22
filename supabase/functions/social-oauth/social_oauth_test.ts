@@ -30,10 +30,19 @@ function world(allowed = true) {
     states: [] as Row[],
     network: [] as string[],
     externalId: "e1",
+    /** The workspace asks for two-factor sign in. */
+    requireMfa: false,
+    /** Answer of social_account_limit. */
+    limit: { allowed: null, used: 0, locked: false } as Row,
+    limitChecks: 0,
   };
 }
 
-async function call(w: ReturnType<typeof world>, path: string, body?: Row): Promise<Response> {
+const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+/** A bearer token of a session that passed the code step. */
+const AAL2 = `Bearer ${b64({ alg: "HS256" })}.${b64({ sub: "bob", aal: "aal2" })}.sig`;
+
+async function call(w: ReturnType<typeof world>, path: string, body?: Row, authorization = "Bearer user"): Promise<Response> {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const req = new Request(input, init);
@@ -52,6 +61,8 @@ async function call(w: ReturnType<typeof world>, path: string, body?: Row): Prom
     if (table === "rpc/check_rate_limit") return Response.json({ allowed: true });
     if (table === "rpc/can_use_account") return Response.json(w.allowed && w.mayUse);
     if (table.startsWith("rpc/can_")) return Response.json(w.allowed);
+    if (table === "rpc/social_account_limit") { w.limitChecks++; return Response.json(w.limit); }
+    if (table === "workspaces") return Response.json({ require_mfa: w.requireMfa });
     const rows = table === "social_accounts" ? w.accounts : w.states;
     const single = req.headers.get("accept")?.includes("object");
     if (req.method === "POST") {
@@ -66,7 +77,7 @@ async function call(w: ReturnType<typeof world>, path: string, body?: Row): Prom
   }) as typeof fetch;
   try {
     return await handler(new Request(`https://fn.test/social-oauth/${path}`, body
-      ? { method: "POST", headers: { Authorization: "Bearer user" }, body: JSON.stringify(body) }
+      ? { method: "POST", headers: { Authorization: authorization }, body: JSON.stringify(body) }
       : undefined));
   } finally {
     globalThis.fetch = original;
@@ -134,4 +145,67 @@ Deno.test("telegram and disconnect: refused before anything is sent or changed",
   w.allowed = w.mayUse = true;
   assertEquals((await call(w, "disconnect", { accountId: ACC })).status, 200);
   assertEquals(w.accounts[0].access_token_encrypted, "");
+});
+
+Deno.test("two-factor workspace: refused before anything is sent or stored, and it tells nothing to people without rights", async () => {
+  const token = { platform: "telegram", botToken: `123:${"a".repeat(30)}`, channelId: "@channel" };
+  const refused = [403, JSON.stringify({ error: "Two-factor sign in is required in this workspace. Set it up in Settings.", code: "mfa_required" })];
+  const w = world();
+  w.requireMfa = true;
+  // With the workspace id, and with the id of a shared account alone.
+  for (const ids of [{ workspaceId: WS }, { accountId: ACC }, { workspaceId: WS, accountId: ACC }]) {
+    const res = await call(w, "initiate", { platform: "twitter", ...ids });
+    assertEquals([res.status, await res.text()], refused);
+  }
+  w.accounts[0].platform = "telegram";
+  assertEquals((await call(w, "connect-token", { ...token, workspaceId: WS })).status, 403);
+  assertEquals((await call(w, "connect-token", { ...token, accountId: ACC })).status, 403);
+  w.accounts[0].platform = "bluesky";
+  const bluesky = { handle: "ann.bsky.social", appPassword: "abcd-efgh-ijkl-mnop" };
+  assertEquals((await call(w, "connect-bluesky", { ...bluesky, workspaceId: WS })).status, 403);
+  assertEquals((await call(w, "connect-bluesky", { ...bluesky, accountId: ACC })).status, 403);
+  w.accounts[0].platform = "twitter";
+  assertEquals([w.states.length, w.network.length, w.limitChecks, w.accounts[0].access_token_encrypted], [0, 0, 0, "old"]);
+
+  // Someone without rights gets the usual answer, for a real id and an unknown one alike.
+  const closed = world(false);
+  closed.requireMfa = true;
+  for (const ids of [{ workspaceId: WS }, { accountId: ACC }, { accountId: UNKNOWN }]) {
+    const res = await call(closed, "initiate", { platform: "twitter", ...ids });
+    assertEquals([res.status, await res.text()], [403, JSON.stringify({ error: "Not allowed", code: "not_allowed" })]);
+  }
+  assertEquals(closed.limitChecks, 0);
+
+  // A session that passed the code step goes on; a private connection is not affected.
+  assertEquals((await call(w, "initiate", { platform: "twitter", workspaceId: WS }, AAL2)).status, 200);
+  assertEquals((await call(w, "initiate", { platform: "twitter" })).status, 200);
+});
+
+Deno.test("account limit: a new account over the plan is refused at the start and again before saving; a reconnect never counts", async () => {
+  const full = { allowed: 1, used: 1, locked: false };
+  const message = "Your plan allows 1 accounts. Remove an account or upgrade the plan to connect more.";
+  const w = world();
+  w.limit = full;
+  const res = await call(w, "initiate", { platform: "twitter", workspaceId: WS });
+  assertEquals([res.status, await res.json()], [403, { error: message, code: "account_limit" }]);
+  assertEquals([w.states.length, w.network.length], [0, 0]);
+
+  // Reconnect of an account the team has: allowed, and the plan is not asked.
+  const { state } = await (await call(w, "initiate", { platform: "twitter", workspaceId: WS, accountId: ACC })).json();
+  assertEquals((await call(w, `callback?code=c&state=${state}`)).headers.get("location"), "https://app.test/dashboard/accounts?connected=twitter&shared=1");
+  assertEquals([w.limitChecks, w.accounts.length], [1, 1]);
+
+  // The plan filled up between the start and the return from the network: nothing is saved.
+  const late = world();
+  late.externalId = "e2";
+  const started = await (await call(late, "initiate", { platform: "twitter", workspaceId: WS })).json();
+  late.limit = full;
+  assertEquals((await call(late, `callback?code=c&state=${started.state}`)).headers.get("location"), `https://app.test/dashboard/accounts?error=${encodeURIComponent(message)}`);
+  assertEquals([late.accounts.length, late.accounts[0].access_token_encrypted], [1, "old"]);
+
+  // An answer that cannot be read counts as no room.
+  const odd = world();
+  odd.limit = { id: "new" };
+  assertEquals((await call(odd, "initiate", { platform: "twitter" })).status, 403);
+  assertEquals(odd.states.length, 0);
 });

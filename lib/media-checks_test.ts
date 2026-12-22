@@ -106,6 +106,8 @@ Deno.test('size limits per network', () => {
   at('telegram', 'a.jpg', 10);
   at('telegram', 'a.mp4', 50);
   at('telegram', 'a.gif', 50);
+  at('bluesky', 'a.jpg', 1);
+  at('bluesky', 'a.mp4', 50);
   assert.deepEqual(blocking('instagram', [u('a.jpg')]), []); // unknown size
 });
 
@@ -181,4 +183,11 @@ Deno.test('warnings do not block', () => {
 Deno.test('problems are reported per platform', () => {
   const r = mediaProblems(['facebook', 'tiktok', 'instagram'], [u('a.jpg'), u('b.mp4')]);
   assert.deepEqual(Object.keys(r).sort(), ['facebook', 'tiktok']);
+});
+
+Deno.test('Bluesky: 4 images or one video', () => {
+  assert.deepEqual(blocking('bluesky', [u('a.jpg'), u('b.jpg'), u('c.jpg'), u('d.jpg')]), []);
+  assert.equal(blocking('bluesky', [u('a.jpg'), u('b.jpg'), u('c.jpg'), u('d.jpg'), u('e.jpg')]).length, 1);
+  assert.equal(blocking('bluesky', [u('a.mp4'), u('b.mp4')]).length, 1);
+  assert.equal(blocking('bluesky', [u('a.jpg'), u('b.mp4')]).length, 1);
 });

@@ -5,6 +5,7 @@
 //   status                               -> { connected: boolean }          any signed-in user
 //   invitation { invitationId, token }   -> emails a saved team invitation  admin or owner
 //   campaign   { campaignId }            -> sends a review campaign         admin or manager
+//   network-report { accountId, range, start?, end? } -> emails the caller a link to a network report   analytics right
 //   run-due                              -> due reports and campaigns       x-cron-secret only
 //
 // The caller never gives an address, a sender, a link or HTML. Recipients come from
@@ -16,6 +17,8 @@ import {
   type CampaignSnapshot,
   type EmailContent,
   invitationEmail,
+  notificationEmail,
+  networkReportEmail,
   type ReportFigures,
   reportEmail,
   reviewEmail,
@@ -166,6 +169,51 @@ async function sendInvitation(admin: SupabaseClient, userId: string, body: Recor
   return json({ error: SERVICE_REFUSED }, 502);
 }
 
+const REPORT_RANGES: Record<string, string> = { last_7: "Last 7 days", last_30: "Last 30 days", last_90: "Last 90 days", custom: "Custom range" };
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Emails the signed-in user a link to a network report. The address is the user's own; the caller gives no text. */
+async function sendNetworkReport(
+  admin: SupabaseClient, user: { id: string; email?: string }, body: Record<string, unknown>,
+): Promise<Response> {
+  const account = typeof body.accountId === "string" ? body.accountId : "";
+  const range = typeof body.range === "string" && Object.hasOwn(REPORT_RANGES, body.range) ? body.range : "";
+  if (!UUID_RE.test(account) || !range) return json({ error: "accountId and range are required" }, 400);
+  const start = typeof body.start === "string" && DAY_RE.test(body.start) ? body.start : "";
+  const end = typeof body.end === "string" && DAY_RE.test(body.end) ? body.end : "";
+  if (range === "custom" && (!start || !end)) return json({ error: "A custom range needs a start and an end date" }, 400);
+  if (!user.email) return json({ error: "Your account has no email address" }, 400);
+
+  const rows = await rpc<{ platform: string; name: string }[]>(admin, "network_report_target", { p_user_id: user.id, p_account_id: account });
+  const target = rows?.[0];
+  if (!target || !["facebook", "instagram", "youtube"].includes(target.platform)) return json({ error: "Account not found" }, 404);
+  if (!apiKey()) return json({ error: NOT_CONNECTED }, 503);
+
+  const limit = await rpc<{ allowed?: boolean } | null>(admin, "check_rate_limit", {
+    p_identifier: `user:${user.id}`,
+    p_function_name: "send-email-network-report",
+    p_max_requests: 5,
+    p_window_seconds: 3600,
+  });
+  if (limit?.allowed !== true) return json({ error: "Too many reports emailed. Please try again in an hour." }, 429);
+
+  const query = new URLSearchParams({ account, range });
+  if (range === "custom") {
+    query.set("start", start);
+    query.set("end", end);
+  }
+  const content = networkReportEmail({
+    accountName: target.name,
+    periodLabel: range === "custom" ? `${start} to ${end}` : REPORT_RANGES[range],
+    reportUrl: `${APP_URL}/dashboard/analytics/${target.platform}?${query}`,
+  });
+  const result = await sendWithResend(apiKey(), EMAIL_FROM, user.email, crypto.randomUUID(), content);
+  if (result.outcome === "sent") return json({ success: true });
+  console.error("[send-email] network-report", result.outcome, result.error);
+  if (result.outcome === "unknown") return json({ error: "We could not confirm that the email was sent" }, 502);
+  return json({ error: SERVICE_REFUSED }, 502);
+}
+
 async function sendCampaign(admin: SupabaseClient, userId: string, body: Record<string, unknown>): Promise<Response> {
   const id = typeof body.campaignId === "string" ? body.campaignId : "";
   if (!UUID_RE.test(id)) return json({ error: "campaignId is required" }, 400);
@@ -185,6 +233,50 @@ async function sendCampaign(admin: SupabaseClient, userId: string, body: Record<
   }
   const run = await runCampaign(admin, id, Date.now() + USER_BUDGET_MS);
   return json({ success: true, ...run });
+}
+
+/** Sends the queued notification emails (ADR-027): people who chose email for an event group. */
+async function runNotifications(admin: SupabaseClient, deadline: number): Promise<{ sent: number; failed: number; refused: boolean }> {
+  const out = { sent: 0, failed: 0, refused: false };
+  try {
+    await rpc(admin, "queue_approval_reminders", {});
+  } catch (e) {
+    console.error("[send-email] reminders", e instanceof Error ? e.message : String(e));
+  }
+  const batches = await rpc<
+    { user_id: string; workspace_id: string; mode: "instant" | "hourly" | "daily"; key: string; count: number; ids: string[]; items: { title: string; message: string | null; url: string | null }[] }[]
+  >(admin, "claim_notification_batches", { p_limit: 50 }) ?? [];
+  for (const b of batches) {
+    if (out.refused || Date.now() >= deadline) {
+      await rpc(admin, "finish_notification_batch", { p_ids: b.ids, p_status: "retry" });
+      continue;
+    }
+    try {
+      const claim = await rpc<Claim>(admin, "claim_notification_email", { p_workspace_id: b.workspace_id, p_user_id: b.user_id, p_key: b.key });
+      if (claim.state !== "claimed") {
+        // duplicate: already mailed. limit: try again later. anything else: this person cannot be mailed.
+        await rpc(admin, "finish_notification_batch", { p_ids: b.ids, p_status: claim.state === "limit" ? "retry" : claim.state === "duplicate" ? "sent" : "failed" });
+        continue;
+      }
+      const name = await workspaceName(admin, b.workspace_id);
+      const unsubscribe = unsubscribeUrl(claim);
+      const result = await deliver(admin, claim, () =>
+        notificationEmail({ workspaceName: name, mode: b.mode, count: b.count, items: b.items, appUrl: APP_URL, unsubscribeUrl: unsubscribe }), unsubscribe);
+      if (result.outcome === "refused") {
+        out.refused = true;
+        await rpc(admin, "finish_notification_batch", { p_ids: b.ids, p_status: "retry" });
+        continue;
+      }
+      await rpc(admin, "finish_notification_batch", { p_ids: b.ids, p_status: result.outcome === "sent" ? "sent" : "failed" });
+      if (result.outcome === "sent") out.sent++;
+      else out.failed++;
+      await gap();
+    } catch (e) {
+      console.error("[send-email] notification batch", b.key, e instanceof Error ? e.message : String(e));
+      await rpc(admin, "finish_notification_batch", { p_ids: b.ids, p_status: "retry" }).catch(() => undefined);
+    }
+  }
+  return out;
 }
 
 async function runDue(admin: SupabaseClient): Promise<Response> {
@@ -268,6 +360,17 @@ async function runDue(admin: SupabaseClient): Promise<Response> {
       }
     }
   }
+  if (!refused && Date.now() < deadline) {
+    try {
+      const n = await runNotifications(admin, deadline);
+      total.sent += n.sent;
+      total.failed += n.failed;
+      refused = n.refused;
+    } catch (e) {
+      total.errors++;
+      console.error("[send-email] notifications", e instanceof Error ? e.message : String(e));
+    }
+  }
   console.log("[send-email] run-due", JSON.stringify(total));
   return json({ success: !refused && total.errors === 0, connected: true, ...total });
 }
@@ -301,6 +404,7 @@ Deno.serve(async (req: Request) => {
     if (!user) return json({ error: "Unauthorized" }, 401);
 
     if (body.action === "status") return json({ connected: apiKey() !== "" });
+    if (body.action === "network-report") return await sendNetworkReport(admin, user, body);
     if (body.action !== "invitation" && body.action !== "campaign") return json({ error: "Unknown action" }, 400);
 
     const limit = await rpc<{ allowed?: boolean } | null>(admin, "check_rate_limit", {

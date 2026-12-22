@@ -13,8 +13,11 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { MotionList } from '@/components/ux/motion-list';
 import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
 import { CheckCircle, ExternalLink, Copy, Search, RefreshCw } from 'lucide-react';
+import { useLocalisation } from '@/lib/use-localisation';
+import { formatStamp } from '@/lib/localisation';
 
 export default function PublishedPage() {
+  const loc = useLocalisation();
   const { user } = useAuth();
   const [posts, setPosts] = useState<PublishingPost[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,7 +107,7 @@ export default function PublishedPage() {
                 meta={
                   <>
                     {pc?.label} ·{' '}
-                    {post.published_at ? new Date(post.published_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
+                    {post.published_at ? formatStamp(post.published_at, loc) : '—'}
                   </>
                 }
                 status="published"

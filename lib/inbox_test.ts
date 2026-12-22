@@ -4,6 +4,7 @@ import {
   EMPTY_DRAFT, EMPTY_FILTERS, activeFilterCount, afterAttempt, afterQueued, appendPage, attachmentLinks, canSubmit, countsBytes,
   charLimit, cursorOf, filtersToJson, isMissingFunction, isNetworkError, makeGuard, mergeFirstPage, mergeMessages,
   olderMessagesCursor, submitMode, draftKey, kindFromParam, inboxHref, storageKey, saveStored, loadStored, clearStoredDrafts, parseTags, prependOlderMessages, requestIdFor, safeHttpUrl, sendLabel, shouldRefresh, textLength, usedLength,
+  ALL_KINDS, NO_ACCOUNT, applyTab, networkName, replyBlockNotice, staysInTab, tabOf, toggleKind, typeLine, viewAccountIds, visibleRows, withKinds,
 } from './inbox.ts';
 
 const conv = (id, at, over = {}) => ({ id, last_message_at: at, ...over });
@@ -25,7 +26,7 @@ Deno.test('filtersToJson leaves out empty values', () => {
 
 Deno.test('activeFilterCount ignores open/done', () => {
   assert.equal(activeFilterCount({ ...EMPTY_FILTERS, status: 'done' }), 0);
-  assert.equal(activeFilterCount({ ...EMPTY_FILTERS, unread: true, tag: 'x', accountIds: ['a'] }), 3);
+  assert.equal(activeFilterCount({ ...EMPTY_FILTERS, search: 'q', tag: 'x', accountIds: ['a'] }), 3);
 });
 
 Deno.test('cursorOf takes the last row', () => {
@@ -177,4 +178,69 @@ Deno.test('stored drafts: per user, empty removes, sign-out clears', () => {
   assert.equal(loadStored(store, a), '');
   assert.equal(loadStored(store, b), 'other');
   assert.equal(loadStored(null, a), '');
+});
+
+// ── Inboxes, tabs, types, reply window (ADR-023) ──────────────────────────────
+
+Deno.test('tabs set the server filters and read them back', () => {
+  for (const t of ['inbox', 'unread', 'starred', 'done']) assert.equal(tabOf(applyTab(EMPTY_FILTERS, t)), t);
+  assert.deepEqual(filtersToJson(applyTab(EMPTY_FILTERS, 'starred')), { starred: true }); // open and done
+  assert.deepEqual(filtersToJson(applyTab(EMPTY_FILTERS, 'unread')), { status: 'open', unread: true });
+  assert.deepEqual(filtersToJson(applyTab(EMPTY_FILTERS, 'done')), { status: 'done' });
+  assert.equal(activeFilterCount(applyTab(EMPTY_FILTERS, 'unread')), 0);
+});
+
+Deno.test('type checkboxes: empty means all, the last box stays, one type goes to the server', () => {
+  assert.deepEqual(toggleKind([], 'mention'), ['comment', 'message']);
+  assert.deepEqual(toggleKind(['comment', 'message'], 'mention'), []);
+  assert.deepEqual(toggleKind(['comment'], 'comment'), ['comment']);
+  assert.deepEqual(toggleKind(['comment'], 'message'), ['comment', 'message']);
+  assert.deepEqual(toggleKind(['comment', 'message'], 'comment'), ['message']);
+  const one = withKinds(EMPTY_FILTERS, ['message']);
+  assert.equal(filtersToJson(one).kind, 'message');
+  const two = withKinds(EMPTY_FILTERS, ['comment', 'message']);
+  assert.equal('kind' in filtersToJson(two), false);
+  assert.equal(activeFilterCount(two), 1);
+  assert.equal(activeFilterCount(withKinds(EMPTY_FILTERS, [])), 0);
+  assert.equal(ALL_KINDS.length, 3);
+});
+
+Deno.test('visibleRows cuts two types and sorts oldest first', () => {
+  const rows = [
+    { id: 'c', kind: 'comment', last_message_at: '2026-01-03T00:00:00Z' },
+    { id: 'm', kind: 'mention', last_message_at: '2026-01-02T00:00:00Z' },
+    { id: 'd', kind: 'message', last_message_at: '2026-01-01T00:00:00Z' },
+  ];
+  assert.deepEqual(visibleRows(rows, { kinds: [], sort: 'newest' }).map((r) => r.id), ['c', 'm', 'd']);
+  assert.deepEqual(visibleRows(rows, { kinds: ['comment', 'message'], sort: 'newest' }).map((r) => r.id), ['c', 'd']);
+  assert.deepEqual(visibleRows(rows, { kinds: [], sort: 'oldest' }).map((r) => r.id), ['d', 'm', 'c']);
+  assert.deepEqual(rows.map((r) => r.id), ['c', 'm', 'd']); // the input is not changed
+});
+
+Deno.test('a row stays in a tab only while it still matches', () => {
+  assert.equal(staysInTab({ status: 'done', is_starred: false }, { status: 'open', starred: false }), false);
+  assert.equal(staysInTab({ status: 'done', is_starred: true }, { status: '', starred: true }), true);
+  assert.equal(staysInTab({ status: 'open', is_starred: false }, { status: '', starred: true }), false);
+});
+
+Deno.test('inbox views: an empty inbox matches no account', () => {
+  assert.deepEqual(viewAccountIds({ account_ids: ['a', 'b'] }), ['a', 'b']);
+  assert.deepEqual(viewAccountIds({ account_ids: [] }), [NO_ACCOUNT]);
+});
+
+Deno.test('type line of a row', () => {
+  assert.equal(typeLine({ kind: 'message', account_name: 'Acme' }), 'DM Acme');
+  assert.equal(typeLine({ kind: 'comment', account_name: 'Acme' }), "Commented on Acme's post");
+  assert.equal(typeLine({ kind: 'mention', account_name: null }, 'Instagram'), 'Mentioned Instagram');
+});
+
+Deno.test('reply notice: closed windows, also one that ended after loading', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z');
+  const base = { can_reply: true, reply_block_reason: null, kind: 'message', reply_until: '2026-12-24T12:00:00Z', platform: 'facebook' };
+  assert.equal(replyBlockNotice(base, now), null);
+  assert.equal(replyBlockNotice({ ...base, reply_until: '2026-12-23T11:00:00Z' }, now), 'The 7-day reply window has closed. Reply in Facebook instead.');
+  assert.equal(replyBlockNotice({ ...base, platform: 'whatsapp', reply_until: '2026-12-22T11:00:00Z' }, now), 'The 24-hour reply window has closed. Reply in WhatsApp instead.');
+  assert.equal(replyBlockNotice({ ...base, can_reply: false, reply_block_reason: 'Server text' }, now), 'Server text');
+  assert.equal(replyBlockNotice({ ...base, kind: 'comment', reply_until: '2026-12-01T00:00:00Z' }, now), null);
+  assert.equal(networkName('instagram'), 'Instagram');
 });
