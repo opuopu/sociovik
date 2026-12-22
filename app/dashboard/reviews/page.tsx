@@ -47,6 +47,7 @@ export default function ReviewsPage() {
     const load = async () => {
       if (!workspace) { setLoading(false); return; }
       const ws = workspace.id;
+      try {
       const allRequests = () =>
         supabase.from('review_requests').select('id', { count: 'exact', head: true }).eq('workspace_id', ws);
       const [custRes, campCountRes, campRes, sendsRes, totalRes, sentRes, reviewedRes, pendingRes] = await Promise.all([
@@ -72,7 +73,11 @@ export default function ReviewsPage() {
         }),
       });
       setRecentCampaigns(campRes.data ?? []);
-      setLoading(false);
+      } catch (e) {
+        setLoadError(e instanceof Error ? e.message : 'Could not load reviews');
+      } finally {
+        setLoading(false);
+      }
     };
     load();
   }, [workspace]);

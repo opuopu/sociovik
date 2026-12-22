@@ -38,11 +38,13 @@ interface Item {
   url?: string;
   error?: string;
   label?: string;
+  jobId?: string;
 }
 
 async function waitForJob(jobId: string, isOpen: () => boolean): Promise<MediaResult | null> {
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
+  for (let first = true; ; first = false) {
+    // Ask at once the first time: the job may already be finished (the page was closed meanwhile)
+    if (!first) await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
     if (!isOpen()) return null;
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return { success: false, error: 'You were signed out. Sign in again to see the result.' };
@@ -80,6 +82,7 @@ export function MediaStudio({ kind }: { kind: 'image' | 'video' }) {
   const { toast } = useToast();
   const router = useRouter();
   const mounted = useRef(true);
+  const activeJobs = useRef(new Set<string>()); // one card and one poller per job
   const fileInput = useRef<HTMLInputElement>(null);
   const promptBox = useRef<HTMLTextAreaElement>(null);
 
@@ -159,11 +162,24 @@ export function MediaStudio({ kind }: { kind: 'image' | 'video' }) {
   };
 
   // Runs one job to its end and updates its card. Returns the finished file link.
-  const runJob = async (key: string, start: () => Promise<MediaResult>, runPrompt: string) => {
-    setRunning((list) => [{ key, state: 'running', prompt: runPrompt }, ...list]);
+  const runJob = async (key: string, start: () => Promise<MediaResult>, runPrompt: string, knownJobId?: string) => {
+    if (knownJobId && activeJobs.current.has(knownJobId)) return;
+    if (knownJobId) activeJobs.current.add(knownJobId);
+    let ownedJob = knownJobId;
+    setRunning((list) => (list.some((r) => r.key === key) ? list : [{ key, state: 'running', prompt: runPrompt, jobId: knownJobId }, ...list]));
     try {
       let result = await start();
       if (result.status === 'pending' && result.jobId) {
+        if (!ownedJob) {
+          if (activeJobs.current.has(result.jobId)) {
+            setRunning((list) => list.filter((r) => r.key !== key));
+            return;
+          }
+          activeJobs.current.add(result.jobId);
+          ownedJob = result.jobId;
+          const id = result.jobId;
+          setRunning((list) => list.map((r) => (r.key === key ? { ...r, jobId: id } : r)));
+        }
         refreshProfile(); // the tokens are already taken
         const waited = await waitForJob(result.jobId, () => mounted.current);
         if (!waited) return;
@@ -180,9 +196,25 @@ export function MediaStudio({ kind }: { kind: 'image' | 'video' }) {
         setRunning((list) => list.map((r) => (r.key === key ? { ...r, state: 'failed', error: err.message ?? 'Generation failed' } : r)));
       }
     } finally {
+      if (ownedJob) activeJobs.current.delete(ownedJob);
       if (mounted.current) await refreshProfile();
     }
   };
+
+  // Safety net: any card whose job is already finished in the database is cleared and the gallery reloaded
+  const runningJobIds = running.filter((r) => r.state === 'running' && r.jobId).map((r) => r.jobId!).join(',');
+  useEffect(() => {
+    if (!runningJobIds) return;
+    const ids = runningJobIds.split(',');
+    const timer = setInterval(async () => {
+      const { data } = await supabase.from('media_jobs').select('id, status').in('id', ids);
+      const done = (data ?? []).filter((j) => j.status === 'completed').map((j) => j.id);
+      if (!done.length || !mounted.current) return;
+      setRunning((list) => list.filter((r) => !(r.jobId && done.includes(r.jobId))));
+      loadHistory();
+    }, CHECK_EVERY_MS + 2000);
+    return () => clearInterval(timer);
+  }, [runningJobIds, loadHistory]);
 
   // A file that was still being made when the page was closed
   useEffect(() => {
@@ -193,7 +225,7 @@ export function MediaStudio({ kind }: { kind: 'image' | 'video' }) {
         .order('created_at', { ascending: false }).limit(4);
       if (error || !data?.length || !mounted.current) return;
       data.forEach((job) => {
-        runJob(`resume-${job.id}`, async () => ({ success: true, status: 'pending', jobId: job.id }), job.prompt);
+        runJob(`resume-${job.id}`, async () => ({ success: true, status: 'pending', jobId: job.id }), job.prompt, job.id);
       });
     })();
     // Once, when the user is known
