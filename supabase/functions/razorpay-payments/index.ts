@@ -9,7 +9,12 @@ import {
   getPlanPrice,
   isRecurringId,
   lowerPlanRefusal,
+  PLAN_PRICES,
+  planSetupSteps,
+  providerPlanBody,
+  razorpayMode,
   readHeldPlans,
+  setupPlansRefusal,
   type SubscriptionRow,
 } from "../_shared/payments.ts";
 
@@ -66,6 +71,54 @@ async function downgradeRefusal(db: any, userId: string, plan: string): Promise<
   }
 }
 
+/** Creates the missing provider plans and saves them in razorpay_plans. Safe to run again. */
+async function setupPlans(db: any) {
+  const mode = razorpayMode(RAZORPAY_KEY_ID);
+  const { data: rows, error } = await db.from("razorpay_plans").select("plan_key, amount, razorpay_plan_id, is_active");
+  if (error) throw new Error(error.message);
+
+  const results: { plan: string; status: "created" | "exists" | "failed"; mode: string }[] = [];
+  for (const step of planSetupSteps(rows ?? [])) {
+    if (step.action === "exists") {
+      results.push({ plan: step.plan, status: "exists", mode });
+      continue;
+    }
+    const res = await fetch(`${RAZORPAY_API}/plans`, {
+      method: "POST",
+      headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
+      body: JSON.stringify(providerPlanBody(step.plan)),
+    });
+    const created = await res.json().catch(() => null);
+    if (!res.ok || !created?.id) {
+      console.error(`[Razorpay Payments] Plan ${step.plan} not created: HTTP ${res.status} ${created?.error?.description ?? ""}`);
+      results.push({ plan: step.plan, status: "failed", mode });
+      continue;
+    }
+    const price = PLAN_PRICES[step.plan];
+    const values = {
+      razorpay_plan_id: created.id,
+      razorpay_item_id: created.item?.id ?? null,
+      amount: price.amount,
+      currency: CURRENCY,
+      interval: "monthly",
+      period: 1,
+      is_active: true,
+    };
+    // Update the plan's row, or add it when there is none.
+    const { data: updated, error: updateError } = await db.from("razorpay_plans")
+      .update(values).eq("plan_key", step.plan).select("plan_key");
+    const saveError = updateError ??
+      (updated?.length ? null : (await db.from("razorpay_plans").insert({ plan_key: step.plan, ...values })).error);
+    if (saveError) {
+      console.error(`[Razorpay Payments] Plan ${step.plan} created as ${created.id} but not saved: ${saveError.message}`);
+      results.push({ plan: step.plan, status: "failed", mode });
+      continue;
+    }
+    results.push({ plan: step.plan, status: "created", mode });
+  }
+  return results;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
 
@@ -82,6 +135,16 @@ Deno.serve(async (req: Request) => {
         global: { headers: { Authorization: authHeader } },
       }).auth.getUser();
       return user;
+    }
+
+    // ════════════════════════════════════════════════════════════
+    // POST /setup-plans — Create the provider plans (service role only)
+    // ════════════════════════════════════════════════════════════
+    if (req.method === "POST" && path === "setup-plans") {
+      const body = await req.json().catch(() => ({}));
+      const refusal = await setupPlansRefusal(req.headers.get("Authorization"), SERVICE_KEY ?? "", RAZORPAY_KEY_ID, body);
+      if (refusal) return json({ error: refusal.error }, refusal.status);
+      return json({ results: await setupPlans(db) });
     }
 
     // ════════════════════════════════════════════════════════════

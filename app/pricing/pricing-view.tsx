@@ -11,6 +11,7 @@ import { Collapse } from '@/components/ux/collapse';
 import { ClosingCta, HERO_OVERLAP, PageHero, Wrap } from '@/components/marketing/sections';
 import type { CmsContent } from '@/lib/cms-server';
 import { useAuth } from '@/lib/auth-context';
+import { GST_NOTE } from '@/lib/gst';
 import { CheckCircle, Zap, ArrowRight, ChevronDown } from 'lucide-react';
 
 const plans = [
@@ -107,6 +108,10 @@ const faqs = [
     a: 'Yes, you can upgrade at any time and the new plan takes effect immediately. Moving to a lower paid plan is not available online yet. Please contact us.',
   },
   {
+    q: 'Do prices include GST?',
+    a: 'Yes. All prices include 18% GST. Nothing is added at checkout, so you pay exactly the price shown.',
+  },
+  {
     q: 'What payment methods are accepted?',
     a: 'We accept all major credit/debit cards, UPI, net banking, and digital wallets via Razorpay.',
   },
@@ -182,6 +187,7 @@ export function PricingView({ cms }: { cms: CmsContent }) {
                       </span>
                       <span className="text-sm text-muted-foreground">{plan.period}</span>
                     </div>
+                    {plan.priceINR > 0 && <p className="mt-1 text-xs text-muted-foreground">{GST_NOTE}</p>}
                     <p className="mt-3 text-sm text-muted-foreground">{plan.tokenType}</p>
                     <p className="mt-0.5 text-sm font-semibold text-accent-foreground">Token Bank: {plan.tokenBank}</p>
                   </div>
@@ -240,6 +246,9 @@ export function PricingView({ cms }: { cms: CmsContent }) {
                             }`}
                           >
                             {v}
+                            {feature === 'Price' && i > 0 && (
+                              <span className="block text-xs font-normal text-muted-foreground">{GST_NOTE}</span>
+                            )}
                           </td>
                         ))}
                       </tr>
