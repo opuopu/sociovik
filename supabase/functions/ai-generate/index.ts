@@ -2,8 +2,10 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { chatComplete, LlmError, readLlmConfig } from "../_shared/llm.ts";
 import { constantTimeEqual } from "../_shared/publisher.ts";
-import { buildFalRequest, checkJob, checkRateLimit, type MediaDeps, startJob, waitForJob } from "./media.ts";
-import { buildTextPrompt, cleanTextOutput, parseGenerateRequest, withCredits } from "./text.ts";
+import { buildFalRequest, checkJob, checkRateLimit, imageDataUri, type MediaDeps, startJob, waitForJob } from "./media.ts";
+import { FAL_TRANSCRIBE, mediaTokenCost, textModeCost } from "./models.ts";
+import { buildTextPrompt, cleanTextOutput, isOwnMediaUrl, parseGenerateRequest, textTimeoutMs, withCredits } from "./text.ts";
+import { transcribe } from "./transcribe.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,16 +25,11 @@ const INLINE_WAIT_MS = 20_000;
 // An edge function is stopped after 150 s. Later checks come from the page or the cron job.
 const TOTAL_WAIT_MS = 110_000;
 
-const TOKEN_COSTS: Record<string, number> = {
-  text: 50,
-  image: 50,
-  video: 300,
-  audio: 100,
-};
-
 interface GenerationOutput {
   text: string;
   items?: string[];
+  srt?: string;
+  language?: string;
   latency: number;
 }
 
@@ -177,6 +174,15 @@ Deno.serve(async (req: Request) => {
     const input = parsed.input;
     const { prompt, contentType, platform, genType, workspaceId } = input;
     if (input.userId !== user.id) return respond({ error: "userId mismatch" }, 400);
+    // Only files the user uploaded to their own folder are sent to the provider
+    if (input.mediaUrl && !isOwnMediaUrl(input.mediaUrl, Deno.env.get("SUPABASE_URL")!, user.id)) {
+      return respond({ error: "Use a file you uploaded to SocioVik", code: "BAD_REQUEST" }, 400);
+    }
+    const isTranscript = contentType === "subtitles";
+    const altTextImage = contentType === "alt_text"
+      ? input.mediaUrl ?? (input.referenceImageBase64 ? imageDataUri(input.referenceImageBase64) : undefined)
+      : undefined;
+    if (contentType === "alt_text" && !altTextImage) return respond({ error: "The image must be a JPG, PNG or WebP file.", code: "BAD_REQUEST" }, 400);
 
     const media = genType === "text" ? null : buildFalRequest(genType, input, buildImagePrompt(prompt, contentType, platform, input.negativePrompt));
     if (media && media.error !== undefined) return respond({ error: media.error, code: media.code }, 400);
@@ -202,14 +208,14 @@ Deno.serve(async (req: Request) => {
     }
 
     const llm = readLlmConfig((name) => Deno.env.get(name));
-    if (genType === "text" && !llm) {
+    if (genType === "text" && !isTranscript && !llm) {
       return respond({ error: "AI text is not configured yet. No tokens were used. Please contact support.", code: "AI_NOT_CONFIGURED" }, 503);
     }
-    if (genType !== "text" && !FAL_KEY) {
+    if ((genType !== "text" || isTranscript) && !FAL_KEY) {
       return respond({ error: "AI media is not configured yet. No tokens were used. Please contact support.", code: "AI_NOT_CONFIGURED" }, 503);
     }
 
-    const tokenCost = input.testMode ? 0 : TOKEN_COSTS[genType];
+    const tokenCost = input.testMode ? 0 : media ? mediaTokenCost(media.model) : textModeCost(contentType, input.agentType);
 
     // ── Image, video and audio: a saved job ─────────────────────
     if (media) {
@@ -237,13 +243,21 @@ Deno.serve(async (req: Request) => {
       return respond({ ...answer, tokenBank: started.tokenBank });
     }
 
-    const providerSlug = "llm";
-    const modelKey = llm!.model;
+    const providerSlug = isTranscript || llm?.provider === "fal" ? "fal" : "llm";
+    const modelKey = isTranscript ? FAL_TRANSCRIBE.endpoint : llm!.model;
 
     // ── Execute generation ─────────────────────────────────────
     const run = async (): Promise<GenerationOutput> => {
+      if (isTranscript) {
+        // targetLanguage is the spoken language here, as a two-letter code; empty means auto-detect
+        const out = await transcribe(FAL_KEY, input.mediaUrl!, { language: input.targetLanguage });
+        return { text: out.text, srt: out.srt, language: out.language, latency: out.latency };
+      }
       const { system, user: userText } = buildTextPrompt(input);
-      const answer = await chatComplete(llm!, system, userText);
+      const answer = await chatComplete(llm!, system, userText, {
+        timeoutMs: textTimeoutMs(contentType, input.agentType),
+        images: altTextImage ? [altTextImage] : undefined,
+      });
       // An agent chooses its own format, so only the single-purpose tools are cleaned into lists
       return { ...cleanTextOutput(input.agentType ? "post" : contentType, platform, answer.text), latency: answer.latency };
     };
@@ -285,6 +299,7 @@ Deno.serve(async (req: Request) => {
       status: "completed",
       metadata: {
         latency_ms: result.latency, agentType: input.agentType, brandVoice: input.brandVoice, tone: input.tone, keywords: input.keywords,
+        targetLanguage: input.targetLanguage, rating: input.rating, mediaUrl: input.mediaUrl, srt: result.srt, language: result.language,
       },
     }).select("id").single();
     if (saveErr) console.error("[ai-generate] Could not save the generation:", saveErr.message);
@@ -309,6 +324,8 @@ Deno.serve(async (req: Request) => {
       success: true,
       text: result.text,
       items: result.items,
+      srt: result.srt,
+      language: result.language,
       generationId: gen?.id,
       warning: saveErr ? "This result could not be saved to your history. Copy it before you leave." : undefined,
       provider: providerSlug,

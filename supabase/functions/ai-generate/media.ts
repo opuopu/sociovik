@@ -1,8 +1,10 @@
 // Image, video and audio jobs on Fal. A job is saved before the provider is called and ends
 // exactly once in the database (finish_media_job or fail_media_job), so a check can stop at any
 // point and the next one continues. Everything outside comes in through MediaDeps for tests.
-import { DEFAULT_MEDIA_MODEL, findMediaModel, MEDIA_VOICES, type MediaKind, type MediaModel, SPEECH_SPEED } from "./models.ts";
-import type { GenerateInput } from "./text.ts";
+import {
+  DEFAULT_IMAGE_TASK_MODEL, DEFAULT_MEDIA_MODEL, findMediaModel, imageTaskOf, MEDIA_VOICES, type MediaKind, type MediaModel, SPEECH_SPEED,
+} from "./models.ts";
+import { type GenerateInput, IMAGE_CONTENT_TASK } from "./text.ts";
 
 const FAL_QUEUE = "https://queue.fal.run";
 const MAX_FILE_BYTES = 50 * 1024 * 1024; // the post-media bucket limit
@@ -45,7 +47,7 @@ const IMAGE_SIZES: Record<string, [number, number]> = {
   "1:1": [1024, 1024], "4:5": [896, 1120], "16:9": [1344, 768], "9:16": [768, 1344], "3:4": [864, 1152], "4:3": [1152, 864],
 };
 
-function imageDataUri(base64: string): string | undefined {
+export function imageDataUri(base64: string): string | undefined {
   const type = base64.startsWith("/9j/") ? "jpeg" : base64.startsWith("iVBORw0KGgo") ? "png" : base64.startsWith("UklGR") ? "webp" : undefined;
   return type && /^[A-Za-z0-9+/]+={0,2}$/.test(base64) ? `data:image/${type};base64,${base64}` : undefined;
 }
@@ -54,8 +56,29 @@ export function buildFalRequest(
   kind: MediaKind, input: GenerateInput, imagePrompt: string,
 ): { model: MediaModel; request: FalRequest; error?: undefined } | { error: string; code: string } {
   const bad = (error: string, code = "BAD_REQUEST") => ({ error, code });
-  const model = findMediaModel(kind, input.falModelId ?? DEFAULT_MEDIA_MODEL[kind]);
+  const task = kind === "image" ? IMAGE_CONTENT_TASK[input.contentType] ?? "generate" : undefined;
+  const fallback = task ? DEFAULT_IMAGE_TASK_MODEL[task] : DEFAULT_MEDIA_MODEL[kind];
+  const model = findMediaModel(kind, input.falModelId ?? fallback);
   if (!model) return bad("This model is not available. Please choose another one.", "UNKNOWN_MODEL");
+  if (task && imageTaskOf(model) !== task) return bad("This model does not do that. Please choose another one.", "UNKNOWN_MODEL");
+
+  if (model.needsImage) {
+    const image = input.referenceImageBase64 ? imageDataUri(input.referenceImageBase64) : undefined;
+    if (!input.referenceImageBase64) return bad("Please upload the image to work on.");
+    if (!image) return bad("The image must be a JPG, PNG or WebP file.");
+    if (task === "remove-background") return { model, request: { endpoint: model.endpoint, payload: { image_url: image } } };
+    if (task === "upscale") return { model, request: { endpoint: model.endpoint, payload: { image_url: image, scale: 2, output_format: "jpeg" } } };
+    // Edit: the user's own words, not the photo-style prompt used for new images
+    const payload: Record<string, unknown> = { prompt: input.prompt, num_images: 1, output_format: "jpeg" };
+    if (input.seed !== undefined) payload.seed = Math.round(input.seed);
+    if (model.hasGuidance) {
+      if (input.guidanceScale !== undefined) payload.guidance_scale = Math.max(1, input.guidanceScale);
+      payload.image_url = image;
+    } else {
+      payload.image_urls = [image];
+    }
+    return { model, request: { endpoint: model.endpoint, payload } };
+  }
 
   if (kind === "audio") {
     const voice = input.voice ? MEDIA_VOICES.find((v) => v.toLowerCase() === input.voice!.toLowerCase()) : "Rachel";
@@ -276,7 +299,8 @@ function resultUrl(kind: MediaKind, result: any): unknown {
   if (kind !== "image") return result?.[kind]?.url;
   // A blocked image comes back as a black picture
   if (result?.has_nsfw_concepts?.[0] === true) throw new MediaError("The AI service blocked this image. Please change the prompt and try again.", "AI_BLOCKED", 422);
-  return result?.images?.[0]?.url;
+  // Background removal and upscaling return one `image`
+  return result?.images?.[0]?.url ?? result?.image?.url;
 }
 
 /** Looks at one job once. Safe to call from several places at the same time. */
