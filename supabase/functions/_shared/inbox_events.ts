@@ -4,7 +4,9 @@
 // deno-lint-ignore no-explicit-any
 export type Json = Record<string, any>;
 
-export type InboxPlatform = "facebook" | "instagram";
+/** The networks with a Facebook login. */
+export type MetaPlatform = "facebook" | "instagram";
+export type InboxPlatform = MetaPlatform | "whatsapp";
 export type InboxKind = "message" | "comment" | "mention";
 
 /** One row of the queue, before the database adds one per connected account. */
@@ -16,7 +18,8 @@ export interface QueueEvent {
 }
 
 export interface InboxItem {
-  op: "save" | "edit" | "hide" | "delete";
+  /** `status`: a delivery update of a sent WhatsApp message (save_inbox_status). */
+  op: "save" | "edit" | "hide" | "delete" | "status";
   kind: InboxKind;
   /** Messages: the other person. Comments: the first comment. Mentions: the comment or post itself. */
   thread_id: string;
@@ -35,6 +38,9 @@ export interface InboxItem {
   post_permalink?: string;
   /** Our own message id that comes back in the copy of a sent message. */
   reply_ref?: string;
+  status?: "sent" | "delivered" | "read" | "failed";
+  /** Text for the team when a message could not be delivered. */
+  error?: string;
 }
 
 export interface InboxAccount {

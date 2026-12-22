@@ -1,6 +1,7 @@
 // The social inbox (ADR-008). POST { action }:
 //   send { message_id }   a signed-in user: sends one reply that queue_inbox_reply has stored
 //   sync { account_id }   a signed-in user: reads recent messages and comments of one account
+//   templates { account_id }  a signed-in user: the approved templates of a WhatsApp number (ADR-013)
 //   work                  the cron job with x-cron-secret: replies that wait, stored events, missed events
 // Deployed with verify_jwt = false. Old messages are deleted in the database (cleanup_inbox).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -9,6 +10,7 @@ import { type InboxItem, type InboxPlatform, type QueueEvent, toItem } from "../
 import {
   MetaError, metaErrorText, readContact, readMention, readPostLink, readRecent, type ReplyClaim, replyWindowHours, sendReply,
 } from "../_shared/inbox_meta.ts";
+import { listTemplates, sendWhatsApp, whatsappItem } from "../_shared/inbox_whatsapp.ts";
 import { constantTimeEqual } from "../_shared/publisher.ts";
 import { getValidAccessToken, type SocialAccountRow } from "../_shared/tokens.ts";
 
@@ -84,7 +86,9 @@ async function deliver(db: SupabaseClient, claim: ReplyClaim): Promise<{ status:
   } catch {
     return await finish("failed", null, metaErrorText("auth", claim.platform)); // nothing was sent
   }
-  const result = await sendReply(claim, account, account.token);
+  const result = claim.platform === "whatsapp"
+    ? await sendWhatsApp(claim, account.external_id, account.token)
+    : await sendReply(claim, account, account.token);
   return result.status === "sent" ? await finish("sent", result.externalId, null) : await finish(result.status, null, result.error);
 }
 
@@ -112,7 +116,16 @@ interface EventRow {
   payload: QueueEvent["payload"];
 }
 
+/** WhatsApp gives the name with the message, so nothing has to be read afterwards. */
+async function handleWhatsApp(db: SupabaseClient, event: EventRow): Promise<void> {
+  const item = whatsappItem(event.payload, event);
+  if (!item) return;
+  if (item.op === "status") await rpc(db, "save_inbox_status", { p_account_id: event.account_id, p_item: item });
+  else await rpc(db, "save_inbox_item", { p_account_id: event.account_id, p_item: item, p_source: "webhook" });
+}
+
 async function handleEvent(db: SupabaseClient, event: EventRow, open: () => Promise<Access>): Promise<void> {
+  if (event.platform === "whatsapp") return await handleWhatsApp(db, event);
   let item: InboxItem | null = toItem(event.payload, event);
   if (!item) return;
   if (event.payload.field === "mentions") {
@@ -161,6 +174,8 @@ async function handleEvents(db: SupabaseClient, stopAt: number): Promise<{ done:
 
 // ── Sync ─────────────────────────────────────────────────────
 
+class SkipSync extends Error {}
+
 /** Null when there is no account to read now. With an id only that account. */
 async function syncNext(db: SupabaseClient, accountId: string | null, deadline: number): Promise<{ error: string | null } | null> {
   const [claim] = await rpc(db, "claim_inbox_sync", { p_account_id: accountId }) ?? [];
@@ -173,6 +188,8 @@ async function syncNext(db: SupabaseClient, accountId: string | null, deadline: 
       throw new MetaError("auth");
     });
     platform = account.platform;
+    // WhatsApp has no history to read: everything comes by webhook.
+    if (platform === "whatsapp") throw new SkipSync();
     const save = (items: InboxItem[]) => rpc(db, "save_inbox_items", { p_account_id: claim.account_id, p_items: items, p_source: "sync" });
     await readRecent({
       account,
@@ -184,6 +201,10 @@ async function syncNext(db: SupabaseClient, accountId: string | null, deadline: 
       save: async (items) => void await save(items).catch(() => save(items)),
     });
   } catch (e) {
+    if (e instanceof SkipSync) {
+      await rpc(db, "finish_inbox_sync", { p_account_id: claim.account_id, p_error: null, p_wait_minutes: 0 });
+      return { error: null };
+    }
     const kind = e instanceof MetaError ? e.kind : null;
     error = kind === "auth" || kind === "limit" || kind === "permission"
       ? metaErrorText(kind, platform)
@@ -233,6 +254,24 @@ async function sync(db: SupabaseClient, userId: string, accountId: unknown): Pro
   return json({ status: !result ? "wait" : result.error ? "failed" : "done", error: result?.error ?? null });
 }
 
+async function templates(db: SupabaseClient, userId: string, accountId: unknown): Promise<Response> {
+  if (!isUuid(accountId) || await rpc(db, "can_use_inbox", { p_user_id: userId, p_account_id: accountId }) !== true) {
+    return json({ error: "Not allowed" }, 403);
+  }
+  let account: Access;
+  try {
+    account = await openAccount(db, accountId);
+  } catch {
+    return json({ error: metaErrorText("auth", "whatsapp") }, 400);
+  }
+  if (account.platform !== "whatsapp" || !account.pageId) return json({ error: "Templates are only for WhatsApp" }, 400);
+  try {
+    return json({ templates: await listTemplates(account.token, account.pageId) });
+  } catch (e) {
+    return json({ error: metaErrorText(e instanceof MetaError ? e.kind : "unclear", "whatsapp") }, 502);
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -257,6 +296,7 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === "send") return await send(db, user.id, body.message_id);
     if (body.action === "sync") return await sync(db, user.id, body.account_id);
+    if (body.action === "templates") return await templates(db, user.id, body.account_id);
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
     console.error("[social-inbox]", messageOf(e));

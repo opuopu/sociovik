@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { SkeletonList } from '@/components/ux/skeleton';
-import { type InboxMessage, attachmentLinks, sendLabel } from '@/lib/inbox';
+import { type InboxMessage, attachmentLinks, deliveryLabel, sendLabel } from '@/lib/inbox';
 import { cn } from '@/lib/utils';
 import { MessageSquare } from 'lucide-react';
 
@@ -117,8 +117,14 @@ function Bubble({ m, resolving, onResolve }: { m: InboxMessage; resolving: boole
         </p>
         {state && (
           <div className="mt-2 space-y-2 rounded-lg bg-background p-2 text-foreground">
-            <Badge variant={TONE[state.tone]} className="max-w-full whitespace-normal">{state.text}</Badge>
-            {m.send_error && (m.send_status === 'failed' || m.send_status === 'unknown') && (
+            <div className="flex flex-wrap gap-1.5">
+              {m.is_template && <Badge variant="neutral">Template</Badge>}
+              <Badge variant={TONE[state.tone]} className="max-w-full whitespace-normal">{state.text}</Badge>
+              {m.send_status === 'sent' && deliveryLabel(m.delivery_status) && (
+                <Badge variant={m.delivery_status === 'failed' ? 'destructive' : 'info'}>{deliveryLabel(m.delivery_status)}</Badge>
+              )}
+            </div>
+            {m.send_error && (m.send_status === 'failed' || m.send_status === 'unknown' || m.delivery_status === 'failed') && (
               <p className="break-words text-xs text-muted-foreground">{m.send_error}</p>
             )}
             {state.actions.length > 0 && (

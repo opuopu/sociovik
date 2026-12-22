@@ -3,8 +3,9 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   AccessError, authorizeConnect, type ConnectRequest, disconnectAccount, findConnectTarget, optionalId, saveConnection,
 } from "../_shared/account_access.ts";
-import { encryptToken } from "../_shared/crypto.ts";
-import { metaScopes, setUpInbox } from "../_shared/inbox_meta.ts";
+import { decryptToken, encryptToken } from "../_shared/crypto.ts";
+import { MetaError, metaScopes, setUpInbox } from "../_shared/inbox_meta.ts";
+import { checkWhatsAppNumber, isMetaId, subscribeWhatsApp } from "../_shared/inbox_whatsapp.ts";
 import {
   boardOnConnect, fetchPinterestProfile, fetchTikTokProfile, listPinterestBoards, pinterestBoards, PINTEREST_SCOPE, TIKTOK_SCOPE,
 } from "../_shared/pinterest_tiktok.ts";
@@ -289,6 +290,23 @@ async function telegramCall(botToken: string, method: string, params: Record<str
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+/** User tokens of the Facebook logins this person made themselves, newest first. Never a teammate's token. */
+async function ownFacebookTokens(userId: string): Promise<string[]> {
+  const db = createClient(SUPABASE_URL, SERVICE_KEY);
+  const { data } = await db.from("social_accounts").select("access_token_encrypted")
+    .eq("platform", "facebook").eq("connection_status", "connected")
+    .or(`last_connected_by.eq.${userId},and(last_connected_by.is.null,user_id.eq.${userId})`)
+    .order("updated_at", { ascending: false }).limit(3);
+  const out: string[] = [];
+  for (const row of data ?? []) {
+    try {
+      const t = await decryptToken(row.access_token_encrypted ?? "");
+      if (t && !out.includes(t)) out.push(t);
+    } catch { /* a token that cannot be read is skipped */ }
+  }
+  return out;
+}
+
 // ── Main handler ─────────────────────────────────────────────
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
@@ -423,6 +441,9 @@ Deno.serve(async (req: Request) => {
       if (platform === "telegram") {
         return json({ mode: "token", message: "Enter your Telegram bot token and channel (@username or ID)." });
       }
+      if (platform === "whatsapp") {
+        return json({ mode: "token", message: "Enter the phone number ID and WhatsApp Business account ID from Meta." });
+      }
 
       const cfg = getPlatformConfig(platform);
       if (!cfg || !cfg.clientId) {
@@ -541,6 +562,94 @@ Deno.serve(async (req: Request) => {
       const saved = await saveConnection(db, request, existing, accountData, brandId ?? null);
 
       return json({ success: true, username: accountData.account_username, shared: saved.shared });
+    }
+
+    // ── POST /connect-whatsapp — WhatsApp Business number (ADR-013) ──
+    if (req.method === "POST" && path === "connect-whatsapp") {
+      const authHeader = req.headers.get("Authorization");
+      if (!authHeader) return json({ error: "Unauthorized" }, 401);
+
+      const { data: { user } } = await createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } }).auth.getUser();
+      if (!user) return json({ error: "Unauthorized" }, 401);
+
+      const { data: rl } = await db.rpc("check_rate_limit", { p_identifier: `user:${user.id}`, p_function_name: "connect-whatsapp", p_max_requests: 10, p_window_seconds: 60 });
+      if (rl && !rl.allowed) return json({ error: "Rate limit exceeded" }, 429);
+
+      const body = await req.json().catch(() => ({}));
+      const clean = (v: unknown) => typeof v === "string" ? v.replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, "") : "";
+      const phoneId = clean(body?.phoneNumberId);
+      const wabaId = clean(body?.businessAccountId);
+      const typed = clean(body?.accessToken);
+      if (!isMetaId(phoneId)) return json({ error: "Enter the phone number ID: digits only, from WhatsApp Manager or the app dashboard." }, 400);
+      if (!isMetaId(wabaId)) return json({ error: "Enter the WhatsApp Business account ID: digits only." }, 400);
+      if (typed && !/^[A-Za-z0-9_\-.|]{20,1000}$/.test(typed)) return json({ error: "This access token does not look right." }, 400);
+
+      const request: ConnectRequest = {
+        userId: user.id,
+        platform: "whatsapp",
+        workspaceId: optionalId(body?.workspaceId),
+        accountId: optionalId(body?.accountId),
+      };
+      await authorizeConnect(db, request);
+
+      // A typed token (a system user token) first. Without one, the token of a Facebook login of this same person.
+      const tokens: string[] = typed ? [typed] : await ownFacebookTokens(user.id);
+      if (!tokens.length) return json({ error: "Enter an access token: a system user token with the WhatsApp permissions." }, 400);
+      let token = "";
+      let number: { phone: string; name: string } | null = null;
+      let refused: MetaError["kind"] | null = null;
+      for (const t of tokens) {
+        try {
+          number = await checkWhatsAppNumber(t, wabaId, phoneId);
+          token = t;
+          break;
+        } catch (e) {
+          refused = e instanceof MetaError ? e.kind : "unclear";
+        }
+      }
+      if (!number) {
+        const why = refused === "invalid"
+          ? "This phone number ID is not in that WhatsApp Business account."
+          : typed
+          ? "Meta did not accept this token for that WhatsApp Business account. It needs whatsapp_business_management and whatsapp_business_messaging."
+          : "Your Facebook login cannot use this WhatsApp Business account. Enter a system user token instead.";
+        return json({ error: why }, 400);
+      }
+
+      let problem: string | null = null;
+      try {
+        await subscribeWhatsApp(token, wabaId);
+      } catch {
+        problem = "Messages cannot reach the inbox yet. Connect this number again.";
+      }
+
+      const now = new Date().toISOString();
+      const accountData = {
+        platform: "whatsapp",
+        external_id: phoneId,
+        account_username: number.phone,
+        account_display_name: number.name,
+        access_token: "",
+        access_token_encrypted: await encryptToken(token),
+        refresh_token: "",
+        refresh_token_encrypted: "",
+        encryption_iv: "",
+        token_expires_at: null,
+        page_id: wabaId,
+        extra_data: { phone_number_id: phoneId, business_account_id: wabaId },
+        connection_status: "connected",
+        is_active: true,
+        last_synced_at: now,
+        updated_at: now,
+      };
+      const existing = await findConnectTarget(db, request, phoneId);
+      const saved = await saveConnection(db, request, existing, accountData, typeof body?.brandId === "string" ? body.brandId : null);
+      const { error: setupErr } = await db.rpc("save_inbox_setup", {
+        p_account_id: saved.id, p_enabled: !problem, p_missing: [], p_window_hours: 24, p_error: problem,
+      });
+      if (setupErr) console.error("[connect-whatsapp] inbox setup was not saved for account", saved.id);
+
+      return json({ success: true, username: number.phone, shared: saved.shared, warning: problem });
     }
 
     // ── POST /pinterest-boards — list boards, or save one ────

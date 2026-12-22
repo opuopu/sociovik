@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import {
-  type Cursor, type InboxAccount, type InboxConversation, type InboxFilters, type InboxMessage,
-  filtersToJson, isMissingFunction,
+  type Cursor, type InboxAccount, type InboxConversation, type InboxFilters, type InboxMessage, type WaTemplate,
+  filtersToJson, isMissingFunction, templateChoice,
 } from '@/lib/inbox';
 
 // Every call goes through a database function of ADR-008. There is no direct table write here.
@@ -53,6 +53,31 @@ export async function queueReply(id: string, requestId: string, content: string,
     p_conversation_id: id, p_request_id: requestId, p_content: content, p_reply_to: replyTo,
   });
   return error ? fail(error) : ok(data as string);
+}
+
+/** A WhatsApp template (ADR-013). The server checks it and the rights again; the same request id gives the same message. */
+export async function queueTemplate(
+  id: string, requestId: string, choice: ReturnType<typeof templateChoice>, preview: string,
+): Promise<Result<string>> {
+  const { data, error } = await supabase.rpc('queue_inbox_template', {
+    p_conversation_id: id, p_request_id: requestId, p_template: choice, p_preview: preview,
+  });
+  return error ? fail(error) : ok(data as string);
+}
+
+/** The approved templates of a WhatsApp number, read from Meta by the edge function. */
+export async function listTemplates(accountId: string): Promise<Result<WaTemplate[]>> {
+  const { data, error } = await supabase.functions.invoke('social-inbox', { body: { action: 'templates', account_id: accountId } });
+  if (error) {
+    // The function answers with a short text for the person; read it when there is one.
+    let message = error.message;
+    try {
+      const body = await (error as { context?: Response }).context?.json();
+      if (typeof body?.error === 'string') message = body.error;
+    } catch { /* keep the general text */ }
+    return { data: null, error: message || 'Could not load the templates', missing: false };
+  }
+  return ok(((data as { templates?: WaTemplate[] })?.templates ?? []) as WaTemplate[]);
 }
 
 export async function resolveReply(messageId: string, action: 'retry' | 'mark_sent'): Promise<string | null> {

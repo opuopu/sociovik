@@ -1,8 +1,9 @@
 // Everything the inbox asks from Meta's Graph API (ADR-008): permissions and webhook subscription of a
 // Page, sending a reply, reading names and links, and reading recent messages and comments.
+// WhatsApp has its own requests in inbox_whatsapp.ts (ADR-013); the error rules here cover it too.
 // Tokens travel in a header, and no error text or URL of the network is ever logged or stored.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { type InboxAccount, type InboxItem, type InboxPlatform, isOwnInstagram, type Json, NOT_SHOWN, toIso } from "./inbox_events.ts";
+import { type InboxAccount, type InboxItem, type InboxPlatform, isOwnInstagram, type Json, type MetaPlatform, NOT_SHOWN, toIso } from "./inbox_events.ts";
 import { META_GRAPH_URL, META_SCOPES } from "./tokens.ts";
 
 // ── Requests ─────────────────────────────────────────────────
@@ -23,11 +24,14 @@ export class MetaError extends Error {
 export function classifyMetaError(status: number, body: Json | null): MetaErrorKind {
   const code = Number(body?.error?.code);
   const sub = Number(body?.error?.error_subcode);
-  if ([4, 17, 32, 368, 613, 80001, 80002, 80006].includes(code) || status === 429) return "limit";
+  // 130429, 131048 and 131056 are the limits of WhatsApp.
+  if ([4, 17, 32, 368, 613, 80001, 80002, 80006, 80007, 130429, 131048, 131056].includes(code) || status === 429) return "limit";
   if (!body?.error || status >= 500 || code === 1 || code === 2) return "unclear";
   if (code === 190 || code === 102 || status === 401) return "auth";
-  if ([2018278, 2534022, 2018065].includes(sub)) return "window";
-  if (code === 551 || [1545041, 2018108].includes(sub)) return "unavailable";
+  // 131047: WhatsApp, more than 24 hours since the customer's last message.
+  if ([2018278, 2534022, 2018065].includes(sub) || code === 131047) return "window";
+  // 131026: WhatsApp, the number cannot receive the message.
+  if (code === 551 || code === 131026 || [1545041, 2018108].includes(sub)) return "unavailable";
   if ([2018300, 2018321, 2534037].includes(sub)) return "control";
   if (code === 10 || (code >= 200 && code <= 299)) return "permission";
   return "invalid";
@@ -55,7 +59,7 @@ export async function graph(token: string, path: string, params: Record<string, 
   return answer;
 }
 
-const NETWORK = { facebook: "Facebook", instagram: "Instagram" } as const;
+const NETWORK = { facebook: "Facebook", instagram: "Instagram", whatsapp: "WhatsApp" } as const;
 
 /** A short text for the person who uses the inbox. */
 export function metaErrorText(kind: MetaErrorKind, platform: InboxPlatform): string {
@@ -64,7 +68,9 @@ export function metaErrorText(kind: MetaErrorKind, platform: InboxPlatform): str
     case "limit": return `${network} takes no more requests now. Try again later.`;
     case "auth": return "The connection has expired. Connect this account again.";
     case "permission": return `${network} did not allow this. Connect this account again and accept all permissions.`;
-    case "window": return `The time to reply here is over. Reply on ${network} instead.`;
+    case "window": return platform === "whatsapp"
+      ? "The 24-hour window is closed. Send an approved template instead."
+      : `The time to reply here is over. Reply on ${network} instead.`;
     case "unavailable": return "This person cannot receive messages right now.";
     case "control": return `Another app is answering this conversation. Reply on ${network} instead.`;
     case "invalid": return `${network} did not accept this reply.`;
@@ -74,7 +80,7 @@ export function metaErrorText(kind: MetaErrorKind, platform: InboxPlatform): str
 
 // ── Setup of an account ──────────────────────────────────────
 
-const EXTRA_SCOPES: Record<InboxPlatform, string[]> = {
+const EXTRA_SCOPES: Record<MetaPlatform, string[]> = {
   facebook: ["pages_messaging", "pages_manage_metadata", "pages_manage_engagement"],
   instagram: ["instagram_manage_messages", "instagram_manage_comments", "pages_manage_metadata"],
 };
@@ -83,14 +89,19 @@ export const inboxIsOn = () => Deno.env.get("META_INBOX_ENABLED") === "true";
 /** 7 days only when Meta has approved the Human Agent feature for the app. */
 export const replyWindowHours = () => Deno.env.get("META_HUMAN_AGENT_ENABLED") === "true" ? 168 : 24;
 
+/** The Facebook login also asks for WhatsApp, so its token can connect a WhatsApp number (ADR-013). Needs app approval first. */
+export const WHATSAPP_SCOPES = ["whatsapp_business_management", "whatsapp_business_messaging"];
+const whatsappLoginIsOn = () => Deno.env.get("META_WHATSAPP_LOGIN_ENABLED") === "true";
+
 /** Login permissions. Asking for one that the app does not have breaks connecting for everybody, so the inbox ones wait for the switch. */
-export function metaScopes(platform: InboxPlatform): string {
-  return inboxIsOn() ? [META_SCOPES[platform], ...EXTRA_SCOPES[platform]].join(",") : META_SCOPES[platform];
+export function metaScopes(platform: MetaPlatform): string {
+  const extra = [...(inboxIsOn() ? EXTRA_SCOPES[platform] : []), ...(platform === "facebook" && whatsappLoginIsOn() ? WHATSAPP_SCOPES : [])];
+  return [META_SCOPES[platform], ...extra].join(",");
 }
 
 interface NewConnection {
   accountId: string;
-  platform: InboxPlatform;
+  platform: MetaPlatform;
   /** The Page itself, or the Page that the Instagram account is linked to. */
   pageId: string;
   userToken: string;
@@ -158,6 +169,10 @@ export interface ReplyClaim {
   thread_id: string;
   post_id: string | null;
   human_agent: boolean;
+  /** WhatsApp only: an approved template in place of the text. */
+  template?: { name: string; language: string; named: boolean; params: { name: string; text: string }[] } | null;
+  /** WhatsApp only: the last message of the customer, for the 24 hours. */
+  last_inbound_at?: string | null;
 }
 
 export type SendResult = { status: "sent"; externalId: string } | { status: "failed" | "unknown"; error: string };
