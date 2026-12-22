@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import localFont from 'next/font/local';
 import { cn } from '@/lib/utils';
 
 // The wordmark files are 613 x 139 units, so the width follows the height.
@@ -31,6 +32,29 @@ export function Logo({ href, tone = 'default', size = 'md', className }: LogoPro
     </Link>
   ) : (
     <span className={classes}>{content}</span>
+  );
+}
+
+const manrope = localFont({
+  src: '../../app/fonts/Manrope-Regular.ttf',
+  weight: '400',
+  display: 'swap',
+});
+
+/** White V plus the word "SocioVik", for the dark dashboard sidebar. */
+export function DashboardLogo({ className }: { className?: string }) {
+  return (
+    <Link
+      href="/dashboard"
+      aria-label="SocioVik dashboard"
+      className={cn(
+        'inline-flex items-center gap-2.5 rounded-lg text-sidebar-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-foreground',
+        className
+      )}
+    >
+      <Image src="/brand/sociovik-v-white.svg" alt="" width={28} height={28} className="h-7 w-7 shrink-0" priority unoptimized />
+      <span className={cn(manrope.className, 'text-xl font-normal leading-none text-white')}>SocioVik</span>
+    </Link>
   );
 }
 

@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { PLAN_CONFIG } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
-import { Logo } from '@/components/ux/logo';
+import { DashboardLogo } from '@/components/ux/logo';
 import { Collapse } from '@/components/ux/collapse';
 import { SlidingIndicator } from '@/components/ux/sliding-indicator';
 import { PlanBadge } from '@/components/ux/plan-badge';
@@ -113,7 +113,7 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
     <div className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground">
       {/* Logo */}
       <div className="flex h-14 flex-shrink-0 items-center justify-between pl-5 pr-3">
-        <Logo href="/" tone="light" />
+        <DashboardLogo />
         <button type="button" onClick={onClose} className={iconButtonOnDark} aria-label="Close menu">
           <X className="h-5 w-5" aria-hidden="true" />
         </button>

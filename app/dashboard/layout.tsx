@@ -34,7 +34,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-screen bg-muted" role="status" aria-label="Loading">
         {/* Same footprint as the real shell, so nothing jumps when it appears */}
-        <div className="hidden w-24 flex-shrink-0 bg-sidebar lg:block" />
+        <div className="hidden w-60 flex-shrink-0 bg-sidebar lg:block" />
         <div className="min-w-0 flex-1">
           <div className="h-14 border-b border-border bg-background" />
           <PageContainer>
