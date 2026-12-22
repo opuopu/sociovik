@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { publishRefusal } from "./account_access.ts";
 import { decryptToken } from "./crypto.ts";
+import { altTextFor, videoThumbnailFor } from "./post_options.ts";
 import { getValidAccessToken, META_GRAPH_URL, ReconnectRequiredError } from "./tokens.ts";
 
 // ── Status contract ──────────────────────────────────────────
@@ -441,6 +442,22 @@ async function uploadXChunked(c: PublishContext, m: MediaItem, category: "tweet_
   return id;
 }
 
+/** Alt text is optional: when X refuses it, the post still goes out without it. */
+async function setXAltText(c: PublishContext, mediaId: string, text: string): Promise<void> {
+  if (!text) return;
+  try {
+    const res = await prepFetch(c, "https://api.x.com/2/media/metadata", jsonInit(
+      { id: mediaId, metadata: { alt_text: { text } } },
+      { Authorization: `Bearer ${c.token}` },
+    ));
+    if (!res.ok) console.warn("[publisher] X alt text refused:", res.status);
+    await res.body?.cancel();
+  } catch (e) {
+    if (e instanceof PublishError) throw e; // out of time
+    console.warn("[publisher] X alt text not sent");
+  }
+}
+
 async function publishMediaToTwitter(c: PublishContext, media: MediaItem[]): Promise<PlatformResult> {
   refuseMixed("X", media);
   const isGif = (m: MediaItem) => m.type === "image/gif";
@@ -457,6 +474,7 @@ async function publishMediaToTwitter(c: PublishContext, media: MediaItem[]): Pro
       ? await uploadXChunked(c, m, "tweet_gif")
       : await uploadXImage(c, m);
     if (!id) throw new PublishError("X did not return a media id. Nothing was posted.", true);
+    if (m.kind === "image") await setXAltText(c, id, altTextFor("twitter", c.post, m.url));
     ids.push(id);
   }
   const body: Row = { media: { media_ids: ids } };
@@ -501,7 +519,13 @@ async function publishFacebookVideo(c: PublishContext, pageId: string, token: st
 async function publishFacebookPhotos(c: PublishContext, pageId: string, token: string): Promise<PlatformResult> {
   const photoIds: string[] = [];
   for (const url of c.mediaUrls) {
-    const res = await prepFetch(c, `${META_GRAPH_URL}/${pageId}/photos`, jsonInit({ url, published: false, access_token: token }));
+    const alt = altTextFor("facebook", c.post, url);
+    const res = await prepFetch(c, `${META_GRAPH_URL}/${pageId}/photos`, jsonInit({
+      url,
+      published: false,
+      ...(alt ? { alt_text_custom: alt } : {}),
+      access_token: token,
+    }));
     const data = await readJson(res);
     if (!res.ok) throw httpError("facebook", res.status, data, "Facebook photo upload failed");
     if (!data.id) throw new PublishError("Facebook did not return a photo id. Nothing was posted.", true);
@@ -528,9 +552,11 @@ async function publishToFacebook(c: PublishContext, media: MediaItem[]): Promise
   if (media.length > 1) return await publishFacebookPhotos(c, pageId, token);
 
   if (c.mediaUrls.length > 0) {
+    const alt = altTextFor("facebook", c.post, c.mediaUrls[0]);
     const res = await postFinalJson(c, `${META_GRAPH_URL}/${pageId}/photos`, {
       url: c.mediaUrls[0],
       message: c.content,
+      ...(alt ? { alt_text_custom: alt } : {}),
       access_token: token,
     });
     const data = await readJson(res);
@@ -554,16 +580,23 @@ async function createInstagramContainer(c: PublishContext, igId: string, token: 
   return String(data.id ?? "");
 }
 
+function igAlt(c: PublishContext, url: string): Row {
+  const alt = altTextFor("instagram", c.post, url);
+  return alt ? { alt_text: alt } : {};
+}
+
 /** One video as a reel, or 2 to 10 items as a carousel. */
 async function publishInstagramMedia(c: PublishContext, igId: string, token: string, media: MediaItem[]): Promise<PlatformResult> {
   const until = timeLimit(c);
   let creationId: string;
   if (media.length === 1) {
+    const cover = videoThumbnailFor("instagram", c.post);
     creationId = await createInstagramContainer(c, igId, token, {
       media_type: "REELS",
       video_url: media[0].url,
       caption: c.content,
       share_to_feed: true,
+      ...(cover ? { cover_url: cover } : {}),
     });
     await waitForInstagramContainer(creationId, token, { what: "video", until });
   } else {
@@ -571,7 +604,7 @@ async function publishInstagramMedia(c: PublishContext, igId: string, token: str
     for (const m of media) {
       children.push(
         await createInstagramContainer(c, igId, token, {
-          ...(m.kind === "video" ? { media_type: "VIDEO", video_url: m.url } : { image_url: m.url }),
+          ...(m.kind === "video" ? { media_type: "VIDEO", video_url: m.url } : { image_url: m.url, ...igAlt(c, m.url) }),
           is_carousel_item: true,
         }),
       );
@@ -608,6 +641,7 @@ async function publishToInstagram(c: PublishContext, media: MediaItem[]): Promis
   const cRes = await postJson(`${META_GRAPH_URL}/${igId}/media`, {
     image_url: c.mediaUrls[0],
     caption: c.content,
+    ...igAlt(c, c.mediaUrls[0]),
     access_token: token,
   });
   const container = await readJson(cRes);
@@ -810,8 +844,11 @@ async function publishToLinkedIn(c: PublishContext, media: MediaItem[]): Promise
       const title = String(c.post.title ?? "").trim();
       body.content = { media: { ...(title ? { title } : {}), id: await uploadLinkedInVideo(c, author, media[0].url) } };
     } else {
-      const images: { id: string }[] = [];
-      for (const m of media) images.push({ id: await uploadLinkedInImage(c, author, m.url) });
+      const images: { id: string; altText?: string }[] = [];
+      for (const m of media) {
+        const alt = altTextFor("linkedin", c.post, m.url);
+        images.push({ id: await uploadLinkedInImage(c, author, m.url), ...(alt ? { altText: alt } : {}) });
+      }
       body.content = { multiImage: { images } };
     }
     const { res, data } = await finalPost(
@@ -826,7 +863,8 @@ async function publishToLinkedIn(c: PublishContext, media: MediaItem[]): Promise
   }
 
   if (c.mediaUrls.length > 0) {
-    body.content = { media: { id: await uploadLinkedInImage(c, author, c.mediaUrls[0]) } };
+    const alt = altTextFor("linkedin", c.post, c.mediaUrls[0]);
+    body.content = { media: { id: await uploadLinkedInImage(c, author, c.mediaUrls[0]), ...(alt ? { altText: alt } : {}) } };
   } else if (c.linkUrl) {
     // The Posts API does not scrape links, so the article title is set here.
     let title = String(c.post.title ?? "").trim();
@@ -929,6 +967,7 @@ async function publishToPinterest(c: PublishContext, media: MediaItem[]): Promis
     description: c.content,
     link: c.linkUrl || undefined,
     media_source: { source_type: "image_url", url: c.mediaUrls[0] },
+    alt_text: altTextFor("pinterest", c.post, c.mediaUrls[0]) || undefined,
     board_id: boardId,
   }, { Authorization: `Bearer ${c.token}` });
   const data = await readJson(res);

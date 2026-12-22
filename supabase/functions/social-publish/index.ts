@@ -5,6 +5,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { publishRefusal } from "../_shared/account_access.ts";
 import { blockUnsafeRetry, MAY_BE_LIVE, publishPost, type PublishResult } from "../_shared/publisher.ts";
+import { afterPublish } from "../_shared/after_publish.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -122,9 +123,11 @@ Deno.serve(async (req: Request) => {
         last_retry_at: now,
         metadata,
       };
-    await admin.from("publishing_posts").update(update).eq("id", postId).eq("status", "publishing");
+    const { data: recorded } = await admin.from("publishing_posts").update(update)
+      .eq("id", postId).eq("status", "publishing").select("id").maybeSingle();
 
     if (result.ok) {
+      if (recorded) await afterPublish(admin, postId, { deadline: Date.now() + 60_000 });
       return json({
         success: true,
         postId,

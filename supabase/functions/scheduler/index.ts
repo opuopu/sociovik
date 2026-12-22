@@ -18,6 +18,7 @@ import {
   publishPost,
   type PublishResult,
 } from "../_shared/publisher.ts";
+import { afterPublish } from "../_shared/after_publish.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -30,6 +31,8 @@ const MAX_POSTS_PER_RUN = 10;
 const CONCURRENCY = 2;
 const CLAIM_WINDOW_MS = 20_000;
 const MEDIA_DEADLINE_MS = 110_000;
+// No first comment or thumbnail request starts after this point of the run.
+const AFTER_PUBLISH_DEADLINE_MS = 140_000;
 
 interface ClaimedJob {
   job_id: string;
@@ -191,6 +194,10 @@ Deno.serve(async (req: Request) => {
 
     // 'failed' comes back only from the call that recorded it, so the owner is told once.
     if (state === "failed") await notifyOwner(admin, job.job_post_id, result.error ?? "Publish failed");
+    // 'published' also comes back only once. The next occurrence, the first comment and the thumbnail never change it.
+    if (state === "published") {
+      await afterPublish(admin, job.job_post_id, { deadline: startedAt + AFTER_PUBLISH_DEADLINE_MS });
+    }
   };
 
   try {
