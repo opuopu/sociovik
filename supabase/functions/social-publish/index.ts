@@ -4,6 +4,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { publishRefusal } from "../_shared/account_access.ts";
+import { isPostAccountPaused, PAUSED_MESSAGE } from "../_shared/account_pause.ts";
 import { blockUnsafeRetry, MAY_BE_LIVE, publishPost, type PublishResult } from "../_shared/publisher.ts";
 import { afterPublish } from "../_shared/after_publish.ts";
 
@@ -68,6 +69,8 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
     if (!post) return json({ error: "Post not found" }, 404);
     if (post.status === "published") return json({ error: "Post is already published" }, 409);
+
+    if (await isPostAccountPaused(admin, postId)) return json({ error: PAUSED_MESSAGE }, 409);
 
     // Atomic claim: blocks double clicks and posts the scheduler owns.
     const { data: claimed, error: claimErr } = await admin.rpc("begin_publish_now", {

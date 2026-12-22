@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { PLATFORM_META } from '@/lib/social';
 import {
   listWorkspaceAccounts, listAllWorkspaceAccounts, shareAccounts, unshareAccounts, removeAccounts,
+  getAccountPauseInfo, setAccountPaused, type AccountPauseInfo,
   type WorkspaceAccount, type AccountFilter,
 } from '@/lib/team-access';
 import { saveAccountGroup, type AccountGroup } from '@/lib/account-groups';
@@ -31,7 +32,7 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { useToast } from '@/hooks/use-toast';
 import {
   Globe, Search, RefreshCw, ExternalLink, XCircle, Lock, Users, Download, FolderPlus, ChevronLeft, ChevronRight,
-  AlertCircle,
+  AlertCircle, Play, Pause,
 } from 'lucide-react';
 
 const STATUS_UI: Record<string, { label: string; variant: 'success' | 'warning' | 'destructive' | 'neutral' }> = {
@@ -92,6 +93,9 @@ export function WorkspaceAccounts({
 
   const [selected, setSelected] = useState<Map<string, WorkspaceAccount>>(new Map());
   const [selectingAll, setSelectingAll] = useState(false);
+  const [pauseInfo, setPauseInfo] = useState<Map<string, AccountPauseInfo>>(new Map());
+  const [playTarget, setPlayTarget] = useState<WorkspaceAccount | null>(null);
+  const [pausing, setPausing] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ kind: BulkAction; accounts: WorkspaceAccount[] } | null>(null);
   const [targetGroup, setTargetGroup] = useState('');
   const [working, setWorking] = useState<{ done: number; of: number } | null>(null);
@@ -132,6 +136,28 @@ export function WorkspaceAccounts({
       .catch((e: any) => { if (id === requestId.current) setError(e?.message ?? 'Request failed'); })
       .finally(() => { if (id === requestId.current) setLoading(false); });
   }, [workspaceId, filter, page, reloadKey]);
+
+  // Pause state of the accounts on this page.
+  useEffect(() => {
+    let live = true;
+    getAccountPauseInfo(rows.map((r) => r.id)).then((m) => { if (live) setPauseInfo(m); }).catch(() => {});
+    return () => { live = false; };
+  }, [rows]);
+
+  const isPaused = (a: WorkspaceAccount) => pauseInfo.get(a.id)?.posting_paused === true;
+
+  const changePause = async (a: WorkspaceAccount, paused: boolean) => {
+    setPausing(a.id);
+    const err = await setAccountPaused(a.id, paused);
+    setPausing(null);
+    setPlayTarget(null);
+    if (err) {
+      toast({ title: paused ? 'Could not pause posting' : 'Could not resume posting', description: err, variant: 'destructive' });
+      return;
+    }
+    toast({ title: paused ? 'Posting paused' : 'Posting resumed', description: paused ? 'Scheduled posts stay scheduled until you press Play.' : undefined, variant: 'success' });
+    setPauseInfo(await getAccountPauseInfo(rows.map((r) => r.id)));
+  };
 
   // Counts for the empty state and the reconnection notice.
   useEffect(() => {
@@ -309,6 +335,7 @@ export function WorkspaceAccounts({
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-medium text-foreground">{accountName(a)}</span>
           {!a.is_shared && <Badge variant="neutral" className="shrink-0 gap-1"><Lock className="h-3 w-3" aria-hidden="true" />Private</Badge>}
+          {isPaused(a) && <Badge variant="warning" className="shrink-0 gap-1"><Pause className="h-3 w-3" aria-hidden="true" />Paused</Badge>}
         </div>
         {a.username && <p className="truncate text-sm text-muted-foreground">@{a.username.replace(/^@+/, '')}</p>}
       </div>
@@ -337,6 +364,14 @@ export function WorkspaceAccounts({
       {a.is_mine && a.is_shared && (
         <Button variant="outline" size="sm" onClick={() => open('private', [a])} aria-label={`Make ${accountName(a)} private`}>
           Make private
+        </Button>
+      )}
+      {a.can_manage && (
+        <Button variant="ghost" size="sm" className="gap-1.5" pending={pausing === a.id} disabled={!!pausing}
+          onClick={() => (isPaused(a) ? setPlayTarget(a) : changePause(a, true))}
+          title={isPaused(a) ? 'Resume posting' : 'Pause posting'}
+          aria-label={isPaused(a) ? `Resume posting for ${accountName(a)}` : `Pause posting for ${accountName(a)}`}>
+          {isPaused(a) ? <><Play className="h-4 w-4" aria-hidden="true" />Play</> : <><Pause className="h-4 w-4" aria-hidden="true" />Pause</>}
         </Button>
       )}
       {a.can_manage && (
@@ -576,6 +611,29 @@ export function WorkspaceAccounts({
           </div>
         )}
       </div>
+
+      {/* Play confirmation */}
+      <AlertDialog open={!!playTarget} onOpenChange={(o) => { if (!o && !pausing) setPlayTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Resume posting for {playTarget ? accountName(playTarget) : ''}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {(() => {
+                const overdue = playTarget ? pauseInfo.get(playTarget.id)?.overdue_count ?? 0 : 0;
+                return overdue > 0
+                  ? `${plural(overdue, 'overdue post')} will go out at the next run, within about a minute.`
+                  : 'No posts are overdue. New posts go out at their scheduled time.';
+              })()}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={!!pausing}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); if (playTarget) changePause(playTarget, false); }} disabled={!!pausing}>
+              {pausing ? 'Working' : 'Play'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Confirm dialog */}
       <AlertDialog open={!!confirm} onOpenChange={(o) => { if (!o && !working) setConfirm(null); }}>

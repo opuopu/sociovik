@@ -19,6 +19,7 @@ import {
   type PublishResult,
 } from "../_shared/publisher.ts";
 import { afterPublish } from "../_shared/after_publish.ts";
+import { releaseIfPaused } from "../_shared/account_pause.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -133,6 +134,8 @@ Deno.serve(async (req: Request) => {
   const processOne = async (job: ClaimedJob) => {
     let result: PublishResult;
     let marked = false;
+    // The account was paused after this post was claimed: nothing is sent, the post stays scheduled.
+    if (await releaseIfPaused(admin, job.job_id, job.job_post_id)) return;
     const { data: row, error: rowErr } = await admin
       .from("publishing_queue").select("final_call_at").eq("id", job.job_id).maybeSingle();
     if (rowErr || !row) {
