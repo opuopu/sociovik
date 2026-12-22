@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { safeReturnPath } from '@/lib/safe-return-path';
+import { isPaidPlan, PLAN_NAMES, TRIAL_NOTE, type PaidPlan } from '@/lib/pricing';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,9 +24,14 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [nextPath, setNextPath] = useState<string | null>(null);
+  // Plan picked on the pricing page; the trial uses its limits. The server falls back to Essential.
+  const [trialPlan, setTrialPlan] = useState<PaidPlan | null>(null);
 
   useEffect(() => {
-    setNextPath(safeReturnPath(new URLSearchParams(window.location.search).get('next')));
+    const params = new URLSearchParams(window.location.search);
+    setNextPath(safeReturnPath(params.get('next')));
+    const plan = params.get('plan');
+    setTrialPlan(isPaidPlan(plan) ? plan : null);
   }, []);
 
   const nextQuery = nextPath ? `?next=${encodeURIComponent(nextPath)}` : '';
@@ -44,7 +50,7 @@ export default function SignupPage() {
         email,
         password,
         options: {
-          data: { full_name: fullName },
+          data: { full_name: fullName, ...(trialPlan ? { trial_plan: trialPlan } : {}) },
           ...(nextPath ? { emailRedirectTo: `${window.location.origin}${nextPath}` } : {}),
         },
       });
@@ -96,7 +102,7 @@ export default function SignupPage() {
     <AuthShell
       photo="signup"
       title="Create your account"
-      description="Start with 150 free tokens daily"
+      description={trialPlan ? `Try ${PLAN_NAMES[trialPlan]} free for 14 days. No credit card required.` : TRIAL_NOTE}
       footer={
         <p>
           Already have an account?{' '}

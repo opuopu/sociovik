@@ -40,7 +40,7 @@ const faqs = [
   { q: 'How do I track social media performance?', a: 'Open analytics, choose a date range and filter by platform. Compare similar posts over the same period. Check failed posts separately so a publishing issue doesn’t skew your conclusions.' },
 ];
 
-const TRIAL_NOTE = '14-day free trial · Credit card required · Paid plans renew automatically.';
+const TRIAL_NOTE = '14-day free trial · No credit card required · Prices + 18% GST';
 
 export function HomeView() {
   return (

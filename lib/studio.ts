@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { isPlanRequiredError, PLAN_REQUIRED_TEXT } from './pricing';
 
 // ── Studio Types ──────────────────────────────────────────────
 export type StudioType = 'agent' | 'image' | 'video' | 'audio';
@@ -220,6 +221,7 @@ export async function studioGenerate(options: StudioGenerateOptions): Promise<St
   }
 
   const data = await res.json().catch(() => ({ error: 'Parse error' }));
+  if (!res.ok && isPlanRequiredError(data)) return { success: false, error: PLAN_REQUIRED_TEXT, code: 'PLAN_REQUIRED' };
   if (!res.ok) return { success: false, error: data?.error ?? `HTTP ${res.status}`, code: data?.code };
   return data;
 }

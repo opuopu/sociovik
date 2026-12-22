@@ -100,7 +100,7 @@ export default function AdminWorkspacesPage() {
         <StatCard label="Total workspaces" value={loadError ? '–' : workspaces.length} tone="primary" loading={loading} />
         <StatCard label="Free workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'free').length} loading={loading} />
         <StatCard label="Essential workspaces" value={loadError ? '–' : workspaces.filter((w) => w.plan === 'essential').length} tone="info" loading={loading} />
-        <StatCard label="Premium+ Workspaces" value={loadError ? '–' : workspaces.filter((w) => ['premium','ultimate'].includes(w.plan)).length} tone="success" loading={loading} />
+        <StatCard label="Professional+ workspaces" value={loadError ? '–' : workspaces.filter((w) => ['premium','ultimate'].includes(w.plan)).length} tone="success" loading={loading} />
       </StatGrid>
 
       <div className="mb-6">

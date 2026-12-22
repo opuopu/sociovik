@@ -33,6 +33,8 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
+import { ToastAction } from '@/components/ui/toast';
+import { isLockedPublishMessage, LOCKED_TITLE } from '@/lib/pricing';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { EmptyState, ErrorState } from '@/components/ux/states';
@@ -376,6 +378,17 @@ function Composer() {
       if (match) { setSelectedAccounts([match.id]); setPreviewPlatform(match.platform); }
     })();
   }, [user, workspace, accounts]);
+
+  // "Use in post" from the media studio passes one file made by the studio. Only files in our own
+  // media bucket are accepted.
+  const studioMediaLoaded = useRef(false);
+  useEffect(() => {
+    if (studioMediaLoaded.current) return;
+    studioMediaLoaded.current = true;
+    const media = new URLSearchParams(window.location.search).get('media');
+    const base = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/post-media/`;
+    if (media && media.startsWith(base)) setMediaUrls([media]);
+  }, []);
 
   // "Edit" on the Drafts page opens a saved post. Only the user's own drafts load, and saving
   // updates that row instead of adding a second one.
@@ -723,7 +736,15 @@ function Composer() {
         : { title: `${when} (${succeeded.length} account${succeeded.length !== 1 ? 's' : ''})`, description: note ?? undefined, variant: 'success' });
     }
     if (failures.length > 0) {
-      if (succeeded.length === 0) toast({ title: `${failures.length} failed`, description: failures.join('; '), variant: 'destructive' });
+      if (succeeded.length === 0 && failures.some(isLockedPublishMessage)) {
+        // The workspace has no plan after its free trial (ADR-014).
+        toast({
+          title: LOCKED_TITLE,
+          description: 'Choose a plan to publish again. Nothing was published.',
+          variant: 'destructive',
+          action: <ToastAction altText="Choose a plan" onClick={() => { window.location.href = '/billing'; }}>Choose a plan</ToastAction>,
+        });
+      } else if (succeeded.length === 0) toast({ title: `${failures.length} failed`, description: failures.join('; '), variant: 'destructive' });
       setSelectedAccounts((prev) => prev.filter((id) => !succeeded.includes(id)));
     } else if (succeeded.length > 0) {
       setContent('');

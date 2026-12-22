@@ -138,3 +138,15 @@ Deno.test("free admin tests never touch credits", async () => {
   assert(!(await withCredits(rpc, "u1", 0, () => Promise.reject(new Error("x")))).ok);
   assertEquals(state.calls, []);
 });
+
+Deno.test("a locked account is told to choose a plan and nothing runs", async () => {
+  let ran = false;
+  const rpc = () => Promise.resolve({ data: { success: false, error: "plan_required" }, error: null });
+  const result = await withCredits(rpc, "u1", 50, () => {
+    ran = true;
+    return Promise.resolve("ok");
+  });
+  assert(!result.ok && result.stage === "reserve");
+  assertEquals([result.status, result.code], [402, "PLAN_REQUIRED"]);
+  assertEquals(ran, false);
+});

@@ -25,6 +25,10 @@ export interface UserProfile {
   is_admin: boolean;
   automation_enabled: boolean;
   simultaneous_generations: number;
+  /** End of the 14-day free trial (ADR-014). */
+  trial_ends_at: string | null;
+  /** Plan whose limits apply during the trial. */
+  trial_plan: 'essential' | 'premium' | 'ultimate' | null;
   created_at: string;
   updated_at: string;
 }
@@ -38,7 +42,7 @@ export interface Subscription {
   status: 'active' | 'cancelled' | 'paused' | 'expired' | 'pending';
   amount: number;
   currency: string;
-  billing_cycle: string;
+  billing_cycle: 'monthly' | 'yearly' | string;
   current_period_start: string;
   current_period_end: string | null;
   cancelled_at: string | null;
@@ -46,120 +50,51 @@ export interface Subscription {
   updated_at: string;
 }
 
+/**
+ * Plans as shown in the app (ADR-014). Prices are before GST, in paise; the server charges
+ * from PLAN_BASE_PRICES and the pricing page reads plan_limits. `free` means no paid plan:
+ * the user is in the 14-day trial or locked.
+ */
 export const PLAN_CONFIG: Record<Plan, {
   name: string;
-  priceUSD: number;
-  priceINR: number;
-  price: number; // in paise
+  /** Monthly price before GST, in paise. */
+  price: number;
+  /** Yearly bill before GST, in paise. */
+  yearlyPrice: number;
   tokenBank: number;
-  dailyTokens: number;
   monthlyTokens: number;
-  simultaneousGenerations: number;
-  queueLimit: number;
-  privateCreations: boolean;
-  unlimitedCollections: boolean;
-  personalAIModels: number;
-  topUpEnabled: boolean;
-  relaxedImageGen: boolean;
-  relaxedVideoGen: boolean;
   features: string[];
-  razorpayPlanId?: string;
 }> = {
   free: {
-    name: 'Free',
-    priceUSD: 0,
-    priceINR: 0,
+    name: 'Free trial',
     price: 0,
-    tokenBank: 150,
-    dailyTokens: 150,
+    yearlyPrice: 0,
+    tokenBank: 1000,
     monthlyTokens: 0,
-    simultaneousGenerations: 1,
-    queueLimit: 1,
-    privateCreations: false,
-    unlimitedCollections: false,
-    personalAIModels: 0,
-    topUpEnabled: false,
-    relaxedImageGen: false,
-    relaxedVideoGen: false,
-    features: [
-      '150 Fast Tokens per day',
-      'Token Bank: 150',
-      'Public creations',
-      'Presets enabled',
-      'Basic quality',
-      '1 personal collection',
-    ],
+    features: ['14-day free trial', '1,000 AI tokens during the trial'],
   },
   essential: {
     name: 'Essential',
-    priceUSD: 12,
-    priceINR: 999,
-    price: 99900,
-    tokenBank: 25500,
-    dailyTokens: 0,
-    monthlyTokens: 8500,
-    simultaneousGenerations: 2,
-    queueLimit: 5,
-    privateCreations: true,
-    unlimitedCollections: true,
-    personalAIModels: 10,
-    topUpEnabled: true,
-    relaxedImageGen: false,
-    relaxedVideoGen: false,
-    features: [
-      '8,500 Fast Tokens/month',
-      'Token Bank: 25,500',
-      'Private creations',
-      'Enhanced quality',
-      'Unlimited collections',
-    ],
+    price: 159900,
+    yearlyPrice: 1534800,
+    tokenBank: 30000,
+    monthlyTokens: 10000,
+    features: ['10 social accounts', '1 team member', '2 workspaces', '10,000 AI tokens a month', '20 GB storage'],
   },
   premium: {
-    name: 'Premium',
-    priceUSD: 30,
-    priceINR: 2499,
-    price: 249900,
-    tokenBank: 75000,
-    dailyTokens: 0,
-    monthlyTokens: 25000,
-    simultaneousGenerations: 3,
-    queueLimit: 10,
-    privateCreations: true,
-    unlimitedCollections: true,
-    personalAIModels: 20,
-    topUpEnabled: true,
-    relaxedImageGen: true,
-    relaxedVideoGen: false,
-    features: [
-      '25,000 Fast Tokens/month',
-      'Token Bank: 75,000',
-      'Private creations',
-      'Enhanced quality',
-      'Unlimited collections',
-    ],
+    name: 'Professional',
+    price: 399900,
+    yearlyPrice: 3838800,
+    tokenBank: 90000,
+    monthlyTokens: 30000,
+    features: ['30 social accounts', '5 team members', '10 workspaces', '30,000 AI tokens a month', '100 GB storage'],
   },
   ultimate: {
-    name: 'Ultimate',
-    priceUSD: 60,
-    priceINR: 4999,
-    price: 499900,
-    tokenBank: 180000,
-    dailyTokens: 0,
-    monthlyTokens: 60000,
-    simultaneousGenerations: 6,
-    queueLimit: 20,
-    privateCreations: true,
-    unlimitedCollections: true,
-    personalAIModels: 50,
-    topUpEnabled: true,
-    relaxedImageGen: true,
-    relaxedVideoGen: true,
-    features: [
-      '60,000 Fast Tokens/month',
-      'Token Bank: 180,000',
-      'Private creations',
-      'Enhanced quality',
-      'Unlimited collections',
-    ],
+    name: 'Agency',
+    price: 859900,
+    yearlyPrice: 8254800,
+    tokenBank: 270000,
+    monthlyTokens: 90000,
+    features: ['100 social accounts', '10 team members', 'Unlimited workspaces', '90,000 AI tokens a month', '300 GB storage'],
   },
 };

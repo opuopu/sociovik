@@ -107,7 +107,7 @@ export default function AdminUsersPage() {
         <StatCard label="Total users" value={stats.total} tone="primary" loading={loading} />
         <StatCard label="Admins" value={stats.admins} tone="warning" loading={loading} />
         <StatCard label="Paid plans" value={stats.paid} tone="success" loading={loading} />
-        <StatCard label="Free plan" value={stats.free} loading={loading} />
+        <StatCard label="No paid plan" value={stats.free} loading={loading} />
       </StatGrid>
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -119,10 +119,10 @@ export default function AdminUsersPage() {
           <SelectTrigger aria-label="Filter by plan" className="h-10 w-40 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All plans</SelectItem>
-            <SelectItem value="free">Free</SelectItem>
+            <SelectItem value="free">No paid plan</SelectItem>
             <SelectItem value="essential">Essential</SelectItem>
-            <SelectItem value="premium">Premium</SelectItem>
-            <SelectItem value="ultimate">Ultimate</SelectItem>
+            <SelectItem value="premium">Professional</SelectItem>
+            <SelectItem value="ultimate">Agency</SelectItem>
           </SelectContent>
         </Select>
       </div>

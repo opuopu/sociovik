@@ -391,6 +391,13 @@ export async function withCredits<T>(rpc: Rpc, userId: string, cost: number, run
   if (cost > 0) {
     const { data, error } = await rpc("deduct_tokens_atomic", { p_user_id: userId, p_token_cost: cost });
     if (error || !data?.success) {
+      // The database refuses all use of credits once the trial ended without a paid plan (ADR-014).
+      if (!error && data?.error === "plan_required") {
+        return {
+          ok: false, stage: "reserve", status: 402, code: "PLAN_REQUIRED",
+          message: "Your free trial has ended. Choose a plan to keep using AI.",
+        };
+      }
       if (!error && data?.error === "Insufficient tokens") {
         return {
           ok: false, stage: "reserve", status: 402, code: "INSUFFICIENT_TOKENS",

@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
+  billingInterval,
   cancelAtProvider,
   checkPaymentLimit,
   createPaymentStore,
@@ -9,7 +10,6 @@ import {
   getPlanPrice,
   isRecurringId,
   lowerPlanRefusal,
-  PLAN_PRICES,
   planSetupSteps,
   providerPlanBody,
   razorpayMode,
@@ -17,6 +17,7 @@ import {
   setupPlansRefusal,
   type SubscriptionRow,
 } from "../_shared/payments.ts";
+import { parsePlanAccess } from "../_shared/plan_access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -71,52 +72,55 @@ async function downgradeRefusal(db: any, userId: string, plan: string): Promise<
   }
 }
 
-/** Creates the missing provider plans and saves them in razorpay_plans. Safe to run again. */
+/** Creates the missing provider plans (each plan, monthly and yearly) and saves them. Safe to run again. */
 async function setupPlans(db: any) {
   const mode = razorpayMode(RAZORPAY_KEY_ID);
-  const { data: rows, error } = await db.from("razorpay_plans").select("plan_key, amount, razorpay_plan_id, is_active");
+  const { data: rows, error } = await db.from("razorpay_plans").select("plan_key, interval, amount, razorpay_plan_id, is_active");
   if (error) throw new Error(error.message);
 
-  const results: { plan: string; status: "created" | "exists" | "failed"; mode: string }[] = [];
+  const results: { plan: string; interval: string; status: "created" | "exists" | "failed"; mode: string }[] = [];
   for (const step of planSetupSteps(rows ?? [])) {
+    const done = (status: "created" | "exists" | "failed") =>
+      results.push({ plan: step.plan, interval: step.interval, status, mode });
     if (step.action === "exists") {
-      results.push({ plan: step.plan, status: "exists", mode });
+      done("exists");
       continue;
     }
+    const price = getPlanPrice(step.plan, step.interval)!;
     const res = await fetch(`${RAZORPAY_API}/plans`, {
       method: "POST",
       headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-      body: JSON.stringify(providerPlanBody(step.plan)),
+      body: JSON.stringify(providerPlanBody(step.plan, step.interval)),
     });
     const created = await res.json().catch(() => null);
-    if (!res.ok || !created?.id) {
-      console.error(`[Razorpay Payments] Plan ${step.plan} not created: HTTP ${res.status} ${created?.error?.description ?? ""}`);
-      results.push({ plan: step.plan, status: "failed", mode });
+    if (!res.ok || !created?.id || created.item?.amount !== price.amount) {
+      console.error(`[Razorpay Payments] Plan ${step.plan}/${step.interval} not created: HTTP ${res.status} ${created?.error?.description ?? ""}`);
+      done("failed");
       continue;
     }
-    const price = PLAN_PRICES[step.plan];
-    const values = {
-      razorpay_plan_id: created.id,
-      razorpay_item_id: created.item?.id ?? null,
-      amount: price.amount,
-      currency: CURRENCY,
-      interval: "monthly",
-      period: 1,
-      is_active: true,
-    };
-    // Update the plan's row, or add it when there is none.
-    const { data: updated, error: updateError } = await db.from("razorpay_plans")
-      .update(values).eq("plan_key", step.plan).select("plan_key");
-    const saveError = updateError ??
-      (updated?.length ? null : (await db.from("razorpay_plans").insert({ plan_key: step.plan, ...values })).error);
+    // Saves the new plan and retires the older one for the same plan and interval in one step.
+    // Old rows are kept so renewals of older subscriptions are still recognised.
+    const { error: saveError } = await db.rpc("register_razorpay_plan", {
+      p_plan_key: step.plan,
+      p_interval: step.interval,
+      p_razorpay_plan_id: created.id,
+      p_razorpay_item_id: created.item?.id ?? null,
+      p_amount: price.amount,
+      p_currency: CURRENCY,
+    });
     if (saveError) {
-      console.error(`[Razorpay Payments] Plan ${step.plan} created as ${created.id} but not saved: ${saveError.message}`);
-      results.push({ plan: step.plan, status: "failed", mode });
+      console.error(`[Razorpay Payments] Plan ${step.plan}/${step.interval} created as ${created.id} but not saved: ${saveError.message}`);
+      done("failed");
       continue;
     }
-    results.push({ plan: step.plan, status: "created", mode });
+    done("created");
   }
   return results;
+}
+
+/** Price fields sent to the browser, so it shows the same numbers that are charged. */
+function priceFields(price: NonNullable<ReturnType<typeof getPlanPrice>>) {
+  return { amount: price.amount, baseAmount: price.base, gstAmount: price.gst, interval: price.interval, currency: CURRENCY };
 }
 
 Deno.serve(async (req: Request) => {
@@ -157,14 +161,15 @@ Deno.serve(async (req: Request) => {
       const limited = await limitRefusal(db, user.id);
       if (limited) return limited;
 
-      const { plan } = await req.json();
-      const planConfig = getPlanPrice(plan);
-      if (!planConfig) return new Response(JSON.stringify({ error: "Invalid plan" }), { status: 400, headers: corsHeaders });
+      const { plan, interval: rawInterval } = await req.json().catch(() => ({}));
+      const interval = billingInterval(rawInterval);
+      const planConfig = getPlanPrice(plan, interval);
+      if (!interval || !planConfig) return json({ error: "Invalid plan" }, 400);
 
       const lowerPlan = await downgradeRefusal(db, user.id, plan);
       if (lowerPlan) return lowerPlan;
 
-      const order = await createOrder(planConfig.amount, { user_id: user.id, plan, type: "subscription" });
+      const order = await createOrder(planConfig.amount, { user_id: user.id, plan, interval, type: "subscription" });
       if (!order) return json({ error: "The payment order could not be created. You have not been charged." }, 502);
 
       // The webhook activates this row when the order is paid. If it cannot be
@@ -176,7 +181,7 @@ Deno.serve(async (req: Request) => {
         status: "pending",
         amount: planConfig.amount,
         currency: CURRENCY,
-        billing_cycle: "monthly",
+        billing_cycle: interval,
       });
       if (saveError) {
         console.error(`[Razorpay Payments] Order ${order.id} not saved: ${saveError.message}`);
@@ -185,8 +190,7 @@ Deno.serve(async (req: Request) => {
 
       return json({
         orderId: order.id,
-        amount: planConfig.amount,
-        currency: CURRENCY,
+        ...priceFields(planConfig),
         keyId: RAZORPAY_KEY_ID,
         plan,
         planName: planConfig.name,
@@ -203,9 +207,10 @@ Deno.serve(async (req: Request) => {
       const limited = await limitRefusal(db, user.id);
       if (limited) return limited;
 
-      const { plan } = await req.json();
-      const planConfig = getPlanPrice(plan);
-      if (!planConfig) return new Response(JSON.stringify({ error: "Invalid plan" }), { status: 400, headers: corsHeaders });
+      const { plan, interval: rawInterval } = await req.json().catch(() => ({}));
+      const interval = billingInterval(rawInterval);
+      const planConfig = getPlanPrice(plan, interval);
+      if (!interval || !planConfig) return json({ error: "Invalid plan" }, 400);
 
       const lowerPlan = await downgradeRefusal(db, user.id, plan);
       if (lowerPlan) return lowerPlan;
@@ -225,12 +230,18 @@ Deno.serve(async (req: Request) => {
 
       // Try to find a Razorpay plan ID from registry
       const { data: razorpayPlan } = await db.from("razorpay_plans")
-        .select("razorpay_plan_id")
+        .select("razorpay_plan_id, amount, currency")
         .eq("plan_key", plan)
+        .eq("interval", interval)
         .eq("is_active", true)
         .maybeSingle();
 
-      if (!razorpayPlan?.razorpay_plan_id) return json({ error: "This plan is not available for subscription" }, 409);
+      // A plan saved at an older price is never sold at today's price.
+      if (
+        !razorpayPlan?.razorpay_plan_id || razorpayPlan.amount !== planConfig.amount || razorpayPlan.currency !== CURRENCY
+      ) {
+        return json({ error: "This plan is not available for subscription" }, 409);
+      }
 
       const subRes = await fetch(`${RAZORPAY_API}/subscriptions`, {
         method: "POST",
@@ -239,8 +250,9 @@ Deno.serve(async (req: Request) => {
           plan_id: razorpayPlan.razorpay_plan_id,
           customer_notify: 1,
           quantity: 1,
-          total_count: 12,
-          notes: { user_id: user.id, plan },
+          // Number of charges before the subscription ends: five years either way.
+          total_count: interval === "yearly" ? 5 : 60,
+          notes: { user_id: user.id, plan, interval },
         }),
       });
       const subData = await subRes.json().catch(() => null);
@@ -258,8 +270,8 @@ Deno.serve(async (req: Request) => {
         plan,
         status: "pending",
         amount: planConfig.amount,
-        currency: "INR",
-        billing_cycle: "monthly",
+        currency: CURRENCY,
+        billing_cycle: interval,
       }).select().single();
 
       if (subErr) {
@@ -271,8 +283,7 @@ Deno.serve(async (req: Request) => {
         subscriptionId,
         shortUrl,
         dbSubscriptionId: dbSub?.id,
-        amount: planConfig.amount,
-        currency: "INR",
+        ...priceFields(planConfig),
         keyId: RAZORPAY_KEY_ID,
       }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
@@ -351,7 +362,7 @@ Deno.serve(async (req: Request) => {
 
       if (!sub) return new Response(JSON.stringify({ error: "Subscription not found" }), { status: 404, headers: corsHeaders });
 
-      const price = getPlanPrice(sub.plan);
+      const price = getPlanPrice(sub.plan, sub.billing_cycle);
       if (
         sub.status !== "pending" || sub.razorpay_subscription_id || !price ||
         sub.amount !== price.amount || sub.currency !== CURRENCY
@@ -366,7 +377,9 @@ Deno.serve(async (req: Request) => {
       // matches our record and the customer cannot pay two orders.
       let orderId: string | null = sub.razorpay_order_id;
       if (!orderId) {
-        const order = await createOrder(price.amount, { user_id: user.id, plan: sub.plan, type: "retry_payment" });
+        const order = await createOrder(price.amount, {
+          user_id: user.id, plan: sub.plan, interval: price.interval, type: "retry_payment",
+        });
         if (!order) return json({ error: "The payment order could not be created. You have not been charged." }, 502);
         const { data: saved, error: saveError } = await db.from("subscriptions")
           .update({ razorpay_order_id: order.id })
@@ -380,7 +393,7 @@ Deno.serve(async (req: Request) => {
         orderId = order.id;
       }
 
-      return json({ success: true, orderId, amount: price.amount, currency: CURRENCY, keyId: RAZORPAY_KEY_ID });
+      return json({ success: true, orderId, ...priceFields(price), keyId: RAZORPAY_KEY_ID });
     }
 
     // ════════════════════════════════════════════════════════════
@@ -425,9 +438,11 @@ Deno.serve(async (req: Request) => {
         .limit(1)
         .maybeSingle();
 
-      return new Response(JSON.stringify({ subscription: sub }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      // Trial or lock state, so the page can show days left or ask for a plan.
+      const { data: accessData, error: accessError } = await db.rpc("plan_access_state", { p_user_id: user.id });
+      if (accessError) return json({ error: "Your plan could not be read. Please try again." }, 500);
+
+      return json({ subscription: sub, access: parsePlanAccess(accessData) });
     }
 
     return new Response(JSON.stringify({ error: "Not found" }), { status: 404, headers: corsHeaders });
