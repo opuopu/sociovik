@@ -99,7 +99,7 @@ export const MEDIA_MODELS: MediaModel[] = [
   // $0.10 per 1,000 characters
   { key: "elevenlabs", name: "ElevenLabs Multilingual v2", kind: "audio", description: "Most natural voice", endpoint: "fal-ai/elevenlabs/tts/multilingual-v2" },
   // $0.05 per 1,000 characters
-  { key: "elevenlabs-turbo", name: "ElevenLabs Turbo v2.5", kind: "audio", description: "Faster", endpoint: "fal-ai/elevenlabs/tts/turbo-v2.5" },
+  { key: "elevenlabs-turbo", name: "ElevenLabs Turbo v2.5", kind: "audio", tokens: 50, description: "Faster, half the price", endpoint: "fal-ai/elevenlabs/tts/turbo-v2.5" },
 ];
 
 export const DEFAULT_MEDIA_MODEL: Record<MediaKind, string> = { image: "flux-dev", video: "kling-25-turbo", audio: "elevenlabs" };
