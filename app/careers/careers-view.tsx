@@ -61,7 +61,7 @@ export function CareersView({ cms }: { cms: CmsContent }) {
           photo={{ id: '1522071820081-009f0129c71c', alt: 'People working on laptops around a wooden table', position: 'object-[50%_40%]' }}
         >
           <p className="mt-4 max-w-xl text-base leading-relaxed text-sidebar-foreground">
-            If you like turning moments like that into clear, useful software, you’ll understand the work we do at SocioVik.
+            If you like turning moments like that into clear, useful software, youâ€™ll understand the work we do at SocioVik.
           </p>
           <Button size="lg" variant="secondary" className="mt-8" asChild>
             <a href="#open-roles">View Open Roles</a>

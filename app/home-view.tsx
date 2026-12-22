@@ -37,10 +37,10 @@ const faqs = [
   { q: 'How do I schedule social media posts in advance?', a: 'Select the account, add your caption and media, then choose a future date and time. Check the calendar to make sure the post appears under the right brand.' },
   { q: 'Can clients approve social media posts before publishing?', a: 'Yes. On plans with client review, invite a client to their workspace. They can approve the draft or request edits in the review queue.' },
   { q: 'Which social networks does SocioVik support?', a: 'Connect Facebook, Instagram, YouTube and Telegram. Check the publishing options for your selected account before planning a specific format.' },
-  { q: 'How do I track social media performance?', a: 'Open analytics, choose a date range and filter by platform. Compare similar posts over the same period. Check failed posts separately so a publishing issue doesn’t skew your conclusions.' },
+  { q: 'How do I track social media performance?', a: 'Open analytics, choose a date range and filter by platform. Compare similar posts over the same period. Check failed posts separately so a publishing issue doesnâ€™t skew your conclusions.' },
 ];
 
-const TRIAL_NOTE = '14-day free trial · Credit card required · Paid plans renew automatically.';
+const TRIAL_NOTE = '14-day free trial Â· Credit card required Â· Paid plans renew automatically.';
 
 export function HomeView() {
   return (
@@ -86,7 +86,7 @@ export function HomeView() {
                   Social Media Management Tool for Creators and Agencies
                 </h1>
                 <p className="mt-6 max-w-md text-lg font-medium leading-relaxed">
-                  Plan a week of posts. See which are ready, which need a client’s approval and which are already live. SocioVik keeps each brand’s calendar, drafts and results together.
+                  Plan a week of posts. See which are ready, which need a clientâ€™s approval and which are already live. SocioVik keeps each brandâ€™s calendar, drafts and results together.
                 </p>
                 <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                   <Button size="lg" asChild>
@@ -168,7 +168,7 @@ export function HomeView() {
               <FeatureRow
                 id="approvals"
                 title="Keep feedback with the draft"
-                description="With SocioVik’s social media approval workflow, clients can approve a draft or request changes in one queue. Your team can see what’s ready without scrolling through a group chat."
+                description="With SocioVikâ€™s social media approval workflow, clients can approve a draft or request changes in one queue. Your team can see whatâ€™s ready without scrolling through a group chat."
                 visual={
                   <PhotoStage photo="1752650732713-44ea50ef8bba" alt="Two colleagues looking at a phone beside a laptop" position="object-[45%_50%] sm:object-center">
                     <ApprovalCard className="absolute inset-x-4 bottom-4 sm:inset-x-auto sm:-bottom-8 sm:left-6 sm:w-72" />
@@ -180,7 +180,7 @@ export function HomeView() {
                 flip
                 id="analytics"
                 title="Find the posts worth repeating"
-                description="Filter social media analytics by platform and date. Compare posts from the same campaign, then use what you learn to choose next week’s topic."
+                description="Filter social media analytics by platform and date. Compare posts from the same campaign, then use what you learn to choose next weekâ€™s topic."
                 visual={
                   <div className="relative contour-panel rounded-2xl px-3 pb-24 pt-8 sm:py-14 sm:pl-8 sm:pr-32">
                     <AnalyticsCard />
@@ -214,7 +214,7 @@ export function HomeView() {
                 </Reveal>
                 <Reveal delay={120}>
                   <h3 className="text-xl font-bold">Make the next client meeting easier</h3>
-                  <p className="mt-3 text-base leading-relaxed text-muted-foreground">Keep social media reporting for clients focused on the decision ahead. If a client wants to know which launch post to promote, compare the results for that week on the same network. Show which post met the campaign goal and why you’d back it.</p>
+                  <p className="mt-3 text-base leading-relaxed text-muted-foreground">Keep social media reporting for clients focused on the decision ahead. If a client wants to know which launch post to promote, compare the results for that week on the same network. Show which post met the campaign goal and why youâ€™d back it.</p>
                 </Reveal>
               </div>
             </div>
@@ -260,7 +260,7 @@ export function HomeView() {
 
         <div className="pt-20 sm:pt-28">
           <ClosingCta
-            title="Put next week’s posts on the calendar"
+            title="Put next weekâ€™s posts on the calendar"
             text="Start with one brand and a post you already have in mind. Write the caption, choose your time and see how it fits alongside the rest of your week."
             actions={
               <Button size="lg" asChild>
