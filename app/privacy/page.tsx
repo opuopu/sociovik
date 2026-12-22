@@ -1,56 +1,75 @@
 'use client';
 
 import { LegalPage } from '@/components/legal/legal-page';
+import { Button } from '@/components/ui/button';
+
+const details = [
+  { label: 'Service operator', value: 'Edworld Advertising Private Limited' },
+  { label: 'Principal place of business', value: '1104, Tower 3J, Orris Aster Court, Narsinghpur, Sector 85, Gurugram, Haryana 122012, India' },
+  { label: 'GSTIN', value: '06AAICE2238D1Z0' },
+  { label: 'Privacy contact', value: 'privacy@sociovik.com' },
+];
 
 const sections = [
   {
-    title: '1. Information We Collect',
-    content: 'We collect information you provide directly (name, email, profile data), information generated through your use of the Service (content generated, usage logs, token consumption), and technical information (IP address, browser type, device information) automatically when you use SocioVik.',
+    title: '1. What information do we collect?',
+    content: 'We collect the name, email address and profile details you provide. When you use SocioVik, we process material such as prompts, drafts, media, generated content and scheduling details.\n\nWe also record usage logs, AI token consumption and technical details such as your IP address, device and browser. If you contact us, we receive the information you choose to share.',
   },
   {
-    title: '2. How We Use Your Information',
-    content: 'We use your information to provide and improve the Service, process payments, send transactional communications, and analyze usage patterns to improve our AI models. We do not sell your personal data to third parties.',
+    title: '2. Why do we use this information?',
+    content: 'We use account details to provide access, process subscriptions and send service messages. We use content and scheduling details to carry out your instructions. We analyze usage patterns to improve the service and our AI features.\n\nWe do not sell personal data.',
   },
   {
-    title: '3. AI-Generated Content',
-    content: 'Prompts and content you generate through SocioVik may be processed by third-party AI providers subject to their respective privacy policies. We do not use your content to train our own models without explicit consent.',
+    title: '3. Who can see workspace content?',
+    content: 'Workspace access depends on the roles assigned to members and reviewers. Check the workspace and each person’s role before inviting them. If your employer or agency manages your workspace, contact its administrator about their use of your information.',
   },
   {
-    title: '4. Social Media Connections',
-    content: 'When you connect social media accounts, we store OAuth access tokens — not your passwords. These tokens are encrypted and used solely to publish content on your behalf. You can revoke access at any time through the Social Accounts page.',
+    title: '4. What happens when you connect a social account?',
+    content: 'We store encrypted authorization tokens that let us publish on your behalf. We do not store your social network password. You can revoke access through Social Accounts.\n\nWhen you publish, the selected network receives your content and handles it under its own policies.',
   },
   {
-    title: '5. Data Storage & Security',
-    content: 'Your data is stored on Supabase (PostgreSQL). Social account access tokens are stored encrypted. We use row-level security (RLS) so your data is accessible only to you and the members of your workspace.',
+    title: '5. How do AI features use your content?',
+    content: 'Third-party AI providers may process your prompts and generated content to provide the requested output. Their own privacy terms may apply. We do not train our own models on your content without your explicit consent.\n\nAvoid including private customer records or confidential client information in prompts.',
   },
   {
-    title: '6. Cookies',
-    content: 'SocioVik uses essential cookies for authentication and session management. We also use analytics cookies (with your consent) to understand how the Service is used and to improve user experience.',
+    title: '6. Which providers support SocioVik?',
+    content: 'We use Namecheap for hosting, Razorpay for payments and AI providers for content generation. We use database access rules to limit access to workspace data.\n\nWhere live chat is enabled, tawk.to receives your messages, IP address, browser details and current page. It stores cookies in your browser. When you are signed in, we also share your name and email address with the chat service.',
   },
   {
-    title: '7. Data Retention',
-    content: 'We retain your data for as long as your account is active. If you delete your account, we will delete your personal data within 30 days, except where required by law or for legitimate business purposes.',
+    title: '7. What cookies do we use?',
+    content: 'Essential cookies keep you signed in and maintain your session. With your consent, we use analytics cookies to understand how people use SocioVik. You can manage stored cookies in your browser. Blocking essential cookies may affect sign-in.',
   },
   {
-    title: '8. Your Rights',
-    content: 'Under applicable Indian data protection laws and GDPR (where applicable), you have the right to access, correct, delete, or export your personal data. To exercise these rights, contact us at privacy@sociovik.com.',
+    title: '8. Where is information processed?',
+    content: 'Our hosting provider is Namecheap.',
   },
   {
-    title: '9. Third-Party Services',
-    content: 'SocioVik integrates with third-party services including Razorpay (payments), Supabase (database), and AI model providers. These services have their own privacy policies, and we encourage you to review them.',
+    title: '9. How long do we keep information?',
+    content: 'We keep account data while your account is active. After account deletion, we delete personal data within 30 days unless we must keep it by law or have a legitimate business reason to retain it.',
   },
   {
-    title: '10. Support Chat',
-    content: 'The live chat in the dashboard and on the contact page is provided by tawk.to. Where the chat is available, tawk.to receives your messages and technical data such as your IP address, browser and the page you are on, and stores cookies in your browser. If you are signed in, we also send your name and email address so our support team knows who they are talking to.',
+    title: '10. How can you exercise your rights?',
+    content: 'Depending on where you live, you may be able to access, correct, delete or export your information. Email privacy@sociovik.com with your request and the email associated with your account. Do not send a password.\n\nSocioVik sets no general minimum age. Where the law requires parental or guardian consent, that consent must be obtained before the relevant data is processed.',
   },
   {
-    title: '11. Contact',
-    content: 'If you have questions about this Privacy Policy or how we handle your data, please contact us at privacy@sociovik.com.',
+    title: '11. Questions or concerns',
+    content: 'Write to privacy@sociovik.com about this policy or how we handle personal information.\n\nFor grievances, contact DEEPAK SINGH RAWAT, Grievance Officer, at legal@sociovik.com or write to him at our principal place of business listed above.',
   },
 ];
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="Last updated: June 1, 2026" sections={sections} />
+    <LegalPage
+      title="SocioVik Privacy Policy"
+      details={details}
+      lead="This policy explains how we handle information when you visit SocioVik, create content, connect social accounts or ask us for help."
+      sections={sections}
+    >
+      <div className="mt-12 border-t border-border pt-8">
+        <Button size="lg" asChild>
+          <a href="mailto:privacy@sociovik.com">Contact the Privacy Team</a>
+        </Button>
+      </div>
+    </LegalPage>
   );
 }

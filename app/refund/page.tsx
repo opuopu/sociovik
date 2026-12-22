@@ -11,7 +11,7 @@ const sections = [
   },
   {
     title: '2. How to Request a Refund',
-    content: 'To request a refund, contact us at billing@sociovik.com with your registered email address, order ID, and reason for the refund request. Refund requests are typically processed within 5–7 business days.',
+    content: 'To request a refund, contact us at support@sociovik.com with your registered email address, order ID, and reason for the refund request. Refund requests are typically processed within 5–7 business days.',
   },
   {
     title: '3. Conditions for Refund',
@@ -31,7 +31,7 @@ const sections = [
   },
   {
     title: '7. Contact for Refund Queries',
-    content: 'For any refund-related questions, email billing@sociovik.com or use our Contact page. We aim to resolve all refund queries within 3 business days.',
+    content: 'For any refund-related questions, email support@sociovik.com or use our Contact page. We aim to resolve all refund queries within 3 business days.',
   },
 ];
 

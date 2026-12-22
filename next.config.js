@@ -13,6 +13,12 @@ const nextConfig = {
       { protocol: 'https', hostname: 'avatars.githubusercontent.com' },
     ],
   },
+  async redirects() {
+    return [
+      { source: '/faq', destination: '/help', permanent: true },
+      { source: '/blog', destination: '/newsroom', permanent: true },
+    ];
+  },
   env: {
     NEXT_PUBLIC_RAZORPAY_KEY_ID: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
   },

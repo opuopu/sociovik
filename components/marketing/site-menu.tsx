@@ -7,7 +7,7 @@ import { usePathname } from 'next/navigation';
 import * as NavigationMenu from '@radix-ui/react-navigation-menu';
 import {
   ArrowRight, BarChart3, Briefcase, CalendarDays, CheckCheck, ChevronDown,
-  CircleHelp, Info, Mail, PenLine, Route, Star, type LucideIcon,
+  CircleHelp, Info, Mail, Newspaper, PenLine, Route, type LucideIcon,
 } from 'lucide-react';
 import { focusOnLight } from '@/components/shell/nav-link';
 import { photoUrl } from '@/components/marketing/sections';
@@ -25,7 +25,6 @@ const FEATURES: (MenuLink & { text: string; color: string })[] = [
   { href: '/#schedule', label: 'Schedule', text: 'Calendar and automatic publishing', icon: CalendarDays, color: 'bg-pink-100 text-pink-700' },
   { href: '/#approvals', label: 'Approve', text: 'One review queue for team and clients', icon: CheckCheck, color: 'bg-emerald-100 text-emerald-700' },
   { href: '/#analytics', label: 'Analyze', text: 'Post performance and reports', icon: BarChart3, color: 'bg-blue-100 text-blue-700' },
-  { href: '/#reviews', label: 'Reviews', text: 'Review requests to your customers', icon: Star, color: 'bg-violet-100 text-violet-700' },
 ];
 
 const RESOURCES: { title: string; links: MenuLink[] }[] = [
@@ -33,7 +32,7 @@ const RESOURCES: { title: string; links: MenuLink[] }[] = [
     title: 'Get help',
     links: [
       { href: '/#how-it-works', label: 'How it works', icon: Route },
-      { href: '/faq', label: 'FAQ', icon: CircleHelp },
+      { href: '/help', label: 'Help Center', icon: CircleHelp },
       { href: '/contact', label: 'Contact us', icon: Mail },
     ],
   },
@@ -42,6 +41,7 @@ const RESOURCES: { title: string; links: MenuLink[] }[] = [
     links: [
       { href: '/about', label: 'About us', icon: Info },
       { href: '/careers', label: 'Careers', icon: Briefcase },
+      { href: '/newsroom', label: 'Newsroom', icon: Newspaper },
     ],
   },
 ];

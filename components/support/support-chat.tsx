@@ -8,6 +8,7 @@ import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/lib/auth-context';
 import { callEdge } from '@/lib/social';
 import { cn } from '@/lib/utils';
+import { whatsappLink } from '@/lib/whatsapp';
 import { createSupportChat, pageBrowser, readChatConfig, type ChatIdentity } from '@/lib/support-chat';
 
 // One chat for the whole site: the widget script cannot be loaded twice.
@@ -78,14 +79,25 @@ export function SupportChat({ className }: { className?: string }) {
     };
   }, [loading, userId]);
 
-  if (!ready) return null;
+  const whatsapp = whatsappLink(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
+  if (!ready && !whatsapp) return null;
 
   return (
-    <div className={cn('flex justify-center lg:hidden', className)}>
-      <Button type="button" variant="outline" onClick={chat.open}>
-        <MessageCircle className="mr-2 h-4 w-4" aria-hidden="true" />
-        Chat with support
-      </Button>
+    <div className={cn('flex flex-wrap items-center justify-center gap-3', ready && !whatsapp && 'lg:hidden', className)}>
+      {ready && (
+        <Button type="button" variant="outline" className="lg:hidden" onClick={chat.open}>
+          <MessageCircle className="mr-2 h-4 w-4" aria-hidden="true" />
+          Chat with support
+        </Button>
+      )}
+      {whatsapp && (
+        <Button asChild variant="outline">
+          <a href={whatsapp} target="_blank" rel="noopener noreferrer">
+            <MessageCircle className="mr-2 h-4 w-4" aria-hidden="true" />
+            Chat on WhatsApp
+          </a>
+        </Button>
+      )}
     </div>
   );
 }
