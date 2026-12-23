@@ -246,7 +246,8 @@ BEGIN
   SELECT id INTO m FROM public.inbox_messages WHERE request_id = pg_temp.ids('#b5')::uuid;
   PERFORM pg_temp.server('claim: fifth', 'claimed 1', format(claim, NULL, NULL));
   UPDATE public.inbox_messages SET send_claimed_at = now() - interval '4 minutes' WHERE id = m;
-  PERFORM pg_temp.server('cron: runs while something waits', NULL, 'SELECT invoke_social_inbox()');
+  -- The result is a request id once the Vault secrets are set, and null before: only that it runs matters here.
+  PERFORM pg_temp.server('cron: runs while something waits', 'ran', 'SELECT ''ran'' FROM (SELECT public.invoke_social_inbox()) x');
   PERFORM pg_temp.same('a sender that stopped leaves it unknown', 'unknown', (SELECT send_status FROM public.inbox_messages WHERE id = m));
   PERFORM pg_temp.expect('retry: not for a person without rights', '0c', 'Not allowed', format('SELECT resolve_inbox_reply(%L, ''retry'')::text', m));
   PERFORM pg_temp.expect('retry: another action', '0b', 'Unknown action', format('SELECT resolve_inbox_reply(%L, ''x'')::text', m));

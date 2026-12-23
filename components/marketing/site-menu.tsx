@@ -6,11 +6,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import * as NavigationMenu from '@radix-ui/react-navigation-menu';
 import {
-  ArrowRight, BarChart3, Briefcase, CalendarDays, CheckCheck, ChevronDown,
-  CircleHelp, Info, Mail, Newspaper, PenLine, Route, type LucideIcon,
+  ArrowRight, Briefcase, CalendarCheck, ChevronDown, CircleHelp, Info, Mail, Newspaper, Route, type LucideIcon,
 } from 'lucide-react';
 import { focusOnLight } from '@/components/shell/nav-link';
 import { photoUrl } from '@/components/marketing/sections';
+import { featureHref, industryHref, INDUSTRIES, PRODUCTS, SOLUTION_GROUPS, SOLUTIONS } from '@/lib/marketing-pages';
 import { cn } from '@/lib/utils';
 
 interface MenuLink {
@@ -19,21 +19,14 @@ interface MenuLink {
   icon: LucideIcon;
 }
 
-// Each feature has its own colour, so the menu can be scanned by icon.
-const FEATURES: (MenuLink & { text: string; color: string })[] = [
-  { href: '/#create', label: 'Create', text: 'Posts, captions and images with AI', icon: PenLine, color: 'bg-orange-100 text-orange-700' },
-  { href: '/#schedule', label: 'Schedule', text: 'Calendar and automatic publishing', icon: CalendarDays, color: 'bg-pink-100 text-pink-700' },
-  { href: '/#approvals', label: 'Approve', text: 'One review queue for team and clients', icon: CheckCheck, color: 'bg-emerald-100 text-emerald-700' },
-  { href: '/#analytics', label: 'Analyze', text: 'Post performance and reports', icon: BarChart3, color: 'bg-blue-100 text-blue-700' },
-];
-
 const RESOURCES: { title: string; links: MenuLink[] }[] = [
   {
     title: 'Get help',
     links: [
-      { href: '/#how-it-works', label: 'How it works', icon: Route },
       { href: '/help', label: 'Help Center', icon: CircleHelp },
       { href: '/contact', label: 'Contact us', icon: Mail },
+      { href: '/#how-it-works', label: 'How it works', icon: Route },
+      { href: '/request-demo', label: 'Request a demo', icon: CalendarCheck },
     ],
   },
   {
@@ -46,11 +39,6 @@ const RESOURCES: { title: string; links: MenuLink[] }[] = [
   },
 ];
 
-const PLAIN_LINKS = [
-  { href: '/integrations', label: 'Integrations' },
-  { href: '/pricing', label: 'Pricing' },
-];
-
 function FeatureIcon({ icon: Icon, color }: { icon: LucideIcon; color: string }) {
   return (
     <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', color)}>
@@ -61,7 +49,7 @@ function FeatureIcon({ icon: Icon, color }: { icon: LucideIcon; color: string })
 
 // The line sits on the bottom edge of the bar.
 const topItem = cn(
-  'relative flex h-16 items-center gap-1 whitespace-nowrap px-3 text-sm font-semibold text-foreground transition-colors hover:text-brand',
+  'relative flex h-16 items-center gap-0.5 whitespace-nowrap px-1.5 text-[13px] font-semibold xl:text-sm text-foreground transition-colors hover:text-brand',
   'after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-brand after:opacity-0 after:transition-opacity',
   focusOnLight
 );
@@ -87,8 +75,28 @@ function MenuTrigger({ children, active, onOpen }: { children: React.ReactNode; 
       }}
     >
       {children}
-      <ChevronDown className="h-4 w-4 transition-transform duration-200 group-data-[state=open]:rotate-180" aria-hidden="true" />
+      <ChevronDown className="hidden h-3.5 w-3.5 transition-transform xl:block duration-200 group-data-[state=open]:rotate-180" aria-hidden="true" />
     </NavigationMenu.Trigger>
+  );
+}
+
+function PlainLink({ href, label }: { href: string; label: string }) {
+  const active = usePathname() === href;
+  return (
+    <NavigationMenu.Item>
+      <NavigationMenu.Link asChild active={active}>
+        <Link href={href} className={cn(topItem, active && topItemActive)}>{label}</Link>
+      </NavigationMenu.Link>
+    </NavigationMenu.Item>
+  );
+}
+
+function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
+  const active = usePathname() === href;
+  return (
+    <NavigationMenu.Link asChild active={active}>
+      <Link href={href} className={cn(menuLink, active && 'text-brand')}>{children}</Link>
+    </NavigationMenu.Link>
   );
 }
 
@@ -96,52 +104,83 @@ function MenuTrigger({ children, active, onOpen }: { children: React.ReactNode; 
 export function SiteMenu({ className }: { className?: string }) {
   const pathname = usePathname();
   const [open, setOpen] = React.useState('');
+  const inProducts = pathname === '/features' || PRODUCTS.some((page) => featureHref(page) === pathname);
+  const inSolutions = SOLUTIONS.some((page) => featureHref(page) === pathname);
+  const inIndustries = INDUSTRIES.some((page) => industryHref(page) === pathname);
   const inResources = RESOURCES.some((group) => group.links.some((link) => link.href === pathname));
   return (
     <NavigationMenu.Root aria-label="Main navigation" delayDuration={80} value={open} onValueChange={setOpen} className={className}>
       <NavigationMenu.List className="flex items-center">
-        <NavigationMenu.Item value="features">
-          <MenuTrigger onOpen={() => setOpen('features')}>Features</MenuTrigger>
-          <NavigationMenu.Content className={cn(panel, '-left-36 w-[min(62rem,calc(100vw-4rem))] p-6')}>
+        <NavigationMenu.Item value="products">
+          <MenuTrigger active={inProducts} onOpen={() => setOpen('products')}>Products</MenuTrigger>
+          <NavigationMenu.Content className={cn(panel, '-left-36 w-[min(56rem,calc(100vw-4rem))] p-6')}>
             <p className="border-b pb-4 text-lg font-bold">Follow a post from the first idea to the customer review</p>
-            <ul className="mt-6 grid grid-cols-5 gap-3">
-              {FEATURES.map((feature) => (
-                <li key={feature.href}>
-                  <NavigationMenu.Link asChild>
+            <ul className="mt-6 grid grid-cols-3 gap-3">
+              {PRODUCTS.map((page) => (
+                <li key={page.slug}>
+                  <NavigationMenu.Link asChild active={pathname === featureHref(page)}>
                     <Link
-                      href={feature.href}
+                      href={featureHref(page)}
                       className={cn('flex h-full flex-col rounded-lg border p-4 transition-colors hover:border-foreground', focusOnLight)}
                     >
-                      <FeatureIcon icon={feature.icon} color={feature.color} />
-                      <span className="mt-4 text-lg font-bold">{feature.label}</span>
-                      <span className="mt-1 text-sm leading-snug">{feature.text}</span>
+                      <FeatureIcon icon={page.icon} color={page.color} />
+                      <span className="mt-4 text-lg font-bold">{page.label}</span>
+                      <span className="mt-1 text-sm leading-snug">{page.text}</span>
                     </Link>
                   </NavigationMenu.Link>
                 </li>
               ))}
             </ul>
             <NavigationMenu.Link asChild>
-              <Link href="/#features" className={cn('mt-5 inline-flex items-center gap-2 rounded text-sm font-bold hover:text-brand', focusOnLight)}>
+              <Link href="/features" className={cn('mt-5 inline-flex items-center gap-2 rounded text-sm font-bold hover:text-brand', focusOnLight)}>
                 See all features <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             </NavigationMenu.Link>
           </NavigationMenu.Content>
         </NavigationMenu.Item>
 
-        {PLAIN_LINKS.map((link) => {
-          const active = pathname === link.href;
-          return (
-            <NavigationMenu.Item key={link.href}>
-              <NavigationMenu.Link asChild active={active}>
-                <Link href={link.href} className={cn(topItem, active && topItemActive)}>{link.label}</Link>
-              </NavigationMenu.Link>
-            </NavigationMenu.Item>
-          );
-        })}
+        <NavigationMenu.Item value="solutions">
+          <MenuTrigger active={inSolutions} onOpen={() => setOpen('solutions')}>Solutions</MenuTrigger>
+          <NavigationMenu.Content className={cn(panel, '-left-36 grid w-[min(52rem,calc(100vw-4rem))] grid-cols-3 gap-6 p-6')}>
+            {SOLUTION_GROUPS.map((group) => (
+              <div key={group.title}>
+                <p className="border-b px-2 pb-3 text-sm text-muted-foreground">{group.title}</p>
+                <ul className="mt-3">
+                  {group.pages.map((page) => (
+                    <li key={page.slug}>
+                      <TextLink href={featureHref(page)}>
+                        <page.icon className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+                        {page.label}
+                      </TextLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </NavigationMenu.Content>
+        </NavigationMenu.Item>
+
+        <PlainLink href="/integrations" label="Integrations" />
+
+        <NavigationMenu.Item value="industries" className="relative">
+          <MenuTrigger active={inIndustries} onOpen={() => setOpen('industries')}>Industries</MenuTrigger>
+          <NavigationMenu.Content className={cn(panel, '-left-32 w-[30rem] p-4')}>
+            <ul className="grid grid-cols-2 gap-x-4">
+              {INDUSTRIES.map((page) => (
+                <li key={page.slug}>
+                  <TextLink href={industryHref(page)}>
+                    <page.icon className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+                    {page.label}
+                  </TextLink>
+                </li>
+              ))}
+            </ul>
+          </NavigationMenu.Content>
+        </NavigationMenu.Item>
 
         <NavigationMenu.Item value="resources" className="relative">
           <MenuTrigger active={inResources} onOpen={() => setOpen('resources')}>Resources</MenuTrigger>
-          <NavigationMenu.Content className={cn(panel, '-left-32 flex w-[42rem] overflow-hidden')}>
+          <NavigationMenu.Content className={cn(panel, '-left-80 flex w-[42rem] overflow-hidden')}>
             <div className="grid flex-1 grid-cols-2 gap-8 p-6">
               {RESOURCES.map((group) => (
                 <div key={group.title}>
@@ -174,6 +213,9 @@ export function SiteMenu({ className }: { className?: string }) {
             </div>
           </NavigationMenu.Content>
         </NavigationMenu.Item>
+
+        <PlainLink href="/pricing" label="Pricing" />
+        <PlainLink href="/request-demo" label="Enterprise" />
       </NavigationMenu.List>
     </NavigationMenu.Root>
   );
@@ -182,56 +224,49 @@ export function SiteMenu({ className }: { className?: string }) {
 /** The same links as a list, for the menu on phones and tablets. */
 export function SiteMenuList({ onNavigate }: { onNavigate: () => void }) {
   const pathname = usePathname();
-  const heading = 'px-3 pb-1 pt-5 text-sm text-muted-foreground';
   const row = cn(
     'flex min-h-12 items-center gap-3 rounded-lg px-3 py-2 text-base font-semibold text-foreground transition-colors hover:bg-muted',
     focusOnLight
   );
+
+  const item = (href: string, label: string, Icon?: LucideIcon) => {
+    const active = pathname === href;
+    return (
+      <li key={label}>
+        <Link href={href} onClick={onNavigate} aria-current={active ? 'page' : undefined} className={cn(row, active && 'text-brand')}>
+          {Icon && <Icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          {label}
+        </Link>
+      </li>
+    );
+  };
+
+  const section = (title: string, children: React.ReactNode) => (
+    <details className="group border-b">
+      <summary className={cn(row, 'cursor-pointer list-none justify-between [&::-webkit-details-marker]:hidden')}>
+        {title}
+        <ChevronDown className="h-5 w-5 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <ul className="pb-2 sm:grid sm:grid-cols-2">{children}</ul>
+    </details>
+  );
+
   return (
     <>
-      <p className={cn(heading, 'pt-3')}>Features</p>
-      <ul className="sm:grid sm:grid-cols-2">
-        {FEATURES.map((feature) => (
-          <li key={feature.href}>
-            <Link href={feature.href} onClick={onNavigate} className={row}>
-              <FeatureIcon icon={feature.icon} color={feature.color} />
-              {feature.label}
-            </Link>
-          </li>
-        ))}
+      {section('Products', (
+        <>
+          {PRODUCTS.map((page) => item(featureHref(page), page.label, page.icon))}
+          {item('/features', 'See all features', ArrowRight)}
+        </>
+      ))}
+      {section('Solutions', SOLUTIONS.map((page) => item(featureHref(page), page.label, page.icon)))}
+      <ul className="border-b">{item('/integrations', 'Integrations')}</ul>
+      {section('Industries', INDUSTRIES.map((page) => item(industryHref(page), page.label, page.icon)))}
+      {section('Resources', RESOURCES.flatMap((group) => group.links).map((link) => item(link.href, link.label, link.icon)))}
+      <ul>
+        {item('/pricing', 'Pricing')}
+        {item('/request-demo', 'Enterprise')}
       </ul>
-      <ul className="mt-3 border-t pt-3">
-        {PLAIN_LINKS.map((link) => {
-          const active = pathname === link.href;
-          return (
-            <li key={link.href}>
-              <Link href={link.href} onClick={onNavigate} aria-current={active ? 'page' : undefined} className={cn(row, active && 'text-brand')}>
-                {link.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="border-t sm:grid sm:grid-cols-2">
-        {RESOURCES.map((group) => (
-          <div key={group.title}>
-            <p className={heading}>{group.title}</p>
-            <ul>
-              {group.links.map((link) => {
-                const active = pathname === link.href;
-                return (
-                  <li key={link.href}>
-                    <Link href={link.href} onClick={onNavigate} aria-current={active ? 'page' : undefined} className={cn(row, active && 'text-brand')}>
-                      <link.icon className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                      {link.label}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
     </>
   );
 }
