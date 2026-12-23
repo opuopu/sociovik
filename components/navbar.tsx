@@ -66,7 +66,7 @@ export function Navbar() {
       scrolled || mobileOpen ? 'border-border shadow-card' : 'border-transparent'
     )}>
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between gap-6">
+        <div className="flex h-16 items-center justify-between gap-6 lg:gap-3 xl:gap-4">
           <Logo href="/" />
 
           {/* Public menu (hidden on dashboard) or workspace switcher */}
@@ -79,7 +79,7 @@ export function Navbar() {
           )}
 
           {/* Right: account or auth buttons */}
-          <div className="hidden items-center gap-2 lg:flex">
+          <div className="hidden items-center gap-1 lg:flex xl:gap-2">
             {user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -123,13 +123,13 @@ export function Navbar() {
               </DropdownMenu>
             ) : (
               <>
-                <Button variant="ghost" asChild>
+                <Button variant="ghost" className="lg:px-2.5 lg:text-[13px] xl:px-3 xl:text-sm" asChild>
                   <Link href="/login">Sign in</Link>
                 </Button>
-                <Button variant="outline" className="hidden xl:inline-flex" asChild>
+                <Button variant="outline" className="hidden xl:inline-flex xl:px-3" asChild>
                   <Link href="/request-demo">Request a demo</Link>
                 </Button>
-                <Button asChild>
+                <Button className="lg:px-3 lg:text-[13px] xl:text-sm" asChild>
                   <Link href="/signup">Start your free trial</Link>
                 </Button>
               </>
