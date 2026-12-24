@@ -10,10 +10,13 @@ import { callEdge } from '@/lib/social';
 import { cn } from '@/lib/utils';
 import { whatsappLink } from '@/lib/whatsapp';
 import { createSupportChat, pageBrowser, readChatConfig, type ChatIdentity } from '@/lib/support-chat';
+import { OPEN_BOT_EVENT } from '@/lib/support-bot';
+
+const config = readChatConfig(process.env.NEXT_PUBLIC_TAWK_PROPERTY_ID, process.env.NEXT_PUBLIC_TAWK_WIDGET_ID);
 
 // One chat for the whole site: the widget script cannot be loaded twice.
 const chat = createSupportChat({
-  config: readChatConfig(process.env.NEXT_PUBLIC_TAWK_PROPERTY_ID, process.env.NEXT_PUBLIC_TAWK_WIDGET_ID),
+  config,
   browser: pageBrowser,
   getIdentity: async () => {
     const { email, hash, name, error } = await callEdge<Partial<ChatIdentity>>('support-identity', {});
@@ -80,10 +83,19 @@ export function SupportChat({ className }: { className?: string }) {
   }, [loading, userId]);
 
   const whatsapp = whatsappLink(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
-  if (!ready && !whatsapp) return null;
+  // Without the live chat widget, the site's own assistant answers. Its bubble is hidden on small
+  // screens in the app, so this button opens it there.
+  const assistant = !config;
+  if (!ready && !whatsapp && !assistant) return null;
 
   return (
-    <div className={cn('flex flex-wrap items-center justify-center gap-3', ready && !whatsapp && 'lg:hidden', className)}>
+    <div className={cn('flex flex-wrap items-center justify-center gap-3', (ready || assistant) && !whatsapp && 'lg:hidden', className)}>
+      {assistant && (
+        <Button type="button" variant="outline" className="lg:hidden" onClick={() => window.dispatchEvent(new Event(OPEN_BOT_EVENT))}>
+          <MessageCircle className="mr-2 h-4 w-4" aria-hidden="true" />
+          Ask the assistant
+        </Button>
+      )}
       {ready && (
         <Button type="button" variant="outline" className="lg:hidden" onClick={chat.open}>
           <MessageCircle className="mr-2 h-4 w-4" aria-hidden="true" />

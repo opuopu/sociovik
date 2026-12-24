@@ -1,6 +1,6 @@
 // @ts-nocheck -- runs under Deno: deno test lib/help-articles_test.ts
 import assert from 'node:assert/strict';
-import { HELP_ARTICLES, HELP_AREAS, searchArticles } from './help-articles.ts';
+import { HELP_ARTICLES, HELP_AREAS, searchArticles } from '../supabase/functions/_shared/help_articles.ts';
 
 Deno.test('help: ids are unique and every article has steps', () => {
   const ids = HELP_ARTICLES.map((a) => a.id);

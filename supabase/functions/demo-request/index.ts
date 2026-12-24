@@ -15,6 +15,18 @@ Deno.serve((req: Request) =>
     secret: SERVICE_KEY,
     teamZone: zone && isTimezone(zone) ? zone : "Asia/Kolkata",
     count: countWith(admin),
+    // Same request id, same row: a second try does not store it twice and keeps the admin's status.
+    save: async (id, d) => {
+      const { error } = await admin.from("demo_requests").upsert({
+        id, name: d.name, email: d.email, company: d.company, phone: d.phone, message: d.note,
+        slot_start: d.startsAt.toISOString(), timezone: d.timezone,
+      });
+      if (error) throw new Error("request could not be saved");
+    },
+    mark: async (id, email_status, email_error) => {
+      const { error } = await admin.from("demo_requests").update({ email_status, email_error }).eq("id", id);
+      if (error) throw new Error("email status could not be saved");
+    },
     // The platform admins, unless DEMO_REQUEST_EMAIL names other addresses.
     recipients: async () => {
       const fixed = (Deno.env.get("DEMO_REQUEST_EMAIL") ?? "").split(",").map((e) => e.trim()).filter(Boolean);

@@ -51,15 +51,15 @@ export interface Subscription {
 }
 
 /**
- * Plans as shown in the app (ADR-014). Prices are before GST, in paise; the server charges
+ * Plans as shown in the app (ADR-014, ADR-036). Prices include 18% GST, in paise; the server charges
  * from PLAN_BASE_PRICES and the pricing page reads plan_limits. `free` means no paid plan:
  * the user is in the 14-day trial or locked.
  */
 export const PLAN_CONFIG: Record<Plan, {
   name: string;
-  /** Monthly price before GST, in paise. */
+  /** Monthly price, GST included, in paise. */
   price: number;
-  /** Yearly bill before GST, in paise. */
+  /** Yearly bill, GST included, in paise. */
   yearlyPrice: number;
   tokenBank: number;
   monthlyTokens: number;

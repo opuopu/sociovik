@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { Montserrat } from 'next/font/google';
 import { AuthProvider } from '@/lib/auth-context';
 import { Toaster } from '@/components/ui/toaster';
+import { SupportBot } from '@/components/support/support-bot';
 
 // Variable font, so every weight comes from one file.
 const montserrat = Montserrat({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
@@ -48,21 +49,12 @@ export const metadata: Metadata = {
     title: 'SocioVik — AI-Powered Social Media Management',
     description:
       'Create, schedule, and publish social media content with AI. Manage all your platforms from one dashboard.',
-    images: [
-      {
-        url: '/og-image.png',
-        width: 1200,
-        height: 630,
-        alt: 'SocioVik — AI-Powered Social Media Management',
-      },
-    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'SocioVik — AI-Powered Social Media Management',
     description:
       'Create, schedule, and publish social media content with AI. Manage all your platforms from one dashboard.',
-    images: ['/og-image.png'],
   },
   robots: {
     index: true,
@@ -98,7 +90,7 @@ const jsonLd = {
     '@type': 'Offer',
     price: '0',
     priceCurrency: 'INR',
-    description: '14-day free trial, no credit card required. Paid plans from ₹1,599/month + 18% GST.',
+    description: '14-day free trial, no credit card required. Paid plans from ₹1,599/month, including 18% GST.',
   },
   publisher: {
     '@type': 'Organization',
@@ -144,6 +136,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <AuthProvider>
           {children}
+          <SupportBot />
           <Toaster />
         </AuthProvider>
       </body>

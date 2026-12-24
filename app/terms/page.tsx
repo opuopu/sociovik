@@ -37,7 +37,7 @@ const sections = [
   },
   {
     title: '7. Trials, fees and renewal',
-    content: 'The free trial lasts 14 days and does not need a credit card. When it ends, publishing and AI features stop until you choose a paid plan; your data is kept.\n\nPlan prices are shown before tax, and 18% GST is added at checkout. We bill paid subscriptions in advance each month or year through Razorpay. Paid plans renew automatically unless you cancel before renewal. We give 30 days’ notice of price changes.',
+    content: 'The free trial lasts 14 days and does not need a credit card. When it ends, publishing and AI features stop until you choose a paid plan; your data is kept.\n\nPlan prices include 18% GST, so you pay exactly the price shown. You pay in advance for one month or one year through Razorpay. Each payment covers that period only, and you renew from Billing if you want to continue. We give 30 days’ notice of price changes.',
   },
   {
     title: '8. Cancellation and refunds',

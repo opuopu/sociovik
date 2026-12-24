@@ -11,6 +11,8 @@ import {
 import { focusOnLight } from '@/components/shell/nav-link';
 import { photoUrl } from '@/components/marketing/sections';
 import { featureHref, industryHref, INDUSTRIES, PRODUCTS, SOLUTION_GROUPS, SOLUTIONS } from '@/lib/marketing-pages';
+import { GST_NOTE } from '@/lib/gst';
+import { DEFAULT_PLAN_LIMITS, formatRupees, PLAN_NAMES, type PaidPlan } from '@/lib/pricing';
 import { cn } from '@/lib/utils';
 
 interface MenuLink {
@@ -37,6 +39,22 @@ const RESOURCES: { title: string; links: MenuLink[] }[] = [
       { href: '/newsroom', label: 'Newsroom', icon: Newspaper },
     ],
   },
+];
+
+const PLAN_LINES: Record<PaidPlan, string> = {
+  essential: 'For creators and small businesses.',
+  premium: 'For growing teams that publish daily.',
+  ultimate: 'For agencies with many clients.',
+};
+
+const PRICING = [
+  ...DEFAULT_PLAN_LIMITS.map((plan) => ({
+    href: `/pricing#${PLAN_NAMES[plan.plan_key].toLowerCase()}`,
+    label: PLAN_NAMES[plan.plan_key],
+    price: `${formatRupees(plan.monthly_price_paise)}/month`,
+    text: PLAN_LINES[plan.plan_key],
+  })),
+  { href: '/request-demo', label: 'Enterprise', price: 'Custom price', text: 'For large teams with their own needs.' },
 ];
 
 function FeatureIcon({ icon: Icon, color }: { icon: LucideIcon; color: string }) {
@@ -205,16 +223,36 @@ export function SiteMenu({ className }: { className?: string }) {
                 <Image src={photoUrl('1515378791036-0648a3ef77b2', 480)} alt="" fill sizes="176px" className="object-cover" />
               </div>
               <p className="mt-4 text-sm font-semibold leading-snug">Every plan starts with a 14-day free trial</p>
-              <NavigationMenu.Link asChild>
-                <Link href="/pricing" className={cn('mt-3 inline-block rounded text-sm font-semibold underline underline-offset-4 hover:text-brand', focusOnLight)}>
-                  Compare plans
-                </Link>
-              </NavigationMenu.Link>
             </div>
           </NavigationMenu.Content>
         </NavigationMenu.Item>
 
-        <PlainLink href="/pricing" label="Pricing" />
+        <NavigationMenu.Item value="pricing" className="relative">
+          <MenuTrigger active={pathname === '/pricing'} onOpen={() => setOpen('pricing')}>Pricing</MenuTrigger>
+          <NavigationMenu.Content className={cn(panel, '-left-48 w-[24rem] p-4')}>
+            <ul>
+              {PRICING.map((plan) => (
+                <li key={plan.label}>
+                  <NavigationMenu.Link asChild>
+                    <Link href={plan.href} className={cn('block rounded-lg px-2 py-2.5 transition-colors hover:bg-muted', focusOnLight)}>
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="text-sm font-bold">{plan.label}</span>
+                        <span className="text-xs font-semibold tabular-nums">{plan.price}</span>
+                      </span>
+                      <span className="mt-0.5 block text-sm leading-snug text-muted-foreground">{plan.text}</span>
+                    </Link>
+                  </NavigationMenu.Link>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 px-2 text-xs text-muted-foreground">Monthly prices, {GST_NOTE}.</p>
+            <NavigationMenu.Link asChild>
+              <Link href="/pricing#compare" className={cn('mt-2 flex items-center gap-2 rounded border-t px-2 pt-3 text-sm font-bold hover:text-brand', focusOnLight)}>
+                Compare all plans <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </NavigationMenu.Link>
+          </NavigationMenu.Content>
+        </NavigationMenu.Item>
         <PlainLink href="/request-demo" label="Enterprise" />
       </NavigationMenu.List>
     </NavigationMenu.Root>
@@ -263,8 +301,13 @@ export function SiteMenuList({ onNavigate }: { onNavigate: () => void }) {
       <ul className="border-b">{item('/integrations', 'Integrations')}</ul>
       {section('Industries', INDUSTRIES.map((page) => item(industryHref(page), page.label, page.icon)))}
       {section('Resources', RESOURCES.flatMap((group) => group.links).map((link) => item(link.href, link.label, link.icon)))}
+      {section('Pricing', (
+        <>
+          {PRICING.map((plan) => item(plan.href, `${plan.label} · ${plan.price}`))}
+          {item('/pricing#compare', 'Compare all plans', ArrowRight)}
+        </>
+      ))}
       <ul>
-        {item('/pricing', 'Pricing')}
         {item('/request-demo', 'Enterprise')}
       </ul>
     </>

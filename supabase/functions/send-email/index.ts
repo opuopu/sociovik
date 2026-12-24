@@ -6,7 +6,8 @@
 //   invitation { invitationId, token }   -> emails a saved team invitation  admin or owner
 //   campaign   { campaignId }            -> sends a review campaign         admin or manager
 //   network-report { accountId, range, start?, end? } -> emails the caller a link to a network report   analytics right
-//   run-due                              -> due reports and campaigns       x-cron-secret only
+//   run-due                              -> due reports, campaigns, notifications and account emails   x-cron-secret only
+//   run-account                          -> due account emails only (sent by razorpay-webhook after a payment)   x-cron-secret only
 //
 // The caller never gives an address, a sender, a link or HTML. Recipients come from
 // the database, and each email is claimed there first (email_sends), so none is sent twice.
@@ -25,6 +26,8 @@ import {
   type SendOutcome,
   sendWithResend,
 } from "./email.ts";
+import { paymentFailedEmail, paymentReceiptEmail, trialEndingEmail, welcomeEmail } from "./account_email.ts";
+import { sellerFromEnv, TAX_INVOICE_COLUMNS, type TaxInvoice } from "../_shared/invoice.ts";
 import { type PerformanceFigures, performanceReportEmail, performanceReportUrl } from "../_shared/report_email.ts";
 
 const corsHeaders = {
@@ -80,10 +83,12 @@ async function workspaceName(admin: SupabaseClient, id: string): Promise<string>
 const unsubscribeUrl = (claim: Claim) => `${APP_URL}/unsubscribe/${claim.unsubscribe_token}`;
 
 /** Sends a claimed email and records the result. */
-async function deliver(admin: SupabaseClient, claim: Claim, build: () => EmailContent, unsubscribe?: string): Promise<SendOutcome> {
+async function deliver(
+  admin: SupabaseClient, claim: Claim, build: () => EmailContent | Promise<EmailContent>, unsubscribe?: string,
+): Promise<SendOutcome> {
   let result: SendOutcome;
   try {
-    result = await sendWithResend(apiKey(), EMAIL_FROM, claim.recipient!, claim.id!, build(), unsubscribe);
+    result = await sendWithResend(apiKey(), EMAIL_FROM, claim.recipient!, claim.id!, await build(), unsubscribe);
   } catch (e) {
     console.error("[send-email] could not build email", claim.id, e instanceof Error ? e.message : String(e));
     result = { outcome: "failed", error: "the email could not be built" };
@@ -279,11 +284,90 @@ async function runNotifications(admin: SupabaseClient, deadline: number): Promis
   return out;
 }
 
+interface AccountItem {
+  kind: "welcome" | "trial_ending" | "payment_receipt" | "payment_failed";
+  user_id: string;
+  key: string;
+  name?: string | null;
+  trial_ends_at?: string | null;
+  trial_plan?: string | null;
+  invoice_id?: string;
+  plan?: string;
+  billing_cycle?: string | null;
+  amount?: number | null;
+}
+
+/** Welcome, trial ending, payment receipt and payment failed. Each goes to the user's own address, once. */
+async function runAccountEmails(admin: SupabaseClient, deadline: number): Promise<{ sent: number; failed: number; refused: boolean }> {
+  const out = { sent: 0, failed: 0, refused: false };
+  const items = await rpc<AccountItem[]>(admin, "due_account_emails", { p_limit: 50 }) ?? [];
+  for (const item of items) {
+    if (Date.now() >= deadline) break;
+    try {
+      // Read before the claim, so a claim is never left behind for an invoice that cannot be read.
+      let invoice: TaxInvoice | null = null;
+      if (item.kind === "payment_receipt") {
+        const { data, error } = await admin.from("tax_invoices").select(TAX_INVOICE_COLUMNS)
+          .eq("id", item.invoice_id ?? "").eq("user_id", item.user_id).maybeSingle();
+        if (error) throw new Error(`invoice: ${error.message}`);
+        if (!data) continue;
+        invoice = data as TaxInvoice;
+      }
+      const claim = await rpc<Claim>(admin, "claim_account_email", { p_user_id: item.user_id, p_kind: item.kind, p_key: item.key });
+      if (claim.state !== "claimed") continue; // sent already, no usable address, or the person's daily stop
+      const now = new Date();
+      const result = await deliver(admin, claim, () => {
+        switch (item.kind) {
+          case "welcome":
+            return welcomeEmail({ name: item.name ?? null, trialEndsAt: item.trial_ends_at ?? null, trialPlan: item.trial_plan ?? null, appUrl: APP_URL, now });
+          case "trial_ending":
+            return trialEndingEmail({ name: item.name ?? null, trialEndsAt: item.trial_ends_at!, trialPlan: item.trial_plan ?? null, appUrl: APP_URL, now });
+          case "payment_failed":
+            return paymentFailedEmail({ name: item.name ?? null, plan: item.plan ?? "", billingCycle: item.billing_cycle ?? null, amount: item.amount ?? null, appUrl: APP_URL });
+          case "payment_receipt":
+            return paymentReceiptEmail({ invoice: invoice!, seller: sellerFromEnv((name) => Deno.env.get(name)), appUrl: APP_URL });
+          default:
+            throw new Error("unknown account email");
+        }
+      });
+      if (result.outcome === "refused") {
+        out.refused = true;
+        break;
+      }
+      if (result.outcome === "sent") out.sent++;
+      else out.failed++;
+      await gap();
+    } catch (e) {
+      out.failed++;
+      console.error("[send-email] account email", item.kind, e instanceof Error ? e.message : String(e));
+    }
+  }
+  return out;
+}
+
+async function runAccount(admin: SupabaseClient): Promise<Response> {
+  if (!apiKey()) return json({ success: false, connected: false, message: NOT_CONNECTED });
+  const run = await runAccountEmails(admin, Date.now() + USER_BUDGET_MS);
+  console.log("[send-email] run-account", JSON.stringify(run));
+  return json({ success: !run.refused, connected: true, ...run });
+}
+
 async function runDue(admin: SupabaseClient): Promise<Response> {
   if (!apiKey()) return json({ success: false, connected: false, message: NOT_CONNECTED });
   const deadline = Date.now() + CRON_BUDGET_MS;
   const total = { reports: 0, campaigns: 0, sent: 0, failed: 0, errors: 0 };
   let refused = false;
+
+  // Receipts and other account emails go first: they are few and people wait for them.
+  try {
+    const a = await runAccountEmails(admin, deadline);
+    total.sent += a.sent;
+    total.failed += a.failed;
+    refused = a.refused;
+  } catch (e) {
+    total.errors++;
+    console.error("[send-email] account emails", e instanceof Error ? e.message : String(e));
+  }
 
   while (!refused && Date.now() < deadline) {
     const report = await rpc<
@@ -389,10 +473,10 @@ Deno.serve(async (req: Request) => {
     }
     const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
-    if (body.action === "run-due") {
+    if (body.action === "run-due" || body.action === "run-account") {
       if (!CRON_SECRET) return json({ error: "Email jobs not configured" }, 500);
       if (!(await constantTimeEqual(req.headers.get("x-cron-secret") ?? "", CRON_SECRET))) return json({ error: "Unauthorized" }, 401);
-      return await runDue(admin);
+      return body.action === "run-due" ? await runDue(admin) : await runAccount(admin);
     }
 
     const authHeader = req.headers.get("Authorization");

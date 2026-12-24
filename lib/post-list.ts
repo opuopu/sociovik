@@ -124,8 +124,17 @@ export function editLink(p: ListedPost): { href: string; label: string } | null 
     return { href: `/dashboard/publish/compose?post=${encodeURIComponent(p.id)}`, label: 'Edit' };
   }
   if (p.state === 'failed') return { href: '/dashboard/publish/failed', label: 'Edit' };
+  // A post that waits for its time opens in Compose. One that is being sent can only be seen in the calendar.
+  if (p.status === 'scheduled' || p.status === 'queued') {
+    return { href: `/dashboard/publish/compose?post=${encodeURIComponent(p.id)}`, label: 'Edit' };
+  }
   if (p.state === 'scheduled') return { href: '/dashboard/schedule', label: 'Calendar' };
   return null;
+}
+
+/** Compose opened with a copy of the post. Every listed post can be copied; nothing is saved until the person saves. */
+export function duplicateLink(p: Pick<ListedPost, 'id'>): string {
+  return `/dashboard/publish/compose?copy=${encodeURIComponent(p.id)}`;
 }
 
 /** The post on the network. Anything but a web address is ignored. */

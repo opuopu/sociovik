@@ -120,6 +120,15 @@ export interface PostMedia {
   url: string;
   /** Size in bytes when known (uploads and library items). Size limits are skipped without it. */
   sizeBytes?: number | null;
+  /** Video length in seconds when known. Falls back to what rememberVideoDuration() stored. */
+  durationSec?: number | null;
+}
+
+// Lengths of videos read in this browser session, by media URL.
+const videoDurations = new Map<string, number>();
+
+export function rememberVideoDuration(url: string, seconds: number): void {
+  if (Number.isFinite(seconds) && seconds > 0) videoDurations.set(url, seconds);
 }
 
 export interface PlatformProblems {
@@ -130,27 +139,59 @@ export interface PlatformProblems {
 }
 
 const MB = 1024 * 1024;
-/** Largest file each network takes, in MB, from its API documentation. */
-const SIZE_LIMITS: Record<string, { image?: number; video?: number }> = {
+/**
+ * Largest file each network takes, in MB, from its API documentation. Uploads here
+ * stop at MAX_MEDIA_BYTES (1 GB), so higher limits only matter for external links.
+ * LinkedIn documents (100 MB, 300 pages) are checked in network-options.ts and by the publisher.
+ */
+export const SIZE_LIMITS: Record<string, { image?: number; video?: number }> = {
   instagram: { image: 8, video: 300 },
   threads: { image: 8, video: 1024 },
-  facebook: { image: 10 },
-  twitter: { video: 512 },
-  linkedin: { video: 500 },
+  facebook: { image: 10, video: 4096 },
+  twitter: { video: 512 }, // images and GIFs have their own checks below
+  linkedin: { image: 8, video: 5120 },
   telegram: { image: 10, video: 50 },
   bluesky: { image: 1, video: 50 },
+  youtube: { video: 256 * 1024 },
+  tiktok: { video: 4096 },
+  pinterest: { image: 20, video: 2048 },
+  tumblr: { image: 20, video: 50 },
 };
+
+/** Shortest and longest video each network takes, in seconds. */
+export const DURATION_LIMITS: Record<string, { min?: number; max: number }> = {
+  instagram: { min: 3, max: 15 * 60 },
+  threads: { max: 5 * 60 },
+  facebook: { max: 240 * 60 },
+  twitter: { min: 0.5, max: 140 },
+  linkedin: { min: 3, max: 30 * 60 },
+  bluesky: { max: 3 * 60 },
+  youtube: { max: 12 * 60 * 60 },
+  tiktok: { max: 10 * 60 },
+  pinterest: { min: 4, max: 15 * 60 },
+  tumblr: { max: 10 * 60 },
+};
+
+function durationText(seconds: number): string {
+  if (seconds < 1) return `${seconds} seconds`;
+  const total = Math.round(seconds);
+  const parts: [number, string][] = [[Math.floor(total / 3600), 'hour'], [Math.floor(total / 60) % 60, 'minute'], [total % 60, 'second']];
+  return parts.filter(([n]) => n > 0).map(([n, unit]) => `${n} ${unit}${n === 1 ? '' : 's'}`).join(' ');
+}
+
+const sizeText = (mb: number) => (mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`);
+
 /** Videos for these networks pass through our server, which has a time limit. */
 const SENT_BY_SERVER = ['youtube', 'tiktok', 'twitter', 'linkedin'];
 const SLOW_VIDEO_MB = 200;
-const MAX_ITEMS: Record<string, number> = { instagram: 10, telegram: 10, linkedin: 20, twitter: 20, bluesky: 4 };
+const MAX_ITEMS: Record<string, number> = { instagram: 10, telegram: 10, linkedin: 20, twitter: 20, bluesky: 4, tumblr: 10 };
 const SINGLE_FILE = ['threads', 'pinterest', 'tiktok', 'youtube'];
 const NO_MIXING = ['facebook', 'linkedin', 'twitter', 'bluesky'];
 const TELEGRAM_CAPTION_LIMIT = 1024;
 
 const NAMES: Record<string, string> = {
   instagram: 'Instagram', facebook: 'Facebook', twitter: 'X', linkedin: 'LinkedIn', threads: 'Threads',
-  bluesky: 'Bluesky', pinterest: 'Pinterest', tiktok: 'TikTok', youtube: 'YouTube', telegram: 'Telegram',
+  bluesky: 'Bluesky', pinterest: 'Pinterest', tiktok: 'TikTok', youtube: 'YouTube', telegram: 'Telegram', tumblr: 'Tumblr',
 };
 
 /**
@@ -198,7 +239,20 @@ export function mediaProblems(
         blocking.push(`${name} images must be ${limit.image} MB or smaller.`);
       }
       if (limit?.video && items.some((m) => asVideo(m) && (m.sizeBytes ?? 0) > (limit.video ?? 0) * MB)) {
-        blocking.push(`${name} videos must be ${limit.video === 1024 ? '1 GB' : `${limit.video} MB`} or smaller.`);
+        blocking.push(`${name} videos must be ${sizeText(limit.video)} or smaller.`);
+      }
+      const length = DURATION_LIMITS[platform];
+      for (const v of length ? videos : []) {
+        const seconds = v.durationSec ?? videoDurations.get(v.url);
+        if (!seconds) continue;
+        if (seconds > length.max) {
+          blocking.push(`${name} videos can be at most ${durationText(length.max)}. This one is ${durationText(seconds)}.`);
+          break;
+        }
+        if (length.min && seconds < length.min) {
+          blocking.push(`${name} videos must be at least ${durationText(length.min)}. This one is ${durationText(seconds)}.`);
+          break;
+        }
       }
       if (SENT_BY_SERVER.includes(platform) && videos.some((m) => (m.sizeBytes ?? 0) > SLOW_VIDEO_MB * MB)) {
         warnings.push(`Videos over ${SLOW_VIDEO_MB} MB may take too long to send to ${name}. If the post fails, use a smaller file.`);

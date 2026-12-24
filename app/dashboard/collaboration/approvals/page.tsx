@@ -1,17 +1,23 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
 import { APPROVAL_COLUMNS } from '@/lib/collaboration';
+import { listPostsToReview, type ReviewPost } from '@/lib/team-access';
+import {
+  createPostApprovalLink, renewPostApprovalLink, revokePostApprovalLink, loadLinkDetails, linkUrl, type LinkPostRow,
+} from '@/lib/approval-links';
+import { PLATFORM_PUBLISH_CONFIG } from '@/lib/publish';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { PageContainer } from '@/components/ux/page-container';
 import { PageHeader } from '@/components/ux/page-header';
 import { EmptyState } from '@/components/ux/states';
@@ -21,7 +27,7 @@ import { MotionList } from '@/components/ux/motion-list';
 import { ApprovalsTabs } from '@/components/approvals/approvals-tabs';
 import { useToast } from '@/hooks/use-toast';
 import {
-  Plus, Check, X, Clock, Link as LinkIcon, MessageSquare, AlertCircle, Eye, FileText, PenLine, Megaphone, Image as ImageIcon, type LucideIcon,
+  Plus, Check, X, Clock, Link as LinkIcon, MessageSquare, AlertCircle, Copy, FileText, PenLine, Megaphone, Image as ImageIcon, RefreshCw, Ban, type LucideIcon,
 } from 'lucide-react';
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; variant: BadgeProps['variant']; icon: LucideIcon }> = {
@@ -31,103 +37,134 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; variant: Bad
   changes_requested: { label: 'Changes requested', color: 'text-info',        variant: 'info',        icon: MessageSquare },
 };
 
-const ENTITY_ICONS: Record<string, LucideIcon> = { post: FileText, draft: PenLine, campaign: Megaphone, asset: ImageIcon };
+const ENTITY_ICONS: Record<string, LucideIcon> = { posts: LinkIcon, post: FileText, draft: PenLine, campaign: Megaphone, asset: ImageIcon };
 
 const LABEL = 'mb-1.5 block text-sm font-medium text-foreground';
-const DANGER_OUTLINE = 'border-destructive/40 text-destructive hover:border-destructive hover:bg-destructive-soft hover:text-destructive';
+const EMPTY_FORM = { title: '', notes: '', due_date: '', expires_days: '14' };
+
+const formatWhen = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'No time set';
+const formatDay = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
 export default function ClientReviewLinksPage() {
   const { user } = useAuth();
-  const { workspace, canDo, role } = useWorkspace();
+  const { workspace, role } = useWorkspace();
   const { toast } = useToast();
   const [approvals, setApprovals] = useState<any[]>([]);
+  const [expires, setExpires] = useState<Map<string, string | null>>(new Map());
+  const [linkPosts, setLinkPosts] = useState<Map<string, LinkPostRow[]>>(new Map());
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all');
   const [createOpen, setCreateOpen] = useState(false);
-  const [detailOpen, setDetailOpen] = useState<any>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ entity_type: 'post', entity_id: '', entity_title: '', notes: '', due_date: '' });
-  const [reviewNotes, setReviewNotes] = useState('');
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [waiting, setWaiting] = useState<ReviewPost[] | null>(null);
+  const [waitingError, setWaitingError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // The address is shown once: only its hash is stored.
+  const [shown, setShown] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const canApprove = canDo('approve_content');
-  const canCopyLink = role === 'admin' || role === 'manager';
+  const canMake = role === 'master_admin' || role === 'admin' || role === 'manager';
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!workspace) return;
-    const { data, error } = await supabase.from('collab_approvals').select(APPROVAL_COLUMNS).eq('workspace_id', workspace.id).order('created_at', { ascending: false });
-    if (error) toast({ title: 'Failed to load client reviews', description: error.message, variant: 'destructive' });
-    else setApprovals(data ?? []);
+    const [list, details] = await Promise.all([
+      supabase.from('collab_approvals').select(APPROVAL_COLUMNS).eq('workspace_id', workspace.id).order('created_at', { ascending: false }),
+      loadLinkDetails(workspace.id),
+    ]);
+    if (list.error) toast({ title: 'Failed to load client reviews', description: list.error.message, variant: 'destructive' });
+    else setApprovals(list.data ?? []);
+    setExpires(details.expires);
+    setLinkPosts(details.posts);
     setLoading(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const openCreate = async () => {
+    if (!workspace) return;
+    setForm(EMPTY_FORM);
+    setPicked(new Set());
+    setWaiting(null);
+    setWaitingError(null);
+    setCreateOpen(true);
+    const res = await listPostsToReview(workspace.id, 200, 0);
+    if (res.error) setWaitingError(res.error);
+    setWaiting(res.posts.filter((p) => p.can_review && p.approval_status === 'pending'));
   };
 
-  useEffect(() => { load(); }, [workspace]);
+  const togglePick = (id: string) => setPicked((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else if (next.size < 50) next.add(id);
+    return next;
+  });
+
+  const showLink = (token: string, expiresAt: string) => {
+    setCopied(false);
+    setShown({ url: linkUrl(window.location.origin, token), expiresAt });
+  };
 
   const handleCreate = async () => {
-    if (!workspace || !form.entity_title.trim()) return;
+    if (!workspace || picked.size === 0 || saving) return;
     setSaving(true);
-    const entityId = form.entity_id || crypto.randomUUID();
-    const { error } = await supabase.from('collab_approvals').insert({
-      workspace_id: workspace.id,
-      entity_type: form.entity_type,
-      entity_id: entityId,
-      entity_title: form.entity_title,
-      notes: form.notes || null,
-      due_date: form.due_date ? new Date(form.due_date).toISOString() : null,
-      status: 'pending',
+    const res = await createPostApprovalLink({
+      workspaceId: workspace.id, postIds: Array.from(picked), title: form.title, notes: form.notes,
+      dueDate: form.due_date, expiresDays: Number(form.expires_days),
     });
-    if (error) {
-      setSaving(false);
-      toast({ title: 'Failed to create the review link', description: error.message, variant: 'destructive' });
+    setSaving(false);
+    if (res.error || !res.link) {
+      toast({ title: 'Failed to create the review link', description: res.error ?? undefined, variant: 'destructive' });
       return;
     }
-    const { error: activityError } = await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user!.id, action: 'created', entity_type: 'approval', entity_id: entityId, entity_title: form.entity_title });
-    setSaving(false);
     setCreateOpen(false);
-    setForm({ entity_type: 'post', entity_id: '', entity_title: '', notes: '', due_date: '' });
+    showLink(res.link.token, res.link.expires_at);
     load();
-    toast({ title: 'Review link created', variant: activityError ? 'default' : 'success', description: activityError ? `Activity was not recorded: ${activityError.message}` : canCopyLink ? 'Copy the link and send it to your client.' : 'An admin or manager can copy the link and send it to the client.' });
   };
 
-  const handleReview = async (id: string, status: string) => {
-    setSaving(true);
-    const { data: updated, error } = await supabase.from('collab_approvals').update({
-      status,
-      reviewed_by: user!.id,
-      reviewer_notes: reviewNotes || null,
-      updated_at: new Date().toISOString(),
-    }).eq('id', id).eq('status', 'pending').select('id');
-    if (error) {
-      setSaving(false);
-      toast({ title: 'Failed to save the review', description: error.message, variant: 'destructive' });
+  const handleRenew = async (approval: any) => {
+    if (busyId) return;
+    setBusyId(approval.id);
+    const res = await renewPostApprovalLink(approval.id, 14);
+    setBusyId(null);
+    if (res.error || !res.link) {
+      toast({ title: 'Could not make a new link', description: res.error ?? undefined, variant: 'destructive' });
       return;
     }
-    // Row level security and an answer that came in through the link both update no rows without an error.
-    if (!updated?.length) {
-      setSaving(false);
-      setDetailOpen(null);
-      load();
-      toast({ title: 'Review was not saved', description: 'This request was already answered, or you do not have access to change it.', variant: 'destructive' });
-      return;
-    }
-    let activityError: string | null = null;
-    if (workspace) {
-      const { error: logError } = await supabase.from('collab_activity').insert({ workspace_id: workspace.id, user_id: user!.id, action: status, entity_type: 'approval', entity_id: id, entity_title: detailOpen?.entity_title });
-      activityError = logError?.message ?? null;
-    }
-    setSaving(false);
-    setDetailOpen(null);
-    setReviewNotes('');
+    showLink(res.link.token, res.link.expires_at);
     load();
-    toast({ title: `${status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : 'Changes requested'}`, variant: activityError ? 'default' : 'success', description: activityError ? `Activity was not recorded: ${activityError}` : undefined });
   };
 
-  const handleCopyLink = async (approval: any) => {
+  const handleRevoke = async (approval: any) => {
+    if (busyId) return;
+    setBusyId(approval.id);
+    const error = await revokePostApprovalLink(approval.id);
+    setBusyId(null);
+    if (error) { toast({ title: 'Could not turn the link off', description: error, variant: 'destructive' }); return; }
+    toast({ title: 'Link turned off', description: 'The address no longer opens.', variant: 'success' });
+    load();
+  };
+
+  const copyShown = async () => {
+    if (!shown) return;
+    try {
+      await navigator.clipboard.writeText(shown.url);
+      setCopied(true);
+    } catch {
+      toast({ title: 'Could not copy the link', description: 'Select the address and copy it by hand.', variant: 'destructive' });
+    }
+  };
+
+  // Old typed-text links keep their stored address.
+  const handleCopyOld = async (approval: any) => {
     const { data: token, error } = await supabase.rpc('get_approval_link_token', { p_approval_id: approval.id });
     if (error || !token) {
-      toast({ title: 'Could not get the review link', description: error?.message ?? 'Create a new request to get one.', variant: 'destructive' });
+      toast({ title: 'Could not get the review link', description: error?.message ?? 'This link has no address.', variant: 'destructive' });
       return;
     }
-    const url = `${window.location.origin}/approve/${encodeURIComponent(token)}`;
+    const url = linkUrl(window.location.origin, token);
     try {
       await navigator.clipboard.writeText(url);
     } catch {
@@ -152,19 +189,19 @@ export default function ClientReviewLinksPage() {
     const diff = Date.now() - new Date(dt).getTime();
     if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
     if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
-    return new Date(dt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    return formatDay(dt);
   };
 
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
         title="Client review links"
-        description="Links that let clients review content without logging in"
-        actions={
-          <Button onClick={() => setCreateOpen(true)}>
+        description="Send posts that wait for approval to a client. They approve, reject or ask for changes without logging in."
+        actions={canMake && (
+          <Button onClick={openCreate}>
             <Plus className="mr-2 h-4 w-4" />New Review Link
           </Button>
-        }
+        )}
       >
         <ApprovalsTabs />
       </PageHeader>
@@ -188,8 +225,9 @@ export default function ClientReviewLinksPage() {
           <EmptyState
             icon={LinkIcon}
             title={approvals.length === 0 ? 'No client review links yet' : 'No results for this filter'}
-            actionLabel={approvals.length === 0 ? 'New Review Link' : undefined}
-            onAction={() => setCreateOpen(true)}
+            description={approvals.length === 0 && !canMake ? 'An admin or manager can make a link.' : undefined}
+            actionLabel={approvals.length === 0 && canMake ? 'New Review Link' : undefined}
+            onAction={openCreate}
           />
         </Card>
       ) : (
@@ -197,8 +235,14 @@ export default function ClientReviewLinksPage() {
           {filtered.map(a => {
             const sc = STATUS_CONFIG[a.status] ?? STATUS_CONFIG.pending;
             const StatusIcon = sc.icon;
+            const isPostLink = a.entity_type === 'posts';
             const EntityIcon = ENTITY_ICONS[a.entity_type] ?? FileText;
             const isOverdue = a.due_date && new Date(a.due_date) < new Date() && a.status === 'pending';
+            const rows = linkPosts.get(a.id) ?? [];
+            const answered = rows.filter((r) => r.decision);
+            const expiresAt = expires.get(a.id) ?? null;
+            const isOff = isPostLink && (!expiresAt || new Date(expiresAt) <= new Date());
+            const notes = answered.filter((r) => r.note);
             return (
               <li key={a.id} className="flex flex-col gap-4 rounded-xl border border-border/70 bg-card p-4 shadow-card sm:flex-row sm:items-start sm:p-5">
                 <div className="flex min-w-0 flex-1 items-start gap-4">
@@ -211,26 +255,47 @@ export default function ClientReviewLinksPage() {
                       <Badge variant={sc.variant} className="gap-1">
                         <StatusIcon className="h-3 w-3" aria-hidden="true" />{sc.label}
                       </Badge>
+                      {!isPostLink && <Badge variant="neutral">Text only, no post</Badge>}
+                      {isOff && <Badge variant="neutral">Link closed</Badge>}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span className="capitalize">{a.entity_type}</span>
-                      <span>v{a.version}</span>
-                      {a.due_date && <span className={`flex items-center gap-1 ${isOverdue ? 'font-semibold text-destructive' : ''}`}>{isOverdue ? <AlertCircle className="h-3.5 w-3.5" role="img" aria-label="Overdue" /> : <Clock className="h-3.5 w-3.5" aria-hidden="true" />}Due {new Date(a.due_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>}
+                      {isPostLink
+                        ? <span>{rows.length} {rows.length === 1 ? 'post' : 'posts'}, {answered.length} answered</span>
+                        : <span className="capitalize">{a.entity_type}</span>}
+                      {isPostLink && !isOff && expiresAt && <span>Open until {formatDay(expiresAt)}</span>}
+                      {a.due_date && <span className={`flex items-center gap-1 ${isOverdue ? 'font-semibold text-destructive' : ''}`}>{isOverdue ? <AlertCircle className="h-3.5 w-3.5" role="img" aria-label="Overdue" /> : <Clock className="h-3.5 w-3.5" aria-hidden="true" />}Due {formatDay(a.due_date)}</span>}
                       <span>{timeAgo(a.created_at)}</span>
                     </div>
                     {a.notes && <p className="mt-2 break-words text-sm text-muted-foreground">&quot;{a.notes}&quot;</p>}
                     {a.reviewer_notes && a.status !== 'pending' && <p className="mt-2 break-words rounded-lg bg-muted px-3 py-2 text-sm text-foreground">Reviewer: &quot;{a.reviewer_notes}&quot;</p>}
+                    {notes.length > 0 && (
+                      <ul className="mt-2 space-y-1">
+                        {notes.map((r) => (
+                          <li key={r.post_id} className="break-words rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
+                            {STATUS_CONFIG[r.decision!]?.label}: &quot;{r.note}&quot;
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 </div>
-                <div className="flex flex-shrink-0 items-center gap-2 empty:hidden">
-                  {canApprove && a.status === 'pending' && (
-                    <Button className="flex-1 sm:flex-none" onClick={() => { setDetailOpen(a); setReviewNotes(''); }}>
-                      <Eye className="mr-2 h-4 w-4" />Review
+                <div className="flex flex-shrink-0 flex-wrap items-center gap-2 empty:hidden">
+                  {isPostLink && a.requested_by === user?.id && canMake && (
+                    <Button variant="outline" className="flex-1 sm:flex-none" pending={busyId === a.id} disabled={!!busyId} onClick={() => handleRenew(a)}
+                      title="Makes a new address. The old one stops working.">
+                      <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />New link
                     </Button>
                   )}
-                  {canCopyLink && <Button variant="outline" size="icon" onClick={() => handleCopyLink(a)} title="Copy review link" aria-label="Copy review link">
-                    {copiedId === a.id ? <Check className="h-4 w-4 animate-pop text-success" /> : <LinkIcon className="h-4 w-4" />}
-                  </Button>}
+                  {isPostLink && !isOff && (a.requested_by === user?.id || role === 'master_admin' || role === 'admin') && (
+                    <Button variant="outline" size="icon" disabled={!!busyId} onClick={() => handleRevoke(a)} title="Turn the link off" aria-label="Turn the link off">
+                      <Ban className="h-4 w-4" />
+                    </Button>
+                  )}
+                  {!isPostLink && canMake && (
+                    <Button variant="outline" size="icon" onClick={() => handleCopyOld(a)} title="Copy review link" aria-label="Copy review link">
+                      {copiedId === a.id ? <Check className="h-4 w-4 animate-pop text-success" /> : <LinkIcon className="h-4 w-4" />}
+                    </Button>
+                  )}
                 </div>
               </li>
             );
@@ -241,32 +306,63 @@ export default function ClientReviewLinksPage() {
 
       {/* Create Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
-          <DialogHeader><DialogTitle>New review link</DialogTitle></DialogHeader>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>New review link</DialogTitle>
+            <DialogDescription>Choose the posts the client should see. Their answer is applied to the post: approved posts are scheduled, the others go back to the author with the note.</DialogDescription>
+          </DialogHeader>
           <div className="space-y-4">
+            <fieldset>
+              <legend className={LABEL}>Posts waiting for approval * <span className="font-normal text-muted-foreground">({picked.size} chosen)</span></legend>
+              {waiting === null ? (
+                <div role="status" aria-label="Loading posts"><SkeletonList /></div>
+              ) : waitingError ? (
+                <p role="alert" className="rounded-lg bg-destructive-soft px-3 py-2 text-sm text-destructive">Could not load the posts: {waitingError}</p>
+              ) : waiting.length === 0 ? (
+                <p className="rounded-lg bg-muted px-3 py-3 text-sm text-muted-foreground">No post is waiting for your approval. A link can be made once a teammate sends a post for approval.</p>
+              ) : (
+                <ul className="max-h-72 divide-y divide-border/70 overflow-y-auto rounded-lg border border-border/70">
+                  {waiting.map((p) => (
+                    <li key={p.id}>
+                      <label htmlFor={`pick-${p.id}`} className="flex cursor-pointer items-start gap-3 px-3 py-3 hover:bg-muted/50">
+                        <Checkbox id={`pick-${p.id}`} className="mt-0.5" checked={picked.has(p.id)} onCheckedChange={() => togglePick(p.id)} />
+                        {p.media_urls?.[0] && !/\.(mp4|mov|m4v|webm)(\?|$)/i.test(p.media_urls[0]) && (
+                          <img src={p.media_urls[0]} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded-md object-cover" />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="line-clamp-2 break-words text-sm text-foreground">{p.content || p.title || 'No caption'}</span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
+                            {[PLATFORM_PUBLISH_CONFIG[p.platform]?.label ?? p.platform, p.account_name, formatWhen(p.scheduled_at), p.author_name && `by ${p.author_name}`].filter(Boolean).join(' · ')}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </fieldset>
+            <div><label htmlFor="link-title" className={LABEL}>Title</label>
+              <Input id="link-title" value={form.title} maxLength={200} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="June posts for review" /></div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div><label htmlFor="link-type" className={LABEL}>Content type</label>
-                <Select value={form.entity_type} onValueChange={v => setForm({ ...form, entity_type: v })}>
-                  <SelectTrigger id="link-type" className="capitalize"><SelectValue /></SelectTrigger>
+              <div><label htmlFor="link-due" className={LABEL}>Answer wanted by</label>
+                <Input id="link-due" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} /></div>
+              <div><label htmlFor="link-expiry" className={LABEL}>Link stays open for</label>
+                <Select value={form.expires_days} onValueChange={v => setForm({ ...form, expires_days: v })}>
+                  <SelectTrigger id="link-expiry"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {['post','draft','campaign','asset'].map(t => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}
+                    {[['3', '3 days'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days'], ['90', '90 days']].map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
-              <div><label htmlFor="link-due" className={LABEL}>Due date</label>
-                <Input id="link-due" type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} /></div>
             </div>
-            <div><label htmlFor="link-title" className={LABEL}>Title *</label>
-              <Input id="link-title" value={form.entity_title} onChange={e => setForm({ ...form, entity_title: e.target.value })} placeholder="Content title or description" /></div>
-            <div><label htmlFor="link-notes" className={LABEL}>Notes for reviewer</label>
-              <Textarea id="link-notes" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Any context or instructions for the reviewer…" className="resize-none" /></div>
-            <div className="rounded-xl bg-accent p-4 text-sm leading-relaxed text-accent-foreground">
-              <p className="mb-1 font-semibold">Share link</p>
-              <p>An admin or manager can copy the link after it is created. Clients can approve, reject, or request changes without logging in.</p>
-            </div>
+            <div><label htmlFor="link-notes" className={LABEL}>Notes for the client</label>
+              <Textarea id="link-notes" value={form.notes} maxLength={2000} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Any context or instructions for the reviewer…" className="resize-none" /></div>
+            <p className="rounded-xl bg-accent p-4 text-sm leading-relaxed text-accent-foreground">
+              Anyone with the link can read these posts and answer them with your rights, so send it only to the client. The address is shown once.
+            </p>
             <div className="flex gap-3">
               <Button variant="outline" className="flex-1" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button className="flex-1" pending={saving} onClick={handleCreate} disabled={saving || !form.entity_title.trim()}>
+              <Button className="flex-1" pending={saving} onClick={handleCreate} disabled={saving || picked.size === 0}>
                 Create Link
               </Button>
             </div>
@@ -274,30 +370,22 @@ export default function ClientReviewLinksPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Review Dialog */}
-      <Dialog open={!!detailOpen} onOpenChange={() => { setDetailOpen(null); setReviewNotes(''); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader><DialogTitle className="break-words pr-6 text-left">Review: {detailOpen?.entity_title}</DialogTitle></DialogHeader>
-          {detailOpen && (
+      {/* The address, shown once */}
+      <Dialog open={!!shown} onOpenChange={(open) => { if (!open) setShown(null); }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Your review link</DialogTitle>
+            <DialogDescription>Copy it now. It is not shown again; if it is lost, make a new link for the same posts.</DialogDescription>
+          </DialogHeader>
+          {shown && (
             <div className="space-y-4">
-              <div className="rounded-xl bg-muted p-4">
-                <p className="text-sm font-semibold capitalize text-foreground">{detailOpen.entity_type}</p>
-                {detailOpen.notes && <p className="mt-1 break-words text-sm text-muted-foreground">&quot;{detailOpen.notes}&quot;</p>}
-              </div>
-              <div>
-                <label htmlFor="link-review-notes" className={LABEL}>Review Notes (optional)</label>
-                <Textarea id="link-review-notes" value={reviewNotes} onChange={e => setReviewNotes(e.target.value)} placeholder="Add feedback or reason for decision…" className="resize-none" />
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <Button variant="success" onClick={() => handleReview(detailOpen.id, 'approved')} disabled={saving}>
-                  <Check className="mr-2 h-4 w-4" />Approve
+              <Input readOnly value={shown.url} aria-label="Review link" onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
+              <p className="text-sm text-muted-foreground">Open until {new Date(shown.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}.</p>
+              <div className="flex gap-3">
+                <Button className="flex-1" onClick={copyShown}>
+                  {copied ? <Check className="mr-2 h-4 w-4" aria-hidden="true" /> : <Copy className="mr-2 h-4 w-4" aria-hidden="true" />}{copied ? 'Copied' : 'Copy link'}
                 </Button>
-                <Button variant="outline" onClick={() => handleReview(detailOpen.id, 'changes_requested')} disabled={saving}>
-                  <MessageSquare className="mr-2 h-4 w-4" />Changes
-                </Button>
-                <Button variant="outline" className={DANGER_OUTLINE} onClick={() => handleReview(detailOpen.id, 'rejected')} disabled={saving}>
-                  <X className="mr-2 h-4 w-4" />Reject
-                </Button>
+                <Button variant="outline" className="flex-1" onClick={() => setShown(null)}>Done</Button>
               </div>
             </div>
           )}

@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { PLATFORM_META, publishPost } from '@/lib/social';
 import { listAllWorkspaceAccounts, submitPostsForApproval } from '@/lib/team-access';
 import {
-  approvalNotice, editResetsApproval, isOwnDraft, planRows, rowScheduledAt, rowStatus, submitLabel, usesApproval, RESET_NOTICE,
+  approvalNotice, editResetsApproval, isOwnEditable, planRows, EDITABLE_STATUSES, rowScheduledAt, rowStatus, submitLabel, usesApproval, RESET_NOTICE,
   type PickerAccount,
 } from '@/lib/compose-plan';
 import {
@@ -67,6 +67,7 @@ import { NetworkOptionsPanel } from '@/components/publish/network-options';
 import { ComposeAiDialog } from '@/components/publish/compose-ai-dialog';
 import { EMPTY_NETWORK_OPTIONS, networkOptionProblems, networkOptionsFrom, withNetworkMeta, type NetworkOptions } from '@/lib/network-options';
 import { useLocalisation } from '@/lib/use-localisation';
+import { duplicateRow } from '@/lib/post-tools';
 import { formatStamp } from '@/lib/localisation';
 import { canManageSetup } from '@/lib/setup-rules';
 import {
@@ -393,7 +394,7 @@ function Composer() {
     if (!storeKey || !dataLoaded || restoreChecked.current) return;
     restoreChecked.current = true;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('post') || params.get('draft')) return;
+    if (params.get('post') || params.get('copy') || params.get('draft')) return;
     if (hasPrefill(parsePrefill(window.location.search, mediaBucketBase()))) { setAutosaveOn(true); return; }
     const saved = loadSnapshot(storeKey);
     if (saved) setPendingRestore(saved); else setAutosaveOn(true);
@@ -487,31 +488,44 @@ function Composer() {
     if (f.link) { setLinkUrl(f.link); setShowAdvanced(true); }
   }, []);
 
-  // "Edit" on the Drafts page opens a saved post. Only the user's own drafts load, and saving
-  // updates that row instead of adding a second one.
+  // "Edit" opens a saved post: a draft, or one that waits for its time. Only the user's own posts load, and
+  // saving updates that row instead of adding a second one. "Duplicate" (?copy=) fills the editor with a copy
+  // of any post the person can read; nothing is saved until they save, and it is saved as a new post.
   const postLoaded = useRef(false);
   useEffect(() => {
     if (!user || !workspace || postLoaded.current || !dataLoaded) return;
-    const postId = new URLSearchParams(window.location.search).get('post');
+    const params = new URLSearchParams(window.location.search);
+    const copyId = params.get('post') ? null : params.get('copy');
+    const postId = params.get('post') ?? copyId;
     postLoaded.current = true;
     if (!postId) return;
     (async () => {
-      const { data, error } = await supabase.from('publishing_posts').select('*').eq('id', postId).maybeSingle();
-      if (error || !isOwnDraft(data, user.id, workspace.id)) {
-        toast({ title: 'Could not open the post', description: error?.message ?? 'It was not found, it is not your draft, or it was already sent.', variant: 'destructive' });
+      const { data: found, error } = await supabase.from('publishing_posts').select('*').eq('id', postId).maybeSingle();
+      if (copyId) {
+        if (error || !found || (found.workspace_id && found.workspace_id !== workspace.id)) {
+          toast({ title: 'Could not copy the post', description: error?.message ?? 'It was not found, or you do not have access to it.', variant: 'destructive' });
+          return;
+        }
+      } else if (error || !isOwnEditable(found, user.id, workspace.id)) {
+        toast({ title: 'Could not open the post', description: error?.message ?? 'It was not found, it is not your post, or it was already sent.', variant: 'destructive' });
         return;
       }
-      setEditingPost({ id: data.id, accountId: data.social_account_id ?? null, approval_status: data.approval_status ?? null });
+      // A copy takes the text, media, account and options. It has no time, no repeat, no tags and no approval.
+      const data = copyId
+        ? { ...duplicateRow(found, 'draft')!, id: found.id, metadata: found.metadata, approval_status: null }
+        : found;
+      if (copyId) window.history.replaceState(null, '', window.location.pathname);
+      else setEditingPost({ id: data.id, accountId: data.social_account_id ?? null, approval_status: data.approval_status ?? null });
       setContent(data.content ?? '');
       setMediaUrls(data.media_urls ?? []);
       setLinkUrl(data.link_url ?? '');
       if (data.link_url) setShowAdvanced(true);
       setFirstComment(data.first_comment ?? '');
       const meta = data.metadata && typeof data.metadata === 'object' && !Array.isArray(data.metadata) ? data.metadata as Record<string, unknown> : {};
-      setPostMeta(meta);
+      if (!copyId) setPostMeta(meta);
       setNetOpts(networkOptionsFrom(meta));
       setShortenChoice(typeof meta.shortenLinks === 'boolean' ? meta.shortenLinks : null);
-      tagIdsOfPost(data.id).then(setTagIds);
+      if (!copyId) tagIdsOfPost(data.id).then(setTagIds);
       setAltTexts(altMapFrom(data.media_urls, data.media_alt_texts));
       setThumbnailUrl(data.video_thumbnail_url ?? null);
       if (data.recurrence) {
@@ -521,7 +535,7 @@ function Composer() {
       if (data.scheduled_at) {
         setScheduleMode('schedule');
         setScheduledAt(toLocalInputValue(new Date(data.scheduled_at)));
-      } else {
+      } else if (!copyId) {
         setScheduleMode('draft');
       }
       const acct = accounts.find((a) => a.id === data.social_account_id);
@@ -800,9 +814,9 @@ function Composer() {
         let rowId: string;
         if (editingPost && plan.updateAccountId === acct.id) {
           const { data: upd, error: updErr } = await supabase.from('publishing_posts').update(fields)
-            .eq('id', editingPost.id).eq('user_id', user.id).eq('status', 'draft').select('id');
+            .eq('id', editingPost.id).eq('user_id', user.id).in('status', EDITABLE_STATUSES).select('id');
           if (updErr || !upd?.length) {
-            failures.push(`${label}: ${updErr?.message ?? 'this draft can no longer be changed'}`);
+            failures.push(`${label}: ${updErr?.message ?? 'this post can no longer be changed'}`);
             continue;
           }
           rowId = editingPost.id;
@@ -985,8 +999,8 @@ function Composer() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Compose post"
-        description="Create and schedule content across all platforms"
+        title={editingPost ? 'Edit post' : 'Compose post'}
+        description={editingPost ? 'Your changes are saved to this post. It is not posted twice.' : 'Create and schedule content across all platforms'}
         actions={
           <Button variant="outline" asChild>
             <Link href="/dashboard/publish/import"><FileUp className="mr-2 h-4 w-4" aria-hidden="true" />Import from CSV</Link>
@@ -1295,7 +1309,7 @@ function Composer() {
               {hasImage && (
                 <div className="space-y-3 rounded-lg bg-muted p-4">
                   <p className="text-sm font-semibold text-foreground">Alt text</p>
-                  <p className="text-xs text-muted-foreground">Describes each image for people who use screen readers. Used on Facebook, Instagram, X, LinkedIn, Pinterest and Bluesky.</p>
+                  <p className="text-xs text-muted-foreground">Describes each image for people who use screen readers. Used on Facebook, Instagram, X, LinkedIn, Pinterest, Bluesky and Tumblr.</p>
                   {mediaUrls.map((url, i) => isVideoUrl(url) ? null : (
                     <div key={`${url}#${i}`} className="flex items-center gap-3">
                       <img src={url} alt="" className="h-11 w-11 shrink-0 rounded-md object-cover" />

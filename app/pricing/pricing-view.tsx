@@ -14,12 +14,14 @@ import type { CmsContent } from '@/lib/cms-server';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { GST_NOTE } from '@/lib/gst';
+import { PRICING_FAQS as faqs } from '@/supabase/functions/_shared/pricing_faq';
 import {
-  COMPARISON_ROWS, DEFAULT_PLAN_LIMITS, TRIAL_CTA, TRIAL_NOTE, YEARLY_SAVING,
+  DEFAULT_PLAN_LIMITS, TRIAL_CTA, TRIAL_NOTE, YEARLY_SAVING,
   formatLimit, formatRupees, parsePlanLimits, priceView,
   type BillingInterval, type PaidPlan, type PlanLimits,
 } from '@/lib/pricing';
 import { CheckCircle, ArrowRight, ChevronDown } from 'lucide-react';
+import { FeatureComparison } from '@/components/pricing/feature-comparison';
 
 const TAGLINES: Record<PaidPlan, string> = {
   essential: 'For creators and small businesses getting organised.',
@@ -43,33 +45,6 @@ const ENTERPRISE_FEATURES = [
   'Limits set to fit your organisation',
   'Help with setup and onboarding',
   'Priority support',
-];
-
-const faqs = [
-  {
-    q: 'How does the free trial work?',
-    a: 'Every new account gets 14 days free on the plan you pick, with no credit card. When the trial ends you choose a plan to keep publishing and using AI. Your posts, accounts and data are kept.',
-  },
-  {
-    q: 'Do prices include GST?',
-    a: 'No. Prices are shown before tax, and 18% GST is added at checkout. The checkout shows the plan price, the GST and the total before you pay.',
-  },
-  {
-    q: 'How much do I save with yearly billing?',
-    a: 'Yearly billing costs 20% less than paying month by month. You pay for the full year at once.',
-  },
-  {
-    q: 'What are AI tokens?',
-    a: 'AI tokens pay for AI captions, images and videos. Each plan adds its monthly tokens to your token bank, and unused tokens carry over up to the bank limit.',
-  },
-  {
-    q: 'Can I change my plan?',
-    a: 'Yes, you can move to a higher plan at any time and it takes effect immediately. Moving to a lower plan is not available online yet. Please contact us.',
-  },
-  {
-    q: 'What payment methods are accepted?',
-    a: 'All major credit and debit cards, UPI, net banking and wallets, through Razorpay.',
-  },
 ];
 
 // Plain text only: non-strings are ignored and the value is rendered as a text node.
@@ -131,7 +106,7 @@ export function PricingView({ cms }: { cms: CmsContent }) {
                 <span className="font-semibold text-success">{YEARLY_SAVING}</span> with yearly billing.
               </p>
               <p className="mt-4 border-t pt-4 text-sm leading-relaxed text-muted-foreground">
-                {TRIAL_NOTE} Prices exclude GST; 18% GST is added at checkout.
+                {TRIAL_NOTE} Prices include 18% GST; nothing is added at checkout.
               </p>
             </div>
           }
@@ -219,73 +194,7 @@ export function PricingView({ cms }: { cms: CmsContent }) {
             </div>
 
             {/* Comparison table. Phones skip it: the cards above list the main facts. */}
-            <Reveal className="mt-20 hidden md:block">
-              <h2 className="mb-8 text-3xl font-bold text-foreground sm:text-4xl">Full plan comparison</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[44rem] border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="w-52 py-4 pr-4 text-left font-medium text-muted-foreground">Feature</th>
-                      {plans.map((plan) => (
-                        <th
-                          key={plan.plan_key}
-                          className={`px-4 py-4 text-center font-semibold ${
-                            plan.plan_key === 'premium' ? 'rounded-t-lg bg-accent text-accent-foreground' : 'text-foreground'
-                          }`}
-                        >
-                          {plan.display_name}
-                        </th>
-                      ))}
-                      <th className="px-4 py-4 text-center font-semibold text-foreground">Enterprise</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    <tr>
-                      <td className="py-4 pr-4 text-muted-foreground">{yearly ? 'Price per month, billed yearly' : 'Price per month'}</td>
-                      {plans.map((plan) => {
-                        const price = priceView(plan, interval);
-                        const hl = plan.plan_key === 'premium';
-                        return (
-                          <td key={plan.plan_key} className={`px-4 py-4 text-center tabular-nums ${hl ? 'bg-accent font-semibold text-accent-foreground' : 'text-foreground'}`}>
-                            {formatRupees(price.perMonth)}
-                            <span className="block text-xs font-normal text-muted-foreground">
-                              {yearly ? `${formatRupees(price.billed)}/year ${GST_NOTE}` : GST_NOTE}
-                            </span>
-                          </td>
-                        );
-                      })}
-                      <td className="px-4 py-4 text-center text-foreground">Custom</td>
-                    </tr>
-                    {COMPARISON_ROWS.map((row) => (
-                      <tr key={row.label}>
-                        <td className="py-4 pr-4 text-muted-foreground">{row.label}</td>
-                        {plans.map((plan) => {
-                          const hl = plan.plan_key === 'premium';
-                          return (
-                            <td key={plan.plan_key} className={`px-4 py-4 text-center tabular-nums ${hl ? 'bg-accent font-semibold text-accent-foreground' : 'text-foreground'}`}>
-                              {row.value(plan)}
-                            </td>
-                          );
-                        })}
-                        <td className="px-4 py-4 text-center text-foreground">Custom</td>
-                      </tr>
-                    ))}
-                    <tr>
-                      <td className="py-4 pr-4 text-muted-foreground">Free trial</td>
-                      {plans.map((plan) => {
-                        const hl = plan.plan_key === 'premium';
-                        return (
-                          <td key={plan.plan_key} className={`px-4 py-4 text-center ${hl ? 'bg-accent font-semibold text-accent-foreground' : 'text-foreground'}`}>
-                            14 days
-                          </td>
-                        );
-                      })}
-                      <td className="px-4 py-4 text-center text-foreground">On request</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </Reveal>
+            <FeatureComparison plans={plans} interval={interval} />
           </Wrap>
         </section>
 

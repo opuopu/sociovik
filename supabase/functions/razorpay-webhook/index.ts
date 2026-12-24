@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { cancelAtProvider, createPaymentStore, getEventId, processEvent, verifySignature } from "../_shared/payments.ts";
+import { cancelAtProvider, createPaymentStore, getEventId, processEvent, taxInvoiceRequest, verifySignature } from "../_shared/payments.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,6 +42,32 @@ async function cancelReplacedPlans(db: any, userId: string): Promise<boolean> {
   return allDone;
 }
 
+/**
+ * Gives the paid payment its tax invoice (once) and asks send-email to send the receipt.
+ * It never fails the webhook: the plan is already saved, and the hourly email job sends any receipt that is still due.
+ */
+async function issueInvoice(db: any, request: Record<string, string | null>): Promise<void> {
+  try {
+    const { data: invoiceId, error } = await db.rpc("issue_tax_invoice", request);
+    if (error) throw new Error(error.message);
+    if (invoiceId) notifyAccountEmails();
+  } catch (err: any) {
+    console.error(`[Razorpay Webhook] Invoice for payment ${request.p_payment_id} not issued: ${err.message}`);
+  }
+}
+
+/** Asks send-email to send the account emails that are due now. Not awaited, so the payment provider gets its answer at once. */
+function notifyAccountEmails(): void {
+  const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
+  if (!cronSecret) return;
+  const send = fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-cron-secret": cronSecret },
+    body: JSON.stringify({ action: "run-account" }),
+  }).then((res) => res.body?.cancel()).catch(() => undefined);
+  (globalThis as any).EdgeRuntime?.waitUntil?.(send);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -67,11 +93,17 @@ Deno.serve(async (req: Request) => {
 
     const db = createClient(SUPABASE_URL, SERVICE_KEY);
     const eventId = await getEventId(req.headers.get("X-Razorpay-Event-Id"), rawBody);
-    const { result, action, userId } = await processEvent(createPaymentStore(db), eventId, event);
+    const done = await processEvent(createPaymentStore(db), eventId, event);
+    const { result, action, userId } = done;
 
     if (result === "applied" && action.kind === "reject") {
       console.error(`[Razorpay Webhook] Needs review: event ${eventId} (${event.event}) rejected: ${action.reason}`);
     }
+
+    // Runs for repeats too: a payment that has its invoice keeps it, and one that missed it gets it now.
+    const invoiceRequest = taxInvoiceRequest(event, done);
+    if (invoiceRequest) await issueInvoice(db, invoiceRequest);
+    else if (result === "applied" && action.kind === "payment_failed") notifyAccountEmails();
 
     // Runs for repeats too, so a cancellation that failed is tried again. A 5xx asks for that repeat.
     if (userId && !(await cancelReplacedPlans(db, userId))) {

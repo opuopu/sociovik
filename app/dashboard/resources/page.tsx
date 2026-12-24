@@ -113,20 +113,27 @@ export default function ResourcesPage() {
         )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* A list with nothing in it is not shown. */}
+      {(VIDEO_TUTORIALS.length > 0 || WEBINARS.length > 0) && (
+      <div className={`grid gap-6 ${VIDEO_TUTORIALS.length > 0 && WEBINARS.length > 0 ? 'lg:grid-cols-2' : ''}`}>
+        {VIDEO_TUTORIALS.length > 0 && (
         <section aria-labelledby="video-heading">
           <h2 id="video-heading" className="mb-3 text-lg font-semibold text-foreground">Video tutorials</h2>
           <Card><CardContent className="p-0">
             <LinkList items={VIDEO_TUTORIALS} icon={PlayCircle} empty="No videos yet. We will add them here as they are ready." />
           </CardContent></Card>
         </section>
+        )}
+        {WEBINARS.length > 0 && (
         <section aria-labelledby="webinar-heading">
           <h2 id="webinar-heading" className="mb-3 text-lg font-semibold text-foreground">Webinars</h2>
           <Card><CardContent className="p-0">
             <LinkList items={WEBINARS} icon={CalendarClock} empty="No webinars planned yet." />
           </CardContent></Card>
         </section>
+        )}
       </div>
+      )}
 
       <section aria-labelledby="training-heading" className="mt-6">
         <Card>

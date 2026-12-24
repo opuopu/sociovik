@@ -40,7 +40,7 @@ const faqs = [
   { q: 'How do I track social media performance?', a: 'Open analytics, choose a date range and filter by platform. Compare similar posts over the same period. Check failed posts separately so a publishing issue doesn’t skew your conclusions.' },
 ];
 
-const TRIAL_NOTE = '14-day free trial · No credit card required · Prices + 18% GST';
+const TRIAL_NOTE = '14-day free trial · No credit card required · Prices include 18% GST';
 
 export function HomeView() {
   return (
@@ -91,7 +91,7 @@ export function HomeView() {
                 <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                   <Button size="lg" asChild>
                     <Link href="/signup">
-                      Start your free trial <ArrowRight className="ml-2 h-4 w-4" />
+                      Start Free Trial <ArrowRight className="ml-2 h-4 w-4" />
                     </Link>
                   </Button>
                   <Button size="lg" variant="secondary" asChild>
@@ -264,7 +264,7 @@ export function HomeView() {
             text="Start with one brand and a post you already have in mind. Write the caption, choose your time and see how it fits alongside the rest of your week."
             actions={
               <Button size="lg" asChild>
-                <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
+                <Link href="/signup">Start Free Trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
               </Button>
             }
             note={TRIAL_NOTE}

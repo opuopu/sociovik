@@ -7,7 +7,7 @@ export type DateRange =
 
 export type Platform =
   | 'instagram' | 'facebook' | 'twitter' | 'linkedin'
-  | 'youtube' | 'tiktok' | 'threads' | 'pinterest' | 'google_business' | 'bluesky';
+  | 'youtube' | 'tiktok' | 'threads' | 'pinterest' | 'google_business' | 'bluesky' | 'tumblr';
 
 export const PLATFORMS: Platform[] = [
   'instagram', 'facebook', 'twitter', 'linkedin',
@@ -25,6 +25,7 @@ export const PLATFORM_META: Record<Platform, { label: string; color: string; bg:
   pinterest:       { label: 'Pinterest',        color: '#E60023', bg: '#fff1f2', textColor: '#be123c' },
   google_business: { label: 'Google Business', color: '#4285F4', bg: '#eff6ff', textColor: '#1d4ed8' },
   bluesky:         { label: 'Bluesky',          color: '#1185FE', bg: '#eff6ff', textColor: '#1d4ed8' },
+  tumblr:          { label: 'Tumblr',           color: '#001935', bg: '#f1f5f9', textColor: '#0f172a' },
 };
 
 export interface KPIMetrics {

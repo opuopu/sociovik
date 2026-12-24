@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs under Deno: deno test --no-check --no-lock --node-modules-dir=manual lib/post-list_test.ts
 import assert from 'node:assert/strict';
 import {
-  bulkResult, canCancel, canDelete, canRetry, canSelect, dayStart, editLink, hasFilter, lastPage, listArgs, NO_FILTER, openLink, pageLabel, tabFrom, whenText,
+  bulkResult, canCancel, canDelete, canRetry, canSelect, dayStart, duplicateLink, editLink, hasFilter, lastPage, listArgs, NO_FILTER, openLink, pageLabel, tabFrom, whenText,
 } from './post-list.ts';
 
 const post = (over = {}) => ({
@@ -55,6 +55,11 @@ Deno.test('links go to the pages that exist', () => {
   assert.equal(editLink(post({ state: 'failed' })).href, '/dashboard/publish/failed');
   assert.equal(editLink(post({ state: 'waiting', is_mine: false })).href, '/dashboard/approvals');
   assert.equal(editLink(post({ state: 'published' })), null);
+  // A post that waits for its time is edited in Compose. One that is being sent is not.
+  assert.deepEqual(editLink(post({ state: 'scheduled', status: 'scheduled' })), { href: '/dashboard/publish/compose?post=p1', label: 'Edit' });
+  assert.equal(editLink(post({ state: 'scheduled', status: 'queued' })).href, '/dashboard/publish/compose?post=p1');
+  assert.equal(editLink(post({ state: 'scheduled', status: 'publishing' })).href, '/dashboard/schedule');
+  assert.equal(duplicateLink(post({ id: 'a b', state: 'published' })), '/dashboard/publish/compose?copy=a%20b');
   assert.equal(openLink({ permalink: 'https://x.com/1' }), 'https://x.com/1');
   for (const bad of [null, '', 'javascript:alert(1)', '/x']) assert.equal(openLink({ permalink: bad }), null);
 });

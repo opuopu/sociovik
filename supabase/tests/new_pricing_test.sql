@@ -53,7 +53,7 @@ BEGIN
     '10/1/2/0/10000/30000/20/2/10/100/6');
   PERFORM pg_temp.eq('agency unlimited columns are null', (SELECT (workspaces IS NULL AND reviewer_seats IS NULL AND brand_kits IS NULL)::text
     FROM public.plan_limits WHERE plan_key = 'ultimate'), 'true');
-  PERFORM pg_temp.eq('prices before GST', (SELECT string_agg(monthly_price_paise || '/' || yearly_price_paise, ',' ORDER BY sort_order) FROM public.plan_limits),
+  PERFORM pg_temp.eq('prices including GST', (SELECT string_agg(monthly_price_paise || '/' || yearly_price_paise, ',' ORDER BY sort_order) FROM public.plan_limits),
     '159900/1534800,399900/3838800,859900/8254800');
   PERFORM pg_temp.eq('limits readable signed out', pg_temp.call_as('anon', 'SELECT count(*) FROM public.plan_limits'), 'ok');
   PERFORM pg_temp.eq('limits not writable', pg_temp.call_as('authenticated', 'UPDATE public.plan_limits SET monthly_ai_tokens = 1'), '42501');
@@ -110,7 +110,7 @@ BEGIN
 
   -- Yearly plans get monthly credits from the daily job, once a month.
   INSERT INTO public.subscriptions (user_id, plan, status, amount, currency, billing_cycle, current_period_start, current_period_end)
-  VALUES (a3, 'premium', 'active', 4529784, 'INR', 'yearly', now() - interval '40 days', now() + interval '325 days');
+  VALUES (a3, 'premium', 'active', 3838800, 'INR', 'yearly', now() - interval '40 days', now() + interval '325 days');
   UPDATE public.users_profile SET token_bank = 0, last_monthly_reset = now() - interval '40 days' WHERE id = a3;
   PERFORM public.grant_yearly_plan_tokens();
   PERFORM pg_temp.eq('yearly plan gets the month', (SELECT token_bank::text FROM public.users_profile WHERE id = a3), '30000');
@@ -121,8 +121,8 @@ BEGIN
   PERFORM pg_temp.eq('unknown interval refused', pg_temp.call_as('service_role', format(
     'INSERT INTO public.subscriptions (user_id, plan, status, amount, currency, billing_cycle) VALUES (%L, ''essential'', ''pending'', 1, ''INR'', ''weekly'')', a1)), '23514');
   PERFORM pg_temp.eq('no old price stays on sale', (SELECT count(*)::text FROM public.razorpay_plans WHERE is_active AND amount IN (99900, 249900, 499900)), '0');
-  PERFORM public.register_razorpay_plan('premium', 'yearly', 'plan_pricingtest_1', NULL, 4529784, 'INR');
-  PERFORM public.register_razorpay_plan('premium', 'yearly', 'plan_pricingtest_2', NULL, 4529784, 'INR');
+  PERFORM public.register_razorpay_plan('premium', 'yearly', 'plan_pricingtest_1', NULL, 3838800, 'INR');
+  PERFORM public.register_razorpay_plan('premium', 'yearly', 'plan_pricingtest_2', NULL, 3838800, 'INR');
   PERFORM pg_temp.eq('one active row per plan and interval', (SELECT string_agg(razorpay_plan_id || ':' || is_active, ',' ORDER BY razorpay_plan_id)
     FROM public.razorpay_plans WHERE razorpay_plan_id LIKE 'plan_pricingtest_%'), 'plan_pricingtest_1:false,plan_pricingtest_2:true');
   PERFORM pg_temp.eq('register refuses an unknown interval', pg_temp.call_as('service_role',

@@ -4,24 +4,38 @@ import {
   DEFAULT_PLAN_LIMITS, checkServerPrice, formatLimit, formatRupees, isLockedPublishMessage, isPlanRequiredError,
   parsePlanAccess, parsePlanLimits, planDisplayName, priceView, trialDaysText,
 } from './pricing.ts';
+import { GST_NOTE, gstBreakdown, splitInclusiveGst } from './gst.ts';
 
 const [essential, professional, agency] = DEFAULT_PLAN_LIMITS;
 
-Deno.test('monthly prices and charges match ADR-014', () => {
+Deno.test('monthly: the charge is the shown price, with the GST inside it (ADR-036)', () => {
   const rows = [
-    [essential, 159900, 28782, 188682],
-    [professional, 399900, 71982, 471882],
-    [agency, 859900, 154782, 1014682],
+    [essential, 159900, 24392],
+    [professional, 399900, 61002],
+    [agency, 859900, 131171],
   ];
-  for (const [limits, base, gst, total] of rows) {
-    assert.deepEqual(priceView(limits, 'monthly'), { perMonth: base, billed: base, gst, total });
+  for (const [limits, price, gst] of rows) {
+    assert.deepEqual(priceView(limits, 'monthly'), { perMonth: price, billed: price, gst, total: price });
   }
 });
 
-Deno.test('yearly prices: per month, billed yearly and charge', () => {
-  assert.deepEqual(priceView(essential, 'yearly'), { perMonth: 127900, billed: 1534800, gst: 276264, total: 1811064 });
-  assert.deepEqual(priceView(professional, 'yearly'), { perMonth: 319900, billed: 3838800, gst: 690984, total: 4529784 });
-  assert.deepEqual(priceView(agency, 'yearly'), { perMonth: 687900, billed: 8254800, gst: 1485864, total: 9740664 });
+Deno.test('yearly prices: per month, billed yearly and charge, GST never added on top', () => {
+  assert.deepEqual(priceView(essential, 'yearly'), { perMonth: 127900, billed: 1534800, gst: 234122, total: 1534800 });
+  assert.deepEqual(priceView(professional, 'yearly'), { perMonth: 319900, billed: 3838800, gst: 585580, total: 3838800 });
+  assert.deepEqual(priceView(agency, 'yearly'), { perMonth: 687900, billed: 8254800, gst: 1259207, total: 8254800 });
+});
+
+Deno.test('splitInclusiveGst: whole paise, half up, parts add up to the amount', () => {
+  assert.deepEqual(splitInclusiveGst(11800), { base: 10000, gst: 1800 });
+  assert.deepEqual(splitInclusiveGst(159900), { base: 135508, gst: 24392 });
+  assert.deepEqual(splitInclusiveGst(0), { base: 0, gst: 0 });
+  // 59 paise is exactly 50 + 9; 60 / 1.18 = 50.85 rounds to 51; 100 / 1.18 = 84.75 rounds to 85.
+  assert.deepEqual(splitInclusiveGst(59), { base: 50, gst: 9 });
+  assert.deepEqual(splitInclusiveGst(60), { base: 51, gst: 9 });
+  assert.deepEqual(splitInclusiveGst(100), { base: 85, gst: 15 });
+  for (const bad of [99.5, -1, Number.NaN, 2 ** 60]) assert.throws(() => splitInclusiveGst(bad));
+  assert.equal(GST_NOTE, 'incl. 18% GST');
+  assert.equal(gstBreakdown(159900), '₹1,355.08 + ₹243.92 GST');
 });
 
 Deno.test('formatRupees shows whole rupees or two decimals', () => {
@@ -34,13 +48,15 @@ Deno.test('formatRupees shows whole rupees or two decimals', () => {
 });
 
 Deno.test('checkServerPrice accepts only the price on screen', () => {
-  const ok = { amount: 188682, baseAmount: 159900, gstAmount: 28782, interval: 'monthly', currency: 'INR' };
-  assert.deepEqual(checkServerPrice(ok, 159900, 'monthly'), { amount: 188682, baseAmount: 159900, gstAmount: 28782, interval: 'monthly' });
+  const ok = { amount: 159900, baseAmount: 135508, gstAmount: 24392, interval: 'monthly', currency: 'INR' };
+  assert.deepEqual(checkServerPrice(ok, 159900, 'monthly'), { amount: 159900, baseAmount: 135508, gstAmount: 24392, interval: 'monthly' });
+  // The old GST-on-top bill for the same plan is refused.
+  assert.equal(checkServerPrice({ ...ok, amount: 188682, baseAmount: 159900, gstAmount: 28782 }, 159900, 'monthly'), null);
   assert.equal(checkServerPrice({ ...ok, interval: 'yearly' }, 159900, 'monthly'), null);
   assert.equal(checkServerPrice({ ...ok, currency: 'USD' }, 159900, 'monthly'), null);
-  assert.equal(checkServerPrice({ ...ok, amount: 188683 }, 159900, 'monthly'), null);
-  assert.equal(checkServerPrice({ ...ok, baseAmount: 99900, gstAmount: 88782 }, 159900, 'monthly'), null);
-  assert.equal(checkServerPrice({ ...ok, gstAmount: 28782.5, amount: 188682.5 }, 159900, 'monthly'), null);
+  assert.equal(checkServerPrice({ ...ok, amount: 159901 }, 159900, 'monthly'), null);
+  assert.equal(checkServerPrice({ ...ok, baseAmount: 99900, gstAmount: 60000 }, 159900, 'monthly'), null);
+  assert.equal(checkServerPrice({ ...ok, gstAmount: 24392.5, amount: 159900.5 }, 159900, 'monthly'), null);
   assert.equal(checkServerPrice(null, 159900, 'monthly'), null);
 });
 

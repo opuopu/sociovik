@@ -18,6 +18,7 @@ import {
   type SubscriptionRow,
 } from "../_shared/payments.ts";
 import { parsePlanAccess } from "../_shared/plan_access.ts";
+import { buildInvoicePdf, invoiceFileName, loadOwnInvoice, sellerFromEnv } from "../_shared/invoice.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -118,7 +119,10 @@ async function setupPlans(db: any) {
   return results;
 }
 
-/** Price fields sent to the browser, so it shows the same numbers that are charged. */
+/**
+ * Price fields sent to the browser, so it shows the same numbers that are charged.
+ * amount is the shown price; baseAmount and gstAmount are the taxable value and GST inside it.
+ */
 function priceFields(price: NonNullable<ReturnType<typeof getPlanPrice>>) {
   return { amount: price.amount, baseAmount: price.base, gstAmount: price.gst, interval: price.interval, currency: CURRENCY };
 }
@@ -420,6 +424,32 @@ Deno.serve(async (req: Request) => {
 
       return new Response(JSON.stringify({ invoices }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // ════════════════════════════════════════════════════════════
+    // GET /invoice-pdf/:id — The tax invoice of one payment as a PDF (owner only)
+    // ════════════════════════════════════════════════════════════
+    if (req.method === "GET" && path.startsWith("invoice-pdf/")) {
+      const user = await getUser();
+      if (!user) return json({ error: "Unauthorized" }, 401);
+      // The invoice of another person answers the same as one that does not exist.
+      const invoice = await loadOwnInvoice(db, user.id, path.slice("invoice-pdf/".length));
+      if (!invoice) return json({ error: "Invoice not found" }, 404);
+      let pdf: Uint8Array;
+      try {
+        pdf = await buildInvoicePdf(invoice, sellerFromEnv((name) => Deno.env.get(name)));
+      } catch (err) {
+        console.error(`[Razorpay Payments] Invoice ${invoice.id} PDF failed: ${err instanceof Error ? err.message : err}`);
+        return json({ error: "The invoice could not be made. Please try again." }, 500);
+      }
+      return new Response(new Blob([pdf as BlobPart], { type: "application/pdf" }), {
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="${invoiceFileName(invoice.invoice_number)}"`,
+          "Cache-Control": "private, no-store",
+        },
       });
     }
 
