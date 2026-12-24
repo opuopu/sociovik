@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ToastAction } from '@/components/ui/toast';
+import { useConsent } from '@/components/consent/cookie-consent';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/lib/auth-context';
 import { callEdge } from '@/lib/social';
@@ -53,6 +54,8 @@ export function SupportChat({ className }: { className?: string }) {
   const { user, loading } = useAuth();
   const userId = user?.id ?? null;
   const [ready, setReady] = useState(false);
+  // The widget is a third party: loaded only with consent, and removed when it is withdrawn.
+  const allowed = useConsent()?.marketing === true;
 
   useEffect(() => {
     const small = window.matchMedia('(max-width: 1023px)');
@@ -74,18 +77,18 @@ export function SupportChat({ className }: { className?: string }) {
   }, []);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || !allowed) return;
     const cancel = whenIdle(() => { chat.enter(userId); });
     return () => {
       cancel();
       chat.leave();
     };
-  }, [loading, userId]);
+  }, [loading, userId, allowed]);
 
   const whatsapp = whatsappLink(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
   // Without the live chat widget, the site's own assistant answers. Its bubble is hidden on small
   // screens in the app, so this button opens it there.
-  const assistant = !config;
+  const assistant = !config || !allowed;
   if (!ready && !whatsapp && !assistant) return null;
 
   return (

@@ -4,6 +4,7 @@ import { Montserrat } from 'next/font/google';
 import { AuthProvider } from '@/lib/auth-context';
 import { Toaster } from '@/components/ui/toaster';
 import { SupportBot } from '@/components/support/support-bot';
+import { CookieConsent } from '@/components/consent/cookie-consent';
 
 // Variable font, so every weight comes from one file.
 const montserrat = Montserrat({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
@@ -137,6 +138,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AuthProvider>
           {children}
           <SupportBot />
+          <CookieConsent />
           <Toaster />
         </AuthProvider>
       </body>
