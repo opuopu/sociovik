@@ -253,7 +253,6 @@ export function SiteMenu({ className }: { className?: string }) {
             </NavigationMenu.Link>
           </NavigationMenu.Content>
         </NavigationMenu.Item>
-        <PlainLink href="/request-demo" label="Enterprise" />
       </NavigationMenu.List>
     </NavigationMenu.Root>
   );
@@ -307,9 +306,6 @@ export function SiteMenuList({ onNavigate }: { onNavigate: () => void }) {
           {item('/pricing#compare', 'Compare all plans', ArrowRight)}
         </>
       ))}
-      <ul>
-        {item('/request-demo', 'Enterprise')}
-      </ul>
     </>
   );
 }
