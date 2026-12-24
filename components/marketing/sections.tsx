@@ -14,6 +14,17 @@ export function Wrap({ className, children }: { className?: string; children: Re
   return <div className={cn('mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8', className)}>{children}</div>;
 }
 
+/** Flat pastel panels behind product pictures. Text on them stays dark. */
+export const PANEL_TONES = {
+  lavender: 'bg-[#D9CCFB] text-[#0F1F2E]',
+  aqua: 'bg-[#A9ECE4] text-[#0F1F2E]',
+  pink: 'bg-[#F3C4F4] text-[#0F1F2E]',
+  salmon: 'bg-[#F8B9A6] text-[#0F1F2E]',
+  yellow: 'bg-[#FAD98C] text-[#0F1F2E]',
+} as const;
+
+export type PanelTone = keyof typeof PANEL_TONES;
+
 interface PageHeroProps {
   title: React.ReactNode;
   /** Short text under the title. */
@@ -35,7 +46,7 @@ export const HERO_OVERLAP = 'relative z-10 -mt-24 sm:-mt-28';
 /** The header of every public page: white type on teal, text arriving line by line. */
 export function PageHero({ title, lead, aside, photo, overlap, compact, children }: PageHeroProps) {
   return (
-    <section className="on-dark teal-fade relative overflow-hidden pt-16 text-white">
+    <section className="on-dark teal-fade relative overflow-hidden pt-[100px] text-white">
       <div className={cn('relative', photo && 'lg:flex lg:min-h-[30rem] lg:items-center')}>
         <Wrap
           className={cn(
@@ -126,7 +137,7 @@ interface FeatureRowProps {
 
 export function FeatureRow({ id, title, description, points, visual, flip }: FeatureRowProps) {
   return (
-    <div id={id} className="grid scroll-mt-28 items-center gap-8 lg:grid-cols-12 lg:gap-16">
+    <div id={id} className="grid scroll-mt-32 items-center gap-8 lg:grid-cols-12 lg:gap-16">
       <Reveal className={cn('lg:col-span-5', flip && 'lg:order-2')}>
         <h3 className="text-2xl font-bold leading-tight sm:text-3xl lg:text-4xl">{title}</h3>
         <p className="mt-5 text-base leading-relaxed sm:text-lg">{description}</p>
@@ -145,13 +156,14 @@ interface PhotoStageProps {
   photo: string;
   alt: string;
   position?: string;
+  tone?: PanelTone;
   children?: React.ReactNode;
 }
 
-/** A photo on a soft teal panel with a product card laid over it. The ratio is fixed, so nothing moves while it loads. */
-export function PhotoStage({ photo, alt, position, children }: PhotoStageProps) {
+/** A photo on a pastel panel with a product card laid over it. The ratio is fixed, so nothing moves while it loads. */
+export function PhotoStage({ photo, alt, position, tone = 'lavender', children }: PhotoStageProps) {
   return (
-    <div className="contour-panel relative rounded-2xl p-4 sm:p-8">
+    <div className={cn('relative rounded-2xl p-4 sm:p-8', PANEL_TONES[tone])}>
       <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-muted shadow-float sm:aspect-[3/2]">
         <Image
           src={photoUrl(photo, 1400)}
@@ -173,9 +185,10 @@ interface ClosingCtaProps {
   /** Small line under the buttons. */
   note?: string;
   visual?: React.ReactNode;
+  tone?: PanelTone;
 }
 
-export function ClosingCta({ title, text, actions, note, visual }: ClosingCtaProps) {
+export function ClosingCta({ title, text, actions, note, visual, tone = 'lavender' }: ClosingCtaProps) {
   const buttons = (
     <div className={cn('mt-8 flex flex-col gap-3 sm:flex-row', !visual && 'lg:mt-0 lg:shrink-0')}>{actions}</div>
   );
@@ -185,7 +198,8 @@ export function ClosingCta({ title, text, actions, note, visual }: ClosingCtaPro
         <Reveal>
           <div
             className={cn(
-              'relative contour-panel overflow-hidden rounded-2xl px-6 py-12 sm:px-12 sm:py-16 lg:px-16',
+              'relative overflow-hidden rounded-2xl px-6 py-12 sm:px-12 sm:py-16 lg:px-16',
+              PANEL_TONES[tone],
               visual ? 'lg:py-20' : 'lg:flex lg:items-center lg:justify-between lg:gap-12'
             )}
           >

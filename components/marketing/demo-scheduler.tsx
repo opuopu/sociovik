@@ -167,7 +167,7 @@ export function DemoScheduler() {
                 </p>
               </div>
 
-              <div ref={times} className="mt-8 scroll-mt-20 border-t border-border pt-6 xl:mt-0 xl:border-t-0 xl:pt-0" aria-live="polite">
+              <div ref={times} className="mt-8 scroll-mt-[116px] border-t border-border pt-6 xl:mt-0 xl:border-t-0 xl:pt-0" aria-live="polite">
                 {day ? (
                   <div key={day.toDateString()} className="animate-fade-in">
                     <p className="mb-4 text-base font-semibold xl:flex xl:h-10 xl:items-center">{dayLabel(day)}</p>

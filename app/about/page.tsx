@@ -77,7 +77,7 @@ export default function AboutPage() {
 
         <section className="bg-muted py-20 sm:py-28">
           <Wrap className="grid gap-12 lg:grid-cols-12 lg:gap-16">
-            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-28 lg:col-span-4 lg:self-start">What guides our decisions</h2>
+            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-[148px] lg:col-span-4 lg:self-start">What guides our decisions</h2>
             <div className="divide-y lg:col-span-8">
               {values.map((v) => (
                 <Reveal key={v.title} className="grid gap-2 py-8 first:pt-0 last:pb-0 sm:grid-cols-[14rem_1fr] sm:gap-8">
