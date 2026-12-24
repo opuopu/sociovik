@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { MessageCircle, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useConsent } from '@/components/consent/cookie-consent';
 import { cn } from '@/lib/utils';
 import { whatsappLink } from '@/lib/whatsapp';
 import { readChatConfig } from '@/lib/support-chat';
@@ -55,7 +56,9 @@ export function SupportBot() {
   const endRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
 
-  const visible = showBotOn(pathname, LIVE_CHAT);
+  // Without consent the live chat widget is not loaded, so the assistant stays on its pages too.
+  const liveChat = useConsent()?.marketing === true && LIVE_CHAT;
+  const visible = showBotOn(pathname, liveChat);
   const inDashboard = pathname === '/dashboard' || !!pathname?.startsWith('/dashboard/');
   const whatsapp = whatsappLink(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER);
 

@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useWorkspace } from '@/lib/workspace-context';
 import { useBranding } from '@/lib/use-branding';
+import { useConsent } from '@/components/consent/cookie-consent';
 import { isGtmId, themeVars } from '@/lib/branding';
 
 const DEFAULT_NAME = 'SocioVik';
@@ -49,7 +50,8 @@ export function BrandingApplier() {
     return () => observer.disconnect();
   }, [brandName]);
 
-  const gtm = branding?.gtm_id && isGtmId(branding.gtm_id) ? branding.gtm_id : null;
+  const analytics = useConsent()?.analytics === true;
+  const gtm = analytics && branding?.gtm_id && isGtmId(branding.gtm_id) ? branding.gtm_id : null;
   useEffect(() => {
     if (!gtm) return;
     const w = window as unknown as { dataLayer?: unknown[] };
