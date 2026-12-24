@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Instagram, Facebook } from 'lucide-react';
 import { Logo } from '@/components/ux/logo';
+import { CONSENT_OPEN_EVENT } from '@/lib/consent';
 import { featureHref, industryHref, INDUSTRIES, PRODUCTS } from '@/lib/marketing-pages';
 import { cn } from '@/lib/utils';
 import { focusOnDark } from './shell/nav-link';
@@ -97,6 +98,11 @@ export function Footer() {
                 <Link href={link.href} className={footerLink}>{link.label}</Link>
               </li>
             ))}
+            <li>
+              <button type="button" className={footerLink} onClick={() => window.dispatchEvent(new Event(CONSENT_OPEN_EVENT))}>
+                Cookie settings
+              </button>
+            </li>
           </ul>
           <div className="flex items-center gap-3">
             {socialLinks.map((s) => (

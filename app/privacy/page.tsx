@@ -33,11 +33,11 @@ const sections = [
   },
   {
     title: '6. Which providers support SocioVik?',
-    content: 'We use Namecheap for hosting, Razorpay for payments and AI providers for content generation. We use database access rules to limit access to workspace data.\n\nWhere live chat is enabled, tawk.to receives your messages, IP address, browser details and current page. It stores cookies in your browser. When you are signed in, we also share your name and email address with the chat service.',
+    content: 'We use Namecheap for hosting, Razorpay for payments and AI providers for content generation. We use database access rules to limit access to workspace data.\n\nWhere live chat is enabled and you allow it, tawk.to receives your messages, IP address, browser details and current page. It stores cookies in your browser. When you are signed in, we also share your name and email address with the chat service.',
   },
   {
     title: '7. What cookies do we use?',
-    content: 'Essential cookies keep you signed in and maintain your session. With your consent, we use analytics cookies to understand how people use SocioVik. You can manage stored cookies in your browser. Blocking essential cookies may affect sign-in.',
+    content: 'Necessary cookies and browser storage keep you signed in (sign-in session) and remember your cookie choice (sv_consent, kept for one year). They are always on.\n\nAnalytics cookies are used only if you allow them. They include those set through a Google Tag Manager container that a workspace administrator has added.\n\nSupport chat cookies are set by tawk.to, where live chat is enabled, only if you allow marketing and support chat.\n\nTo change your choice, select Cookie settings at the bottom of our public pages. Reload the page after turning analytics off. You can also delete stored cookies in your browser. Blocking necessary cookies may affect sign-in.',
   },
   {
     title: '8. Where is information processed?',
