@@ -62,6 +62,11 @@ export const PLATFORM_META: Record<string, {
     borderColor: 'border-blue-100', oauthSupported: false, tokenBased: true,
     requiresMedia: false, maxChars: 300, icon: 'b',
   },
+  tumblr: {
+    label: 'Tumblr', color: '#001935', bgColor: 'bg-slate-900', textColor: 'text-slate-900',
+    borderColor: 'border-slate-200', oauthSupported: true, tokenBased: false,
+    requiresMedia: false, maxChars: 4096, icon: 't',
+  },
   whatsapp: {
     label: 'WhatsApp', color: '#25D366', bgColor: 'bg-green-500', textColor: 'text-green-600',
     borderColor: 'border-green-100', oauthSupported: false, tokenBased: true,
@@ -71,6 +76,15 @@ export const PLATFORM_META: Record<string, {
 
 // WhatsApp is connected for the Social Inbox only (ADR-013): it has no feed posts, so it is no publish target.
 export const ALL_PLATFORMS = Object.keys(PLATFORM_META);
+
+/**
+ * Networks whose app keys are not on the server yet. Their Connect button says "Not set up yet".
+ * Tumblr: set NEXT_PUBLIC_TUMBLR_ENABLED=true once TUMBLR_CLIENT_ID and TUMBLR_CLIENT_SECRET are set.
+ */
+const NETWORK_SET_UP: Record<string, boolean> = {
+  tumblr: process.env.NEXT_PUBLIC_TUMBLR_ENABLED === 'true',
+};
+export const networkSetUp = (platform: string): boolean => NETWORK_SET_UP[platform] ?? true;
 
 export type EdgeResult<T = Record<string, any>> = T & { error?: string; code?: string };
 

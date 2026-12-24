@@ -93,6 +93,19 @@ export function isOwnDraft(
   return !row.workspace_id || row.workspace_id === workspaceId;
 }
 
+/** A post that has not gone out yet: a draft, or one that waits for its time. */
+export const EDITABLE_STATUSES = ['draft', 'scheduled', 'queued'];
+
+/** Only the user's own posts that have not gone out, in this workspace, can be opened for editing. */
+export function isOwnEditable(
+  row: { user_id?: string | null; status?: string | null; workspace_id?: string | null } | null | undefined,
+  userId: string | null | undefined,
+  workspaceId: string | null | undefined,
+): boolean {
+  if (!row || !userId || row.user_id !== userId || !EDITABLE_STATUSES.includes(row.status ?? '')) return false;
+  return !row.workspace_id || row.workspace_id === workspaceId;
+}
+
 /**
  * Which account updates the opened row and which ones get a new row. The row keeps its
  * own account if it is still selected, otherwise the first selected account takes it.

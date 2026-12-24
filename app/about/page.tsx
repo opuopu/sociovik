@@ -32,7 +32,7 @@ export default function AboutPage() {
                 A post can take ten minutes to write and a day to get approved. We build tools for everything that happens between those two moments.
               </p>
               <Button size="lg" className="mt-8" asChild>
-                <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
+                <Link href="/signup">Start Free Trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
               </Button>
               <p className="mt-3 text-sm text-sidebar-foreground">{TRIAL_NOTE}</p>
             </div>
@@ -105,7 +105,7 @@ export default function AboutPage() {
             text="Bring a draft you’re working on and plan its next step in SocioVik."
             actions={
               <Button size="lg" asChild>
-                <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
+                <Link href="/signup">Start Free Trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
               </Button>
             }
             note={TRIAL_NOTE}

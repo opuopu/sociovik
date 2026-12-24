@@ -11,7 +11,7 @@ import { approvalLabel } from '@/lib/compose-plan';
 import { listAllWorkspaceAccounts, type WorkspaceAccount } from '@/lib/team-access';
 import { PLATFORM_PUBLISH_CONFIG } from '@/lib/publish';
 import {
-  bulkResult, canCancel, canDelete, canQueue, canRemove, canReschedule, canRetry, canSaveToLibrary, canSelect, canTag, countPosts, editLink,
+  bulkResult, canCancel, canDelete, canQueue, canRemove, canReschedule, canRetry, canSaveToLibrary, canSelect, canTag, countPosts, duplicateLink, editLink,
   hasFilter, lastPage, NO_COUNTS, NO_FILTER, onByText, openLink, pageLabel, POST_TABS, tabFrom, type ListedPost, type PostCounts, type PostFilter, type PostTab,
 } from '@/lib/post-list';
 import {
@@ -34,7 +34,7 @@ import { ConfirmDelete, TagChip } from '@/components/publish/setup-parts';
 import { supabase } from '@/lib/supabase';
 import { PostCommentsPanel } from '@/components/publish/post-comments';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { BookmarkPlus, CalendarClock, ChevronLeft, ChevronRight, ExternalLink, FileText, ListPlus, MessageSquare, Plus, Search, Tag as TagIcon, Trash2 } from 'lucide-react';
+import { BookmarkPlus, CalendarClock, Copy, ChevronLeft, ChevronRight, ExternalLink, FileText, ListPlus, MessageSquare, Plus, Search, Tag as TagIcon, Trash2 } from 'lucide-react';
 import { AccountFilter } from './account-filter';
 import { addToQueue, cancelScheduled, deletePost, deleteDrafts, listPosts, loadExtras, reschedulePost, retryPost, saveToLibrary, type PostExtras } from './data';
 
@@ -298,6 +298,9 @@ export default function AllPostsPage() {
                   <TagIcon className="h-4 w-4" aria-hidden="true" />
                 </Button>
               )}
+              <Button asChild size="icon" variant="ghost" className="h-10 w-10 text-muted-foreground" title="Duplicate post">
+                <Link href={duplicateLink(post)} aria-label="Duplicate post"><Copy className="h-4 w-4" aria-hidden="true" /></Link>
+              </Button>
               {canSaveToLibrary(post) && (
                 <Button size="icon" variant="ghost" className="h-10 w-10 text-muted-foreground" aria-label="Save to library" title="Save to library" onClick={() => toLibrary(post)} pending={busyOn('library')} disabled={!!acting}>
                   <BookmarkPlus className="h-4 w-4" aria-hidden="true" />

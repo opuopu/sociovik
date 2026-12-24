@@ -10,19 +10,20 @@ export interface PlanPrice {
   plan: string;
   interval: BillingInterval;
   name: string;
-  /** Price before GST, as shown on the pricing page. */
+  /** Taxable value: the part of the price that is not GST. */
   base: number;
-  /** GST added on top of the base. */
+  /** GST already included in the price. */
   gst: number;
-  /** What is charged: base + gst. */
+  /** What is charged: the price shown on the pricing page. Always base + gst. */
   amount: number;
 }
 
 export const CURRENCY = "INR";
 
 /**
- * Prices before GST, in paise (ADR-014). Internal keys stay as they were; the names are
- * what customers see. Yearly is 12 times the rounded monthly equivalent at 20% off.
+ * Prices as shown and as charged, in paise. They already include 18% GST (ADR-036), so
+ * nothing is added at checkout. Internal keys stay as they were; the names are what
+ * customers see. Yearly is 12 times the rounded monthly equivalent at 20% off.
  * Enterprise is sold by the sales team and has no price here.
  */
 export const PLAN_BASE_PRICES: Record<string, { name: string } & Record<BillingInterval, number>> = {
@@ -32,20 +33,18 @@ export const PLAN_BASE_PRICES: Record<string, { name: string } & Record<BillingI
 };
 
 // ── GST ───────────────────────────────────────────────────────
-/** GST is added on top of the plan price at checkout. */
+/** Plan prices include GST at this rate. It is never added on top of a price. */
 export const GST_PERCENT = 18;
 
-/** Adds GST to a price in paise. The GST is rounded half up to the nearest paisa. */
-export function addGst(base: number): { base: number; gst: number; total: number } {
-  if (!Number.isSafeInteger(base) || base < 0) throw new Error("Amount must be a whole number of paise");
-  const gst = Math.floor((base * GST_PERCENT + 50) / 100);
-  return { base, gst, total: base + gst };
-}
-
-/** Splits a GST-inclusive amount in paise into the base amount and the GST in it. Used for old invoices. */
+/**
+ * Splits a GST-inclusive amount in paise into the taxable value and the GST in it.
+ * The taxable value is rounded half up to the paisa, in whole numbers only; the GST is
+ * the rest, so the two always add up to the amount.
+ */
 export function splitInclusiveGst(amount: number): { base: number; gst: number } {
-  if (!Number.isInteger(amount) || amount < 0) throw new Error("Amount must be a whole number of paise");
-  const base = Math.round((amount * 100) / (100 + GST_PERCENT));
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Amount must be a whole number of paise");
+  const divisor = 100 + GST_PERCENT;
+  const base = Math.floor((amount * 200 + divisor) / (divisor * 2));
   return { base, gst: amount - base };
 }
 
@@ -60,8 +59,9 @@ export function getPlanPrice(plan: unknown, interval: unknown = "monthly"): Plan
   const cycle = billingInterval(interval);
   if (!cycle || typeof plan !== "string" || !Object.hasOwn(PLAN_BASE_PRICES, plan)) return null;
   const entry = PLAN_BASE_PRICES[plan];
-  const { base, gst, total } = addGst(entry[cycle]);
-  return { plan, interval: cycle, name: entry.name, base, gst, amount: total };
+  const amount = entry[cycle];
+  const { base, gst } = splitInclusiveGst(amount);
+  return { plan, interval: cycle, name: entry.name, base, gst, amount };
 }
 
 /** Customer-facing plan name for a key, or the key itself. */
@@ -337,9 +337,9 @@ function decideCharged(event: any, ctx: PaymentContext): PaymentAction {
   };
 }
 
-/** GST lines for an invoice. Charges are base + GST, so the base is found by splitting the total. */
+/** GST lines for an invoice. Every charge includes GST, so the taxable value is found by splitting the total. */
 export function invoiceGst(amount: number): Record<string, unknown> {
-  if (!Number.isInteger(amount) || amount < 0) return {};
+  if (!Number.isSafeInteger(amount) || amount < 0) return {};
   const { base, gst } = splitInclusiveGst(amount);
   return { base_amount: base, gst_amount: gst, gst_percent: GST_PERCENT };
 }
@@ -438,6 +438,30 @@ export interface ProcessResult {
   result: "applied" | "duplicate";
   action: PaymentAction;
   userId: string | null;
+  /** Our record that the event was matched to, if any. */
+  subscriptionId: string | null;
+}
+
+/**
+ * The arguments of the issue_tax_invoice database function for the payment in an event, or
+ * null when the event carries no captured payment of a known subscription. The database
+ * function gives an invoice only to a payment that gave a plan, and only once, so this may
+ * be sent for repeats too. The period is known only when this event is the one that granted it.
+ */
+export function taxInvoiceRequest(event: any, done: Pick<ProcessResult, "action" | "subscriptionId">): Record<string, string | null> | null {
+  const type = String(event?.event ?? "");
+  if (!CAPTURE_EVENTS.includes(type) && type !== "subscription.charged") return null;
+  const payment = event?.payload?.payment?.entity;
+  if (!done.subscriptionId || typeof payment?.id !== "string" || !payment.id || payment.status !== "captured") return null;
+  if (!Number.isFinite(payment.created_at)) return null;
+  const grant = done.action.kind === "activate" || done.action.kind === "renew" ? done.action : null;
+  return {
+    p_payment_id: payment.id,
+    p_subscription_id: done.subscriptionId,
+    p_paid_at: isoFromSeconds(payment.created_at),
+    p_period_start: grant?.periodStart ?? null,
+    p_period_end: grant?.periodEnd ?? null,
+  };
 }
 
 /** Throws when nothing was saved, so the caller can answer 5xx and the event is sent again. */
@@ -465,7 +489,7 @@ export async function processEvent(store: PaymentStore, eventId: string, event: 
       registryPlan: lookup.providerPlanId ? await store.getRegistryPlan(lookup.providerPlanId) : null,
     });
     const result = await store.apply(record, action, sub, others);
-    if (result !== "stale") return { result, action, userId: sub?.user_id ?? null };
+    if (result !== "stale") return { result, action, userId: sub?.user_id ?? null, subscriptionId: sub?.id ?? null };
   }
   throw new Error("Payment data kept changing while the event was processed");
 }
@@ -605,7 +629,7 @@ export interface PlanSetupStep {
 
 /**
  * For each paid plan and interval: keep it when an active row already charges today's
- * price (GST included) through a provider plan, otherwise create it.
+ * price (the shown price, GST included) through a provider plan, otherwise create it.
  */
 export function planSetupSteps(rows: RegistryRow[]): PlanSetupStep[] {
   return Object.keys(PLAN_BASE_PRICES).flatMap((plan) =>
@@ -620,7 +644,7 @@ export function planSetupSteps(rows: RegistryRow[]): PlanSetupStep[] {
   );
 }
 
-/** Body for the provider's create plan call. The amount charged includes GST. */
+/** Body for the provider's create plan call. The amount is the shown price; GST is inside it, not added. */
 export function providerPlanBody(plan: string, interval: BillingInterval) {
   const price = getPlanPrice(plan, interval);
   if (!price) throw new Error("Unknown plan");
@@ -632,7 +656,7 @@ export function providerPlanBody(plan: string, interval: BillingInterval) {
       name: `SocioVik ${price.name} (${label})`,
       amount: price.amount,
       currency: CURRENCY,
-      description: `${label} plan: ${price.base} paise + ${GST_PERCENT}% GST`,
+      description: `${label} plan, price includes ${GST_PERCENT}% GST`,
     },
   };
 }

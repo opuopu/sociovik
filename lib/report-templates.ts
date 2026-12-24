@@ -21,7 +21,7 @@ export interface BuilderStart {
 export interface BuiltInTemplate { id: string; name: string; description: string; settings: ReportSettings }
 
 const ALL_ACCOUNTS: AccountSelection = { mode: 'all', platforms: [], groupIds: [], accountIds: [] };
-const NO_BRANDING = { logo: '', color: '#2563eb', name: '', notes: '' };
+const NO_BRANDING = { logo: '', color: '#DD0000', name: '', notes: '' };
 const allColumns = (kind: ReportKind): string[] => columnsFor(kind).map((c: { id: string }) => c.id);
 
 export const BUILT_IN_TEMPLATES: BuiltInTemplate[] = [

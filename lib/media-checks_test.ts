@@ -1,7 +1,7 @@
 // @ts-nocheck -- runs under Deno: deno test lib/media-checks_test.ts
 import assert from 'node:assert/strict';
 import {
-  checkMedia, detectMediaType, instagramMediaWarning, isVideoUrl, MAX_MEDIA_BYTES, mediaPath, mediaProblems, ownMediaPath,
+  checkMedia, detectMediaType, instagramMediaWarning, isVideoUrl, MAX_MEDIA_BYTES, mediaPath, mediaProblems, ownMediaPath, rememberVideoDuration,
 } from './media-checks.ts';
 
 const text = (s: string) => new TextEncoder().encode(s);
@@ -102,7 +102,7 @@ Deno.test('size limits per network', () => {
   at('threads', 'a.mp4', 1024);
   at('facebook', 'a.jpg', 10);
   at('twitter', 'a.mp4', 512);
-  at('linkedin', 'a.mp4', 500);
+  at('linkedin', 'a.mp4', 5120);
   at('telegram', 'a.jpg', 10);
   at('telegram', 'a.mp4', 50);
   at('telegram', 'a.gif', 50);
@@ -190,4 +190,32 @@ Deno.test('Bluesky: 4 images or one video', () => {
   assert.equal(blocking('bluesky', [u('a.jpg'), u('b.jpg'), u('c.jpg'), u('d.jpg'), u('e.jpg')]).length, 1);
   assert.equal(blocking('bluesky', [u('a.mp4'), u('b.mp4')]).length, 1);
   assert.equal(blocking('bluesky', [u('a.jpg'), u('b.mp4')]).length, 1);
+});
+
+Deno.test('video length per network', () => {
+  const clip = (durationSec: number) => [{ url: 'https://cdn.example.com/len.mp4', durationSec }];
+  const cases: [string, number, number?][] = [
+    ['instagram', 900, 3], ['threads', 300], ['facebook', 14400], ['twitter', 140, 0.5], ['linkedin', 1800, 3],
+    ['bluesky', 180], ['youtube', 43200], ['tiktok', 600], ['tumblr', 600],
+  ];
+  for (const [p, max, min] of cases) {
+    assert.equal(mediaProblems([p], clip(max))[p]?.blocking.length ?? 0, 0, `${p} at max`);
+    assert.match(mediaProblems([p], clip(max + 1))[p].blocking[0], /at most/);
+    if (min) assert.match(mediaProblems([p], clip(min / 2))[p].blocking[0], /at least/);
+  }
+  assert.deepEqual(mediaProblems(['twitter'], [{ url: 'https://cdn.example.com/unknown.mp4' }]), {});
+});
+
+Deno.test('a remembered length is used, and new size limits apply', () => {
+  const url = 'https://cdn.example.com/remembered.mp4';
+  rememberVideoDuration(url, 200);
+  assert.match(mediaProblems(['twitter'], [{ url }]).twitter.blocking[0], /2 minutes 20 seconds.*3 minutes 20 seconds/);
+  const over = (p: string, name: string, mb: number) =>
+    mediaProblems([p], [{ url: `https://cdn.example.com/${name}`, sizeBytes: mb * 1024 * 1024 + 1 }])[p]?.blocking.length ?? 0;
+  assert.equal(over('linkedin', 'a.jpg', 8), 1);
+  assert.equal(over('pinterest', 'a.jpg', 20), 1);
+  assert.equal(over('tumblr', 'a.jpg', 20), 1);
+  assert.equal(over('facebook', 'a.mp4', 4096), 1);
+  assert.equal(over('tiktok', 'a.mp4', 4096), 1);
+  assert.equal(over('tumblr', 'a.mp4', 500), 1);
 });

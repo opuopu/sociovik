@@ -150,3 +150,17 @@ Deno.test("a locked account is told to choose a plan and nothing runs", async ()
   assertEquals([result.status, result.code], [402, "PLAN_REQUIRED"]);
   assertEquals(ran, false);
 });
+
+Deno.test("a chosen language is used for a new post and a rewrite, and translate keeps its own rule", () => {
+  const plain = buildTextPrompt(parsed({ contentType: "post" })).system;
+  assertStringIncludes(plain, "Reply in the language of the user's text.");
+  for (const contentType of ["post", "rewrite"]) {
+    const system = buildTextPrompt(parsed({ contentType, targetLanguage: " Hindi " })).system;
+    assertStringIncludes(system, "Write the reply in Hindi,");
+    assert(!system.includes("Reply in the language of the user's text."));
+  }
+  const translated = buildTextPrompt(parsed({ contentType: "translate", targetLanguage: "Tamil" })).system;
+  assertStringIncludes(translated, "into Tamil");
+  assertStringIncludes(translated, "Reply only in the target language.");
+  assert(parseGenerateRequest({ ...base, contentType: "post", targetLanguage: "x".repeat(41) }).error);
+});

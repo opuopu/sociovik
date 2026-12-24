@@ -1,10 +1,17 @@
 // Builds the emails and sends one through Resend. All text that a person typed is
 // escaped here. Nothing in this file reads the request of the caller.
 
+export interface EmailAttachment {
+  filename: string;
+  /** The file, base64 encoded. */
+  content: string;
+}
+
 export interface EmailContent {
   subject: string;
   html: string;
   text: string;
+  attachments?: EmailAttachment[];
 }
 
 export function escapeHtml(value: unknown): string {
@@ -22,17 +29,43 @@ export function oneLine(value: unknown, max: number): string {
   return String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+/** Brand red of the logo, darkened a little so white text on it passes AA contrast. */
+export const BRAND_COLOR = "#C40000";
+export const LOGO_URL = "https://www.sociovik.com/logo.png";
+export const SITE_URL = "https://www.sociovik.com";
+
+/** The support address shown in every footer. A value that is not a plain address is ignored. */
+export function supportEmail(): string {
+  const value = (Deno.env.get("SUPPORT_EMAIL") ?? "").trim();
+  return /^[^\s@<>"',;:\\()[\]]+@[^\s@<>"',;:\\()[\]]+\.[a-z0-9-]{2,}$/i.test(value) ? value : "support@sociovik.com";
+}
+
 export function link(url: string, label: string, button = false): string {
   const style = button
-    ? "display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px"
-    : "color:#2563eb;word-break:break-all";
+    ? `display:inline-block;background:${BRAND_COLOR};color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px`
+    : `color:${BRAND_COLOR};word-break:break-all`;
   return `<a href="${escapeHtml(url)}" style="${style}">${escapeHtml(label)}</a>`;
 }
 
+/** The last lines of every email, as plain text. */
+export function textFooter(): string {
+  return `SocioVik\n${SITE_URL}\nHelp: ${supportEmail()}`;
+}
+
+/**
+ * The one frame of every SocioVik email: logo on top, the content card, then the shared footer.
+ * footerHtml is the line about this email (who sent it, an unsubscribe link); it is HTML, already escaped.
+ */
 export function layout(innerHtml: string, footerHtml: string): string {
+  const support = supportEmail();
+  const muted = "color:#6b7280;text-decoration:underline";
   return `<!doctype html><html><body style="margin:0;padding:24px;background:#f9fafb;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#111827">` +
+    `<div style="max-width:560px;margin:0 auto 16px;text-align:center"><a href="${SITE_URL}" style="text-decoration:none">` +
+    `<img src="${LOGO_URL}" width="160" alt="SocioVik" style="display:inline-block;border:0;width:160px;max-width:100%;height:auto"></a></div>` +
     `<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:28px">${innerHtml}</div>` +
-    `<p style="max-width:560px;margin:16px auto 0;font-size:12px;color:#6b7280;text-align:center">${footerHtml}</p></body></html>`;
+    `<p style="max-width:560px;margin:16px auto 0;font-size:12px;color:#6b7280;text-align:center">${footerHtml ? footerHtml + "<br>" : ""}` +
+    `<a href="${SITE_URL}" style="${muted}">www.sociovik.com</a> &nbsp;|&nbsp; Help: ` +
+    `<a href="mailto:${escapeHtml(support)}" style="${muted}">${escapeHtml(support)}</a></p></body></html>`;
 }
 
 export function unsubscribeFooter(workspaceName: string, unsubscribeUrl: string): { html: string; text: string } {
@@ -219,6 +252,7 @@ export async function sendWithResend(
     subject: content.subject,
     html: content.html,
     text: content.text,
+    ...(content.attachments?.length ? { attachments: content.attachments } : {}),
     ...(replyTo ? { reply_to: replyTo } : {}),
     ...(unsubscribeUrl ? { headers: { "List-Unsubscribe": `<${unsubscribeUrl}>` } } : {}),
   });

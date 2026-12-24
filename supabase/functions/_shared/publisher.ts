@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { publishRefusal } from "./account_access.ts";
 import { BlueskyError, publishToBluesky } from "./bluesky.ts";
+import { publishToTumblr, TumblrError } from "./tumblr.ts";
 import { decryptToken } from "./crypto.ts";
 import { withCustomFields } from "./custom_fields.ts";
 import {
@@ -1463,6 +1464,10 @@ export async function publishToPlatform(platform: string, ctx: PublishContext): 
     case "bluesky":
       return await publishToBluesky(c, media).catch((e) => {
         throw e instanceof BlueskyError ? new PublishError(e.message, e.retryable, e.auth, e.outcomeUnknown) : e;
+      });
+    case "tumblr":
+      return await publishToTumblr(c, media).catch((e) => {
+        throw e instanceof TumblrError ? new PublishError(e.message, e.retryable, e.auth, e.outcomeUnknown) : e;
       });
     default:
       throw new PublishError(`Publishing to ${platform} is not supported`, false);

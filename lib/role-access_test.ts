@@ -17,8 +17,8 @@ Deno.test('nobody can invite a master admin', () => {
   for (const role of [...ALL_ROLES, null]) assert.ok(!invitableRoles(role).includes('master_admin'));
 });
 
-Deno.test('an unknown role sees only the dashboard link', () => {
-  assert.deepEqual(hrefs(null), ['/dashboard']);
+Deno.test('an unknown role sees only the dashboard and resources links', () => {
+  assert.deepEqual(hrefs(null), ['/dashboard', '/dashboard/resources']);
   assert.deepEqual(getTopBarLinks(null, { isOwner: false, canCreate: false }), { notifications: false, billing: false, createPost: false, workspaceSettings: false });
 });
 
@@ -191,4 +191,12 @@ Deno.test('a platform admin keeps the open workspace, then the last one chosen',
 Deno.test('a platform admin without a workspace still gets one, and an empty list gives none', () => {
   assert.equal(pickWorkspace(shops, 'nobody')?.id, 'newest');
   assert.equal(pickWorkspace([], 'me'), null);
+});
+
+Deno.test('Media library: managers always, clients only with the publish option', () => {
+  const shown = (role, options) => getNavGroups(role, (a) => memberCan(role, { permissions: options, isOwner: false }, a))
+    .some((g) => g.items.some((i) => i.href === '/dashboard/media'));
+  assert.ok(shown('manager', []));
+  assert.ok(!shown('client', []));
+  assert.ok(shown('client', ['publish']));
 });

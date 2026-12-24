@@ -18,6 +18,8 @@ function setup(over: Partial<DemoDeps> = {}) {
       sent.push({ to, id, replyTo, html: content.html, subject: content.subject });
       return Promise.resolve({ outcome: "sent", id: "1" });
     },
+    save: () => Promise.resolve(),
+    mark: () => Promise.resolve(),
     ...over,
   };
   return { deps, sent };
@@ -68,13 +70,13 @@ Deno.test("demo: limits per visitor and in total", async () => {
   }
 });
 
-Deno.test("demo: the visitor is told when no email went out", async () => {
+Deno.test("demo: the visitor is told when it was neither stored nor emailed", async () => {
   for (const over of [
     { send: () => Promise.resolve({ outcome: "refused" as const, error: "401" }) },
     { recipients: () => Promise.resolve([]) },
     { recipients: () => Promise.reject(new Error("db")) },
   ]) {
-    const res = await handleDemo(post(good), setup(over).deps);
+    const res = await handleDemo(post(good), setup({ ...over, save: () => Promise.reject(new Error("db")) }).deps);
     assert.equal(res.status, 502);
     assert.match((await res.json()).error, /support@sociovik.com/);
   }
@@ -92,4 +94,51 @@ Deno.test("demo: the time is shown for the team and for the visitor", () => {
   const mail = demoEmail(checkDemo(good, NOW) as DemoRequest, "Asia/Kolkata");
   assert.match(mail.text, /Wanted time: .*3:00\s?pm.*Kolkata/i);
   assert.match(mail.text, /Visitor's own time: .*3:30\s?pm.*Dhaka/i);
+});
+
+function tracked(over: Partial<DemoDeps> = {}) {
+  const steps: string[] = [];
+  const marks: [string, string, string | null][] = [];
+  const s = setup({
+    save: (id) => { steps.push(`save ${id}`); return Promise.resolve(); },
+    send: () => { steps.push("send"); return Promise.resolve({ outcome: "sent", id: "1" }); },
+    mark: (id, status, error) => { steps.push("mark"); marks.push([id, status, error]); return Promise.resolve(); },
+    ...over,
+  });
+  return { ...s, steps, marks };
+}
+
+Deno.test("demo: the request is stored before the email and then marked sent", async () => {
+  const { deps, steps, marks } = tracked();
+  assert.equal((await handleDemo(post(good), deps)).status, 200);
+  assert.deepEqual(steps, [`save ${good.requestId}`, "send", "mark"]);
+  assert.deepEqual(marks, [[good.requestId, "sent", null]]);
+});
+
+Deno.test("demo: a failed email stays stored and is marked failed", async () => {
+  for (const [over, reason] of [
+    [{ send: () => Promise.resolve({ outcome: "refused" as const, error: "401" }) }, "401"],
+    [{ recipients: () => Promise.resolve([]) }, "no admin email"],
+  ] as const) {
+    const { deps, steps, marks } = tracked(over);
+    assert.equal((await handleDemo(post(good), deps)).status, 200);
+    assert.equal(steps[0], `save ${good.requestId}`);
+    assert.deepEqual(marks, [[good.requestId, "failed", reason]]);
+  }
+});
+
+Deno.test("demo: the email is still sent when storing fails", async () => {
+  const { deps, steps } = tracked({ save: () => Promise.reject(new Error("db")), mark: () => Promise.reject(new Error("db")) });
+  assert.equal((await handleDemo(post(good), deps)).status, 200);
+  assert.deepEqual(steps, ["send"]);
+});
+
+Deno.test("demo: bots, wrong fields and limited visitors are not stored", async () => {
+  for (const [body, over] of [
+    [{ ...good, website: "x" }, {}], [{ ...good, email: "bad" }, {}], [good, { count: () => Promise.resolve(false) }],
+  ] as const) {
+    const { deps, steps } = tracked(over);
+    await handleDemo(post(body), deps);
+    assert.deepEqual(steps, []);
+  }
 });

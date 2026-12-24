@@ -26,6 +26,7 @@ import { SkeletonList } from '@/components/ux/skeleton';
 import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Spinner } from '@/components/ux/spinner';
 import { LoadingSwap } from '@/components/ux/loading-swap';
+import { InvoiceList } from '@/components/billing/invoice-list';
 import { CheckCircle, CreditCard, ArrowUpRight, Zap, Clock, Shield, Lock } from 'lucide-react';
 
 declare global {
@@ -69,7 +70,7 @@ const planOrder: Plan[] = ['free', 'essential', 'premium', 'ultimate'];
 /** An order the server created, waiting for the customer to confirm the amounts. */
 interface PendingCheckout {
   plan: PaidPlan;
-  /** Before GST, from the plan price shown (the server checked the bill against it). */
+  /** GST included, from the plan price shown (the server checked the bill against it). */
   perMonth: number;
   order: { orderId: string; keyId: string } & ServerPrice;
 }
@@ -335,7 +336,7 @@ export default function BillingPage() {
           <div>
             <h2 className="text-lg font-semibold text-foreground">Available plans</h2>
             <p className="text-sm text-muted-foreground">
-              Prices exclude GST. {GST_PERCENT}% GST is added at checkout.
+              Prices include {GST_PERCENT}% GST. Nothing is added at checkout.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -453,6 +454,9 @@ export default function BillingPage() {
         </div>
       )}
 
+      {/* Tax invoices, one per payment */}
+      {user && <InvoiceList userId={user.id} />}
+
       {/* Billing history */}
       <Card>
         <CardHeader className="pb-4">
@@ -511,7 +515,7 @@ export default function BillingPage() {
             <AlertDialogTitle>
               {pending ? `${PLAN_CONFIG[pending.plan].name} plan, ${pending.order.interval === 'yearly' ? 'yearly' : 'monthly'}` : 'Checkout'}
             </AlertDialogTitle>
-            <AlertDialogDescription>Check the amount before you pay.</AlertDialogDescription>
+            <AlertDialogDescription>Check the amount, the period and how to cancel before you pay.</AlertDialogDescription>
           </AlertDialogHeader>
           {pending && (
             <dl className="divide-y rounded-xl border text-sm">
@@ -522,18 +526,29 @@ export default function BillingPage() {
                 </div>
               )}
               <div className="flex items-center justify-between gap-4 px-4 py-3">
-                <dt className="text-muted-foreground">{pending.order.interval === 'yearly' ? 'Plan price for 12 months' : 'Plan price for 1 month'}</dt>
-                <dd className="tabular-nums text-foreground">{formatRupees(pending.order.baseAmount)}</dd>
+                <dt className="text-muted-foreground">Billing period</dt>
+                <dd className="text-foreground">{pending.order.interval === 'yearly' ? '12 months (365 days)' : '1 month (30 days)'}</dd>
               </div>
               <div className="flex items-center justify-between gap-4 px-4 py-3">
-                <dt className="text-muted-foreground">GST ({GST_PERCENT}%)</dt>
-                <dd className="tabular-nums text-foreground">{formatRupees(pending.order.gstAmount)}</dd>
+                <dt className="text-muted-foreground">Charged</dt>
+                <dd className="text-foreground">Today, {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</dd>
               </div>
-              <div className="flex items-center justify-between gap-4 px-4 py-3">
-                <dt className="font-semibold text-foreground">Total</dt>
+              <div className="flex items-start justify-between gap-4 px-4 py-3">
+                <dt className="font-semibold text-foreground">
+                  Total
+                  <span className="block text-xs font-normal tabular-nums text-muted-foreground">
+                    Includes {formatRupees(pending.order.gstAmount)} GST ({GST_PERCENT}%)
+                  </span>
+                </dt>
                 <dd className="text-base font-bold tabular-nums text-foreground">{formatRupees(pending.order.amount)}</dd>
               </div>
             </dl>
+          )}
+          {pending && (
+            <p className="text-sm text-muted-foreground">
+              The price already includes GST; nothing is added to it. Your paid plan starts today, and any free trial days
+              left end now. To cancel, open Billing and choose Cancel subscription.
+            </p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel>Back</AlertDialogCancel>

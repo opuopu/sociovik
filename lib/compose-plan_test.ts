@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {
   approvalLabel, approvalNotice, approvedMessage, canSendForApproval, chipView, editResetsApproval, filterPickerAccounts,
-  isOwnDraft, moreMatchText, reviewDetails, pickerView, planRows, rowScheduledAt, rowStatus, selectShown, submitLabel, usesApproval, wantedTimePassed,
+  isOwnDraft, isOwnEditable, moreMatchText, reviewDetails, pickerView, planRows, rowScheduledAt, rowStatus, selectShown, submitLabel, usesApproval, wantedTimePassed,
 } from './compose-plan.ts';
 
 const acct = (id: string, platform = 'facebook', name = id, status?: string) => ({ id, platform, name, connection_status: status });
@@ -123,4 +123,18 @@ Deno.test('the approver sees title, privacy and outside files', () => {
     ['Video title: My video', 'Privacy: unlisted']);
   assert.deepEqual(reviewDetails({ platform: 'tiktok', metadata: { tiktok: { privacyLevel: 'SELF_ONLY' } } }), ['Privacy: self only']);
   assert.equal(reviewDetails({ platform: 'facebook', media_urls: ['https://other.example/a.jpg'] }).length, 1);
+});
+
+Deno.test('isOwnEditable: own drafts and posts that wait for their time, never sent or foreign ones', () => {
+  const row = { user_id: 'u1', status: 'scheduled', workspace_id: 'w1' };
+  assert.equal(isOwnEditable(row, 'u1', 'w1'), true);
+  assert.equal(isOwnEditable({ ...row, status: 'draft' }, 'u1', 'w1'), true);
+  assert.equal(isOwnEditable({ ...row, status: 'queued' }, 'u1', 'w1'), true);
+  for (const status of ['publishing', 'published', 'failed', 'cancelled', null]) {
+    assert.equal(isOwnEditable({ ...row, status }, 'u1', 'w1'), false);
+  }
+  assert.equal(isOwnEditable(row, 'u2', 'w1'), false);
+  assert.equal(isOwnEditable(row, 'u1', 'w2'), false);
+  assert.equal(isOwnEditable(null, 'u1', 'w1'), false);
+  assert.equal(isOwnEditable(row, null, 'w1'), false);
 });

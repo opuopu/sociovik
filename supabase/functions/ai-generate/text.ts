@@ -28,7 +28,7 @@ export interface GenerateInput {
   voice?: string;
   speed?: number;
   emotion?: string;
-  /** Language to translate into (translate mode). */
+  /** Language to translate into (translate mode), or the language to write in (other text modes). */
   targetLanguage?: string;
   /** Background: the post a comment is on, the conversation, the business, or the report period. */
   context?: string;
@@ -293,6 +293,8 @@ export function buildTextPrompt(input: GenerateInput): { system: string; user: s
     : `${TEXT_ROLES[mode] ?? "You are an expert social media copywriter."}\n${TEXT_TASKS[mode](input.platform, input)}`;
   const language = mode === "translate"
     ? "Reply only in the target language."
+    : input.targetLanguage
+    ? `Write the reply in ${input.targetLanguage}, whatever language the user's text is in.`
     : "Reply in the language of the user's text.";
   const parts = [input.prompt];
   if (input.context) parts.push(`${CONTEXT_LABEL[mode] ?? "Context"}:\n${input.context}`);

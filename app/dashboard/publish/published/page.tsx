@@ -1,9 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import { supabase } from '@/lib/supabase';
-import { PLATFORM_PUBLISH_CONFIG, type PublishingPost } from '@/lib/publish';
+import { PLATFORM_PUBLISH_CONFIG } from '@/lib/publish';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -13,13 +12,18 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { MotionList } from '@/components/ux/motion-list';
 import { PostRow, PostListLoading, RowIconButton } from '@/components/publish/post-row';
 import { CheckCircle, ExternalLink, Copy, Search, RefreshCw } from 'lucide-react';
+import { useWorkspace } from '@/lib/workspace-context';
+import { authorLabel, listWorkspacePosts, type WorkspacePost } from '@/lib/workspace-posts';
 import { useLocalisation } from '@/lib/use-localisation';
 import { formatStamp } from '@/lib/localisation';
 
 export default function PublishedPage() {
   const loc = useLocalisation();
   const { user } = useAuth();
-  const [posts, setPosts] = useState<PublishingPost[]>([]);
+  const { workspace, loading: workspaceLoading } = useWorkspace();
+  const workspaceId = workspace?.id;
+  const latestLoad = useRef(0);
+  const [posts, setPosts] = useState<WorkspacePost[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -28,20 +32,17 @@ export default function PublishedPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!user) return;
+    if (!user || workspaceLoading) return;
+    const loadId = ++latestLoad.current;
     setRefreshing(true);
-    const { data, error } = await supabase
-      .from('publishing_posts')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('status', 'published')
-      .order('published_at', { ascending: false })
-      .limit(100);
-    setLoadError(error ? error.message : null);
-    if (!error) setPosts(data ?? []);
+    // Posts of the workspace: the database decides which posts of teammates this person sees.
+    const { posts: data, error } = await listWorkspacePosts({ workspaceId, userId: user.id, statuses: ['published'], sort: 'newest', max: 100 });
+    if (loadId !== latestLoad.current) return;
+    setLoadError(error);
+    if (!error) setPosts(data);
     setRefreshing(false);
     setLoading(false);
-  }, [user]);
+  }, [user, workspaceId, workspaceLoading]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -108,6 +109,7 @@ export default function PublishedPage() {
                   <>
                     {pc?.label} ·{' '}
                     {post.published_at ? formatStamp(post.published_at, loc) : '—'}
+                    {!post.is_mine && ` · ${authorLabel(post)}`}
                   </>
                 }
                 status="published"
