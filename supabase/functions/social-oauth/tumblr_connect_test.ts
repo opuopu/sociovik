@@ -4,7 +4,7 @@ import { decryptToken } from "../_shared/crypto.ts";
 // Runs the real handler against a small stand-in for the database API and for Tumblr.
 for (const [k, v] of Object.entries({
   SUPABASE_URL: "https://db.test", SUPABASE_SERVICE_ROLE_KEY: "service", SUPABASE_ANON_KEY: "anon", APP_URL: "https://app.test",
-  TOKEN_ENCRYPTION_KEY: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+  TOKEN_ENCRYPTION_KEY: "ab".repeat(32),
 })) Deno.env.set(k, v);
 
 // deno-lint-ignore no-explicit-any

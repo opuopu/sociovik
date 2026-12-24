@@ -8,7 +8,7 @@ import {
   TUMBLR_MAX_CHARS, tumblrConfigured, TumblrError, tumblrError, tumblrPermalink, tumblrTags,
 } from "./tumblr.ts";
 
-Deno.env.set("TOKEN_ENCRYPTION_KEY", "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff");
+Deno.env.set("TOKEN_ENCRYPTION_KEY", "ab".repeat(32));
 Deno.env.set("TUMBLR_CLIENT_ID", "tumblr-id");
 Deno.env.set("TUMBLR_CLIENT_SECRET", "tumblr-secret");
 
