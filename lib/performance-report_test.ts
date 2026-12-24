@@ -186,7 +186,7 @@ Deno.test('top posts and the saved data keep 1000 rows with full totals', () => 
   assert.equal(data.post_totals.posts, 1200);
   assert.equal(data.post_totals.likes.total, 1200);
   assert.equal(data.branding.logo, '');
-  assert.equal(data.branding.color, '#2563eb');
+  assert.equal(data.branding.color, '#DD0000');
   assert.ok(isPerformanceData(data));
   assert.equal(isPerformanceData({ data_source: 'real', totals: {} }), false);
   assert.equal(isPerformanceData(null), false);

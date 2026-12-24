@@ -136,6 +136,11 @@ export function memberCan(role: WorkspaceRole | null, access: MemberAccessState,
   return base.includes(action);
 }
 
+/**
+ * Role only: admins and every manager approve, as in the database (has_workspace_permission gives a manager
+ * approve_posts without an option). A client approves only with the approve_posts option, so pages ask
+ * canDo('approve_content') instead of this.
+ */
 export function roleCanApprove(role: WorkspaceRole | null): boolean {
   return role === 'admin' || role === 'manager' || role === 'master_admin';
 }

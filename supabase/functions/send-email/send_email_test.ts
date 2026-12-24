@@ -40,6 +40,8 @@ function world() {
     customers: [{ email: "c1@x.test", name: "One" }, { email: "c2@x.test", name: "Two" }] as Row[],
     unsubscribed: [] as string[],
     report: null as Row | null,
+    account: [] as Row[], // what due_account_emails returns
+    tax_invoices: [] as Row[],
     log: new Map<string, Row>(),
     dailyLimit: 100,
     mails: [] as Row[],
@@ -99,6 +101,10 @@ function rpc(w: World, name: string, a: Row): unknown {
       return 0;
     case "claim_notification_batches":
       return [];
+    case "due_account_emails":
+      return w.account.filter((i) => !w.log.has(`${i.kind}:${i.key}`));
+    case "claim_account_email":
+      return claim(w, `${a.p_kind}:${a.p_key}`, `${a.p_user_id}@x.test`, { unsubscribe_token: null });
   }
   throw new Error(`unknown rpc ${name}`);
 }
@@ -296,7 +302,7 @@ Deno.test("HTML injection: typed text is escaped, and unsafe links are refused",
   const w = world();
   w.workspaces[0].name = `${bad}\r\nBcc: evil@x.test`;
   await call(w, invite, { user: "owner" });
-  assert(!w.mails[0].html.includes("<img"));
+  assert(!w.mails[0].html.includes("<img src=x"));
   assert(!/[\r\n]/.test(w.mails[0].subject));
 
   const mail = reviewEmail({
@@ -305,7 +311,7 @@ Deno.test("HTML injection: typed text is escaped, and unsafe links are refused",
     customerName: `${bad}{{review_link}}`,
     unsubscribeUrl: "https://app.test/unsubscribe/t",
   });
-  assert(!mail.html.includes("<img"));
+  assert(!mail.html.includes("<img src=x"));
   assert(!/[\r\n]/.test(mail.subject));
   assertStringIncludes(mail.html, "{{review_link}}"); // a placeholder in a name stays text
   assertStringIncludes(mail.html, "{{constructor}}");
@@ -328,5 +334,93 @@ Deno.test("HTML injection: typed text is escaped, and unsafe links are refused",
     figures: { total: 1, by_status: {}, by_platform: [{ platform: bad, total: 1, published: 0, failed: 0 }] },
     unsubscribeUrl: "https://app.test/unsubscribe/t",
   });
-  assert(!rep.html.includes("<img"));
+  assert(!rep.html.includes("<img src=x"));
+});
+
+const INVOICE_ID = "33333333-3333-4333-8333-333333333333";
+const taxInvoice = {
+  id: INVOICE_ID, user_id: "payer", invoice_number: "SV/2026-27/0001", issued_at: "2026-12-24T08:00:00Z", payment_id: "pay_1",
+  plan: "essential", billing_cycle: "monthly", amount: 159900, currency: "INR", paid_at: "2026-12-24T07:59:00Z",
+  period_start: "2026-12-24T07:59:00Z", period_end: "2027-01-23T07:59:00Z",
+  buyer_name: `<img src=x onerror=alert(1)>`, buyer_email: "payer@x.test", buyer_state: null, buyer_gstin: null,
+};
+
+Deno.test("account emails: each is sent once to the user's own address, and the receipt carries the PDF invoice", async () => {
+  const w = world();
+  w.tax_invoices = [taxInvoice];
+  w.account = [
+    { kind: "payment_receipt", user_id: "payer", key: "pay_1", invoice_id: INVOICE_ID },
+    { kind: "payment_failed", user_id: "u2", key: "pay_2", name: "Two", plan: "premium", billing_cycle: "yearly", amount: 3838800 },
+    { kind: "welcome", user_id: "u3", key: "u3", name: "Three", trial_ends_at: "2099-01-01T00:00:00Z", trial_plan: "ultimate" },
+    { kind: "trial_ending", user_id: "u4", key: "u4:1", name: null, trial_ends_at: new Date(Date.now() + 2.5 * 86_400_000).toISOString(), trial_plan: "essential" },
+  ];
+  // The webhook's call needs the cron secret like the hourly job.
+  assertEquals((await call(w, { action: "run-account" }, { user: "owner" })).status, 401);
+  assertEquals((await call(w, { action: "run-account" }, { headers: { "x-cron-secret": "wrong" } })).status, 401);
+  assertEquals(w.mails.length, 0);
+
+  const first = await call(w, { action: "run-due" }, cron);
+  assertEquals([first.body.success, first.body.sent, first.body.failed], [true, 4, 0]);
+  assertEquals(w.mails.map((m) => m.to[0]), ["payer@x.test", "u2@x.test", "u3@x.test", "u4@x.test"]);
+
+  const [receipt, failed, welcome, trial] = w.mails;
+  assertStringIncludes(receipt.subject, "SV/2026-27/0001");
+  assertEquals(receipt.attachments.length, 1);
+  assertEquals(receipt.attachments[0].filename, "SocioVik-invoice-SV-2026-27-0001.pdf");
+  assert(atob(receipt.attachments[0].content).startsWith("%PDF-"));
+  // GST is inside the amount paid: 1,599.00 = 1,355.08 + 243.92. Nothing is added on top.
+  for (const part of ["Rs. 1,355.08", "IGST 18%", "Rs. 243.92", "Rs. 1,599.00"]) assertStringIncludes(receipt.html, part);
+  assert(!receipt.html.includes("<img src=x"));
+  assertStringIncludes(failed.html, "Rs. 38,388.00");
+  assertStringIncludes(failed.html, "Professional plan (yearly)");
+  assertEquals(failed.attachments, undefined);
+  assertStringIncludes(welcome.html, "Agency plan");
+  assertEquals(trial.subject, "Your SocioVik trial ends in 3 days");
+  for (const m of w.mails) {
+    assertStringIncludes(m.html, '<img src="https://www.sociovik.com/logo.png" width="160" alt="SocioVik"');
+    assertStringIncludes(m.html, "support@sociovik.com");
+    assertEquals(m.headers, undefined); // account emails have no unsubscribe link
+  }
+
+  // A second run, and the webhook's own run, send nothing again.
+  assertEquals((await call(w, { action: "run-due" }, cron)).body.sent, 0);
+  assertEquals((await call(w, { action: "run-account" }, cron)).body.sent, 0);
+  assertEquals(w.mails.length, 4);
+});
+
+Deno.test("account emails: a receipt whose invoice cannot be read is not claimed, and a refused service leaves it due", async () => {
+  const missing = world();
+  missing.account = [{ kind: "payment_receipt", user_id: "payer", key: "pay_1", invoice_id: INVOICE_ID }];
+  assertEquals((await call(missing, { action: "run-account" }, cron)).body.sent, 0);
+  assertEquals([missing.mails.length, missing.log.size], [0, 0]);
+
+  const refused = world();
+  refused.tax_invoices = [taxInvoice];
+  refused.account = [{ kind: "payment_receipt", user_id: "payer", key: "pay_1", invoice_id: INVOICE_ID }];
+  refused.service = () => Response.json({ name: "invalid_api_key" }, { status: 403 });
+  assertEquals((await call(refused, { action: "run-account" }, cron)).body.success, false);
+  assertEquals(refused.log.size, 0);
+  refused.service = () => Response.json({ id: "re_2" });
+  assertEquals((await call(refused, { action: "run-account" }, cron)).body.sent, 1);
+});
+
+Deno.test("branding: every email has the logo, the brand colour and the shared footer", () => {
+  Deno.env.set("SUPPORT_EMAIL", "help@brand.test");
+  try {
+    const mail = reviewEmail({
+      snapshot: { review_url: "https://r.test/x" }, workspaceName: "Acme", customerName: "Ann", unsubscribeUrl: "https://app.test/unsubscribe/t",
+    });
+    assertStringIncludes(mail.html, '<img src="https://www.sociovik.com/logo.png" width="160" alt="SocioVik"');
+    assertStringIncludes(mail.html, "www.sociovik.com</a>");
+    assertStringIncludes(mail.html, 'href="mailto:help@brand.test"');
+    assertStringIncludes(mail.html, "Unsubscribe");
+    assertStringIncludes(mail.html, "background:#C40000");
+    assert(!mail.html.includes("#2563eb"));
+    Deno.env.set("SUPPORT_EMAIL", `"><script>@x.test`);
+    const safe = reviewEmail({ snapshot: { review_url: "https://r.test/x" }, workspaceName: "A", customerName: "B", unsubscribeUrl: "https://app.test/u" });
+    assertStringIncludes(safe.html, "mailto:support@sociovik.com");
+    assert(!safe.html.includes("<script>"));
+  } finally {
+    Deno.env.delete("SUPPORT_EMAIL");
+  }
 });

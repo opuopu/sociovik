@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { checkMedia, mediaPath, ownMediaPath, SIGNATURE_BYTES } from '@/lib/media-checks';
+import { checkMedia, mediaPath, ownMediaPath, rememberVideoDuration, SIGNATURE_BYTES } from '@/lib/media-checks';
 import { CHUNK_BYTES, resumableUpload } from '@/lib/resumable-upload';
 
 const BUCKET = 'post-media';
@@ -34,12 +34,34 @@ async function accessToken(): Promise<string> {
   return data.session.access_token;
 }
 
+/** Length of a video file in seconds, or null when the browser cannot read it. */
+function readVideoDuration(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    let timer: ReturnType<typeof setTimeout>;
+    const done = (seconds: number | null) => {
+      clearTimeout(timer);
+      video.removeAttribute('src');
+      URL.revokeObjectURL(url);
+      resolve(seconds);
+    };
+    timer = setTimeout(() => done(null), 10_000);
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => done(Number.isFinite(video.duration) ? video.duration : null);
+    video.onerror = () => done(null);
+    video.src = url;
+  });
+}
+
 async function uploadOne(
   file: File, userId: string, workspaceId: string, onProgress?: (done: number) => void,
 ): Promise<UploadedMedia> {
   const head = new Uint8Array(await file.slice(0, SIGNATURE_BYTES).arrayBuffer());
   const check = checkMedia(file, head);
   if (!check.ok) throw new Error(check.error);
+
+  const duration = check.mime.startsWith('video/') ? await readVideoDuration(file) : null;
 
   const bucket = supabase.storage.from(BUCKET);
   const path = mediaPath(userId, check.mime, crypto.randomUUID());
@@ -76,6 +98,7 @@ async function uploadOne(
     const { error: undoErr } = await bucket.remove([path]);
     throw new Error(`${file.name}: could not be saved to the library (${error?.message ?? 'no reply'}).${undoErr ? ' The uploaded file could not be cleaned up.' : ''}`);
   }
+  if (duration) rememberVideoDuration((data as UploadedMedia).file_url, duration);
   return data as UploadedMedia;
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { supabase } from '@/lib/supabase';
@@ -21,14 +21,16 @@ import { Badge } from '@/components/ui/badge';
 import { getAccountPauseInfo } from '@/lib/team-access';
 import { Clock, Calendar, Trash2, Search, Send, Copy } from 'lucide-react';
 import Link from 'next/link';
+import { authorLabel, canChangePost, listWorkspacePosts, type WorkspacePost } from '@/lib/workspace-posts';
 import { useLocalisation } from '@/lib/use-localisation';
 import { formatClockTime } from '@/lib/localisation';
 
 export default function ScheduledPage() {
   const loc = useLocalisation();
   const { user } = useAuth();
+  const { workspace, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
-  const [posts, setPosts] = useState<PublishingPost[]>([]);
+  const [posts, setPosts] = useState<WorkspacePost[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -36,31 +38,34 @@ export default function ScheduledPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pausedIds, setPausedIds] = useState<Set<string>>(new Set());
 
+  const latestLoad = useRef(0);
   const load = async () => {
-    if (!user) return;
-    const { data, error } = await supabase
-      .from('publishing_posts')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('status', 'scheduled')
-      .order('scheduled_at', { ascending: true });
+    if (!user || workspaceLoading) return;
+    // Posts of the workspace: the database decides which posts of teammates this person sees.
+    const loadId = ++latestLoad.current;
+    const { posts: data, error } = await listWorkspacePosts({ workspaceId: workspace?.id, userId: user.id, statuses: ['scheduled'], sort: 'scheduled' });
+    if (loadId !== latestLoad.current) return;
     if (error) {
-      setLoadError(error.message);
-      toast({ title: 'Could not load scheduled posts', description: error.message, variant: 'destructive' });
+      setLoadError(error);
+      toast({ title: 'Could not load scheduled posts', description: error, variant: 'destructive' });
     } else {
       setLoadError(null);
-      setPosts(data ?? []);
-      getAccountPauseInfo((data ?? []).map((p: any) => p.social_account_id))
+      setPosts(data);
+      // A post that left the list, or one of a teammate, cannot stay selected.
+      setSelected((prev) => new Set(data.filter((p) => prev.has(p.id) && canChangePost(p)).map((p) => p.id)));
+      getAccountPauseInfo(data.map((p) => p.social_account_id).filter((id): id is string => !!id))
         .then((m) => setPausedIds(new Set(Array.from(m.values()).filter((i) => i.posting_paused).map((i) => i.account_id))))
         .catch(() => {});
     }
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [user]);
+  useEffect(() => { load(); }, [user, workspace?.id, workspaceLoading]);
 
+  // Only the author can remove or change a post: the same rule as the database.
   const handleDelete = async (id: string) => {
-    const { data, error } = await supabase.from('publishing_posts').delete().eq('id', id).select('id');
+    if (!user) return;
+    const { data, error } = await supabase.from('publishing_posts').delete().eq('id', id).eq('user_id', user.id).select('id');
     if (error || !data || data.length === 0) {
       toast({ title: 'Could not remove post', description: error?.message ?? 'No post was removed.', variant: 'destructive' });
       return;
@@ -70,9 +75,10 @@ export default function ScheduledPage() {
   };
 
   const handleBulkDelete = async () => {
-    if (selected.size === 0) return;
-    const ids = Array.from(selected);
-    const { data, error } = await supabase.from('publishing_posts').delete().in('id', ids).select('id');
+    if (selected.size === 0 || !user) return;
+    const ids = posts.filter((p) => selected.has(p.id) && canChangePost(p)).map((p) => p.id);
+    if (ids.length === 0) return;
+    const { data, error } = await supabase.from('publishing_posts').delete().in('id', ids).eq('user_id', user.id).select('id');
     if (error || !data || data.length === 0) {
       toast({ title: 'Could not delete posts', description: error?.message ?? 'No posts were removed.', variant: 'destructive' });
       return;
@@ -87,7 +93,7 @@ export default function ScheduledPage() {
     }
   };
 
-  const [dupPost, setDupPost] = useState<PublishingPost | null>(null);
+  const [dupPost, setDupPost] = useState<WorkspacePost | null>(null);
   const [dupMode, setDupMode] = useState<'draft' | 'scheduled'>('draft');
   const [working, setWorking] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
@@ -98,7 +104,7 @@ export default function ScheduledPage() {
   const [setAt, setSetAt] = useState('');
 
   const handleDuplicate = async () => {
-    if (!dupPost) return;
+    if (!dupPost || !canChangePost(dupPost)) return;
     const row = duplicateRow(dupPost, dupMode);
     if (!row) { toast({ title: 'This post has no time to copy', variant: 'destructive' }); return; }
     setWorking(true);
@@ -165,7 +171,7 @@ export default function ScheduledPage() {
     if (!acc[date]) acc[date] = [];
     acc[date].push(post);
     return acc;
-  }, {} as Record<string, PublishingPost[]>);
+  }, {} as Record<string, WorkspacePost[]>);
 
   return (
     <PageContainer className="animate-fade-up">
@@ -232,6 +238,7 @@ export default function ScheduledPage() {
               <MotionList className="space-y-2">
                 {datePosts.map((post) => {
                   const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
+                  const mine = canChangePost(post);
                   return (
                     <PostRow
                       key={post.id}
@@ -240,19 +247,20 @@ export default function ScheduledPage() {
                       meta={
                         <>
                           {pc?.label} · {post.scheduled_at ? formatClockTime(post.scheduled_at, loc) : '—'}
+                          {!mine && ` · ${authorLabel(post)}`}
                           {post.social_account_id && pausedIds.has(post.social_account_id) && (
                             <Badge variant="warning" className="ml-2">Paused</Badge>
                           )}
                         </>
                       }
-                      leading={
+                      leading={mine ? (
                         <label className="-m-1.5 flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center">
                           <span className="sr-only">Select post</span>
                           <input type="checkbox" checked={selected.has(post.id)} onChange={() => toggleSelect(post.id)}
                             className="h-5 w-5 rounded border-input accent-primary" />
                         </label>
-                      }
-                      actions={
+                      ) : <span className="w-7 shrink-0" aria-hidden="true" />}
+                      actions={mine && (
                         <>
                         <RowIconButton label="Duplicate post" onClick={() => { setDupMode('draft'); setDupPost(post); }}>
                           <Copy className="h-4 w-4" />
@@ -261,7 +269,7 @@ export default function ScheduledPage() {
                           <Trash2 className="h-4 w-4" />
                         </RowIconButton>
                         </>
-                      }
+                      )}
                     />
                   );
                 })}

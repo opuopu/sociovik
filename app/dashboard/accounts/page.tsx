@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
 import { AccountGroups } from '@/components/accounts/account-groups';
 import { supabase } from '@/lib/supabase';
-import { initiateOAuth, connectWithToken, connectWhatsApp, connectBluesky, PLATFORM_META, ALL_PLATFORMS } from '@/lib/social';
+import { initiateOAuth, connectWithToken, connectWhatsApp, connectBluesky, networkSetUp, PLATFORM_META, ALL_PLATFORMS } from '@/lib/social';
 import { listAccountGroups, type AccountGroup } from '@/lib/account-groups';
 import type { WorkspaceAccount } from '@/lib/team-access';
 import { canConnectAccounts, oauthErrorText } from '@/lib/account-list';
@@ -120,6 +120,7 @@ export default function AccountsPage() {
         profile_fetch_failed: 'Could not read your profile from the platform.',
         no_facebook_page_found: 'No Facebook Page found. You must be an admin of a Facebook Page.',
         no_instagram_business_account_found: 'No Instagram business account is linked to your Facebook Page.',
+        no_tumblr_blog_found: 'No Tumblr blog was found for this login. Create a blog on Tumblr first.',
         save_failed: 'Connected, but saving the account failed. Please try again.',
         connection_failed: 'The connection failed. Please try again.',
       };
@@ -172,6 +173,10 @@ export default function AccountsPage() {
 
   const handlePlatformClick = (platform: string) => {
     if (connectingPlatform) return;
+    if (!networkSetUp(platform)) {
+      toast({ title: `${PLATFORM_META[platform]?.label ?? platform} is not connected yet`, description: 'Ask your admin to add the key.', variant: 'destructive' });
+      return;
+    }
     handleOAuthConnect(platform);
   };
 
@@ -329,7 +334,7 @@ export default function AccountsPage() {
                   </div>
                   <div>
                     <p className="text-sm font-semibold text-foreground">{meta.label}</p>
-                    <p className="text-xs mt-0.5 text-muted-foreground">{meta.tokenBased ? 'Token auth' : 'OAuth'}</p>
+                    <p className="text-xs mt-0.5 text-muted-foreground">{!networkSetUp(platform) ? 'Not set up yet' : meta.tokenBased ? 'Token auth' : 'OAuth'}</p>
                   </div>
                   {isConnecting && (
                     <div className="absolute inset-0 bg-card/80 rounded-xl flex items-center justify-center">

@@ -109,7 +109,7 @@ export default function NewsroomPage() {
             text="Choose a launch date and schedule the teaser, announcement and follow-up together."
             actions={
               <Button size="lg" asChild>
-                <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
+                <Link href="/signup">Start Free Trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
               </Button>
             }
             note={TRIAL_NOTE}

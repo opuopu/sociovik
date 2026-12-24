@@ -1,5 +1,5 @@
-// "Request a demo": checks the form and sends it to the admins by email. Nothing is stored,
-// so the visitor is told when the email could not be sent.
+// "Request a demo": checks the form, stores it, then sends it to the admins by email.
+// The visitor sees an error only when it could be neither stored nor emailed.
 import { answer, type CountCall, readJson, visitorKey } from "../_shared/public_request.ts";
 import { type EmailContent, escapeHtml, layout, link, oneLine, type SendOutcome } from "../send-email/email.ts";
 
@@ -87,6 +87,8 @@ export interface DemoDeps {
   count: CountCall;
   recipients: () => Promise<string[]>;
   send: (to: string, sendId: string, content: EmailContent, replyTo: string) => Promise<SendOutcome>;
+  save: (id: string, demo: DemoRequest) => Promise<void>;
+  mark: (id: string, status: "sent" | "failed", error: string | null) => Promise<void>;
 }
 
 const NOT_SENT = "We could not send your request. Please try again, or write to support@sociovik.com.";
@@ -109,6 +111,15 @@ export async function handleDemo(req: Request, deps: DemoDeps): Promise<Response
   }
   if (!await deps.count("all", "demo-request", { max: 60, seconds: 3600 })) return answer({ error: NOT_SENT }, 503);
 
+  // Stored first, so a failed email does not lose the request. A failed save still tries the email.
+  const saved = await deps.save(requestId, demo).then(() => true, () => {
+    console.error("demo-request: not saved");
+    return false;
+  });
+  const mark = (status: "sent" | "failed", error: string | null) =>
+    deps.mark(requestId, status, error).catch(() => console.error("demo-request: email status not saved"));
+
+  let failure = "not sent";
   try {
     const to = await deps.recipients();
     if (!to.length) throw new Error("no admin email");
@@ -116,9 +127,16 @@ export async function handleDemo(req: Request, deps: DemoDeps): Promise<Response
     // The same request id gives the same mail id, so a second click does not send it twice.
     const results = await Promise.all(to.map((address, i) => deps.send(address, `demo-${requestId}-${i}`, content, demo.email)));
     results.forEach((r) => { if (r.outcome !== "sent") console.error("demo-request:", r.outcome, r.error); });
-    if (results.some((r) => r.outcome === "sent")) return answer({ sent: true });
+    if (results.some((r) => r.outcome === "sent")) {
+      await mark("sent", null);
+      return answer({ sent: true });
+    }
+    failure = results.map((r) => r.outcome === "sent" ? "" : r.error).filter(Boolean).join("; ") || failure;
   } catch (err) {
-    console.error("demo-request:", err instanceof Error ? err.message : "failed");
+    failure = err instanceof Error ? err.message : "failed";
+    console.error("demo-request:", failure);
   }
-  return answer({ error: NOT_SENT }, 502);
+  await mark("failed", failure.slice(0, 500));
+  // A stored request reaches the team through the admin page.
+  return saved ? answer({ sent: true }) : answer({ error: NOT_SENT }, 502);
 }

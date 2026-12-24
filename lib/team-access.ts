@@ -99,6 +99,18 @@ export const unshareAccounts = (workspaceId: string, ids: string[]) =>
 export const removeAccounts = (workspaceId: string, ids: string[]) =>
   call('remove_accounts', { p_workspace_id: workspaceId, p_account_ids: ids });
 
+/** An empty name goes back to the name from the network. */
+export async function renameAccount(workspaceId: string, accountId: string, name: string): Promise<string | null> {
+  const { error } = await supabase.rpc('rename_account', { p_workspace_id: workspaceId, p_account_id: accountId, p_name: name });
+  return error?.message ?? null;
+}
+
+/** Posts still waiting to go out on these accounts, or null when they could not be counted. */
+export async function countPendingPosts(workspaceId: string, ids: string[]): Promise<number | null> {
+  const { data, error } = await supabase.rpc('account_pending_posts', { p_workspace_id: workspaceId, p_account_ids: ids });
+  return error || typeof data !== 'number' ? null : data;
+}
+
 export interface MemberAccess { account_ids: string[]; group_ids: string[] }
 
 export async function getMemberAccess(workspaceId: string, userId: string): Promise<{ access: MemberAccess | null; error: string | null }> {

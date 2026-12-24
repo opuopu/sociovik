@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { BSKY_DEFAULT_PDS, refreshBlueskySession } from "./bluesky.ts";
 import { decryptToken, encryptToken } from "./crypto.ts";
+import { refreshTumblrToken } from "./tumblr.ts";
 
 export const REFRESH_WINDOW_MS = 5 * 60 * 1000;
 
@@ -66,6 +67,7 @@ export function refreshStrategy(platform: string): RefreshStrategy {
     case "tiktok":
     case "pinterest":
     case "bluesky":
+    case "tumblr":
       return "refresh_token";
     case "threads":
       return "threads";
@@ -112,6 +114,8 @@ async function callRefresh(
     const left = s.expiresAt ? Math.floor((Date.parse(s.expiresAt) - Date.now()) / 1000) : 0;
     return { accessToken: s.accessJwt, refreshToken: s.refreshJwt, expiresIn: left > 0 ? left : 3600 };
   }
+  // Tumblr rotates the refresh token too.
+  if (platform === "tumblr") return await refreshTumblrToken(refreshToken);
   const env = (k: string) => Deno.env.get(k) ?? "";
   const form = (o: Record<string, string>) => new URLSearchParams(o).toString();
   const formHeaders = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };

@@ -65,7 +65,7 @@ Deno.test("text of customers and accounts is escaped, and the subject stays one 
     columns: ["likes", bad],
     rows: [{ date: "2026-11-03", platform: bad, account: bad, text: bad, likes: bad as unknown as number }],
   }, bad);
-  assert(!m.html.includes("<img"));
+  assert(!m.html.includes("<img src=x"));
   assert(!/[\r\n]/.test(m.subject));
-  assertEquals(m.html.match(/<a /g)?.length, 2);
+  assertEquals(m.html.match(/<a /g)?.length, 5); // two of the report, three of the shared frame: logo, site, support
 });

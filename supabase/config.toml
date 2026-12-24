@@ -46,6 +46,10 @@ verify_jwt = false
 [functions.demo-request]
 verify_jwt = false
 
+# The support assistant for visitors without a login; limited per visitor and in total, own sites only.
+[functions.support-bot]
+verify_jwt = false
+
 # The user action "add" checks the JWT in code; the cron job sends x-cron-secret.
 [functions.rss-fetch]
 verify_jwt = false

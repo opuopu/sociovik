@@ -78,6 +78,10 @@ const REVIEWER_ROLES = ['admin', 'manager', 'client'];
 
 const PLATFORMS = ['instagram','facebook','linkedin','twitter','tiktok','youtube','pinterest','threads','general'];
 
+// The typed-text "Content workflow" never reached a real post, so it is hidden. Its rows stay in approval_workflows;
+// set this to true to show them again.
+const SHOW_TEXT_WORKFLOW = false;
+
 export default function ApprovalsPage() {
   const { user, profile } = useAuth();
   const { workspace, role, canDo } = useWorkspace();
@@ -101,7 +105,7 @@ export default function ApprovalsPage() {
   const [form, setForm] = useState({ title: '', content: '', platform: 'general', client_id: 'none', assigned_to: 'none', notes: '' });
 
   const loadData = async () => {
-    if (!workspace) return;
+    if (!workspace || !SHOW_TEXT_WORKFLOW) return;
     const query = supabase.from('approval_workflows').select('*, client:clients(company_name)').eq('workspace_id', workspace.id);
     const [itemsRes, clientsRes, membersRes] = await Promise.all([
       query.order('created_at', { ascending: false }),
@@ -225,8 +229,8 @@ export default function ApprovalsPage() {
   return (
     <PageContainer className="animate-fade-up">
       <PageHeader
-        title="Approval workflow"
-        description="Review and approve content before it goes live."
+        title="Post approvals"
+        description="Review and approve posts before they go live."
         actions={tab === 'content' && canCreate && (
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-2 h-4 w-4" /> New Content
@@ -236,10 +240,10 @@ export default function ApprovalsPage() {
         <ApprovalsTabs />
       </PageHeader>
 
-      <Segmented label="Approval type" className="mb-6 w-full sm:w-fit">
+      {SHOW_TEXT_WORKFLOW && <Segmented label="Approval type" className="mb-6 w-full sm:w-fit">
         <button type="button" aria-pressed={tab === 'posts'} onClick={() => setTab('posts')} className={segmentItem(tab === 'posts', 'flex-1 sm:flex-none')}>Posts to review</button>
         <button type="button" aria-pressed={tab === 'content'} onClick={() => setTab('content')} className={segmentItem(tab === 'content', 'flex-1 sm:flex-none')}>Content workflow</button>
-      </Segmented>
+      </Segmented>}
 
       {tab === 'posts' && <PostsToReview />}
 

@@ -84,6 +84,7 @@ const NAV_MASTER_ADMIN: NavGroup[] = [
       { href: '/admin/users',       label: 'Users' },
       { href: '/admin/messages',    label: 'Messages' },
       { href: '/admin/feature-requests', label: 'Feature requests' },
+      { href: '/admin/demo-requests', label: 'Demo requests' },
       { href: '/admin/ai-settings', label: 'AI Studio' },
     ],
   },
@@ -151,6 +152,7 @@ const NAV_MANAGER: NavGroup[] = [
     items: [
       { href: '/dashboard/generate', label: 'AI Studio' },
       { href: '/dashboard/library',  label: 'Content', require: 'view_library' },
+      { href: '/dashboard/media',    label: 'Media library', require: 'upload_media' },
     ],
   },
   PUBLISHING,
@@ -196,6 +198,8 @@ const NAV_CLIENT: NavGroup[] = [
       { href: '/dashboard/approvals', label: 'Approvals', require: 'approve_content' },
       { href: '/dashboard/inbox',     label: 'Inbox', require: 'view_inbox' },
       { href: '/dashboard/library',   label: 'Content', require: 'view_library' },
+      // Only a client who may publish works with media files.
+      { href: '/dashboard/media',     label: 'Media library', require: 'upload_media' },
       { href: '/dashboard/publish',   label: 'Publish hub', require: 'create_content' },
       ...POST_PAGES,
     ],

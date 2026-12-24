@@ -33,6 +33,7 @@ const socialPlatforms: { name: string; key: PlatformKey; description: string; li
   { name: 'Threads', key: 'threads', description: 'Publish to Meta\'s text-based conversation platform.', live: false },
   { name: 'Pinterest', key: 'pinterest', description: 'Publish pins to your Pinterest boards.', live: false },
   { name: 'TikTok', key: 'tiktok', description: 'Publish to TikTok\'s short-video audience.', live: false },
+  { name: 'Tumblr', key: 'tumblr', description: 'Publish text, photo, video and link posts to your Tumblr blog.', live: false },
 ];
 
 const livePlatforms = socialPlatforms.filter((p) => p.live);

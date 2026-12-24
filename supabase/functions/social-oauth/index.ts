@@ -12,6 +12,7 @@ import {
   boardOnConnect, fetchPinterestProfile, fetchTikTokProfile, listPinterestBoards, pinterestBoards, PINTEREST_SCOPE, TIKTOK_SCOPE,
 } from "../_shared/pinterest_tiktok.ts";
 import { expiresAtFromSeconds, META_DIALOG_URL, META_GRAPH_URL } from "../_shared/tokens.ts";
+import { listTumblrBlogs, pickTumblrBlog, TUMBLR_AUTH_URL, TUMBLR_SCOPE, TUMBLR_TOKEN_URL, tumblrConfigured } from "../_shared/tumblr.ts";
 import { requireAccountRoom, requireWorkspaceMfa, WorkspaceSecurityError } from "../_shared/workspace_security.ts";
 
 const corsHeaders = {
@@ -103,6 +104,14 @@ function getPlatformConfig(platform: string) {
         clientSecret: Deno.env.get("TIKTOK_CLIENT_SECRET") ?? "",
         scope: TIKTOK_SCOPE,
       };
+    case "tumblr":
+      return {
+        authUrl: TUMBLR_AUTH_URL,
+        tokenUrl: TUMBLR_TOKEN_URL,
+        clientId: Deno.env.get("TUMBLR_CLIENT_ID") ?? "",
+        clientSecret: Deno.env.get("TUMBLR_CLIENT_SECRET") ?? "",
+        scope: TUMBLR_SCOPE,
+      };
     case "telegram":
       return null;
     case "whatsapp":
@@ -135,6 +144,8 @@ interface ConnectResult {
   refreshToken: string;
   expiresAt: string | null;
   extra?: Record<string, unknown>;
+  /** Not secret: stored readable in extra_data. */
+  plainExtra?: Record<string, unknown>;
 }
 
 const GRAPH = META_GRAPH_URL;
@@ -197,6 +208,22 @@ async function threadsLongLived(shortToken: string): Promise<{ token: string; ex
   const d = await res.json().catch(() => ({}));
   if (!res.ok || !d.access_token) throw new ConnectError("long_lived_token_exchange_failed");
   return { token: d.access_token, expiresAt: expiresAtFromSeconds(d.expires_in) };
+}
+
+// ── Tumblr: the blog that posts go to. A reconnect keeps its blog, a new connection takes the primary one ──
+async function tumblrConnect(tokens: any, wantedId?: string | null): Promise<ConnectResult> {
+  const blogs = await listTumblrBlogs(tokens.access_token).catch(() => {
+    throw new ConnectError("profile_fetch_failed");
+  });
+  const blog = pickTumblrBlog(blogs, wantedId);
+  if (!blog) throw new ConnectError("no_tumblr_blog_found");
+  return {
+    profile: { external_id: blog.uuid, username: blog.name, display_name: blog.title, avatar_url: blog.avatar, profile_url: blog.url, followers_count: blog.followers },
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token ?? "",
+    expiresAt: expiresAtFromSeconds(tokens.expires_in),
+    plainExtra: { blog: blog.name, blog_uuid: blog.uuid },
+  };
 }
 
 // ── Fetch platform profile after OAuth (non-Meta platforms) ──
@@ -356,6 +383,8 @@ Deno.serve(async (req: Request) => {
       } else if (platform === "threads") {
         const ll = await threadsLongLived(tokens.access_token);
         result = { profile: await fetchPlatformProfile(platform, ll.token), accessToken: ll.token, refreshToken: "", expiresAt: ll.expiresAt };
+      } else if (platform === "tumblr") {
+        result = await tumblrConnect(tokens, reconnect?.external_id);
       } else {
         result = {
           profile: await fetchPlatformProfile(platform, tokens.access_token),
@@ -388,7 +417,7 @@ Deno.serve(async (req: Request) => {
         followers_count: profile.followers_count ?? 0,
         profile_url: profile.profile_url ?? "",
         page_id: profile.page_id ?? "",
-        extra_data: {} as Record<string, unknown>,
+        extra_data: (result.plainExtra ?? {}) as Record<string, unknown>,
         extra_data_encrypted: result.extra ? await encryptToken(JSON.stringify(result.extra)) : "",
         last_synced_at: now,
         updated_at: now,
@@ -453,6 +482,10 @@ Deno.serve(async (req: Request) => {
       }
       if (platform === "bluesky") {
         return json({ mode: "token", message: "Enter your Bluesky handle and an app password." });
+      }
+
+      if (platform === "tumblr" && !tumblrConfigured()) {
+        return json({ error: "Tumblr is not set up yet. Ask your admin to add the key.", code: "not_set_up" }, 400);
       }
 
       const cfg = getPlatformConfig(platform);

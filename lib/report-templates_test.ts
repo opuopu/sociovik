@@ -28,7 +28,7 @@ Deno.test('settings from the database: bad values are dropped, a bad selection i
   const ok = BUILT_IN_TEMPLATES[0].settings;
   for (const bad of [null, 'x', {}, { ...ok, kind: 'other' }, { ...ok, accounts: undefined }, { ...ok, accounts: { mode: 'x' } }]) assert.equal(parseSettings(bad), null);
   const s = parseSettings({ ...ok, columns: ['likes', 'token', 3], sections: ['x', 'table'], period: 'x', branding: { color: 'red;x', name: 5 } });
-  assert.deepEqual([s.columns, s.sections, s.period, s.branding.color, s.branding.name], [['likes'], ['table'], 'last_month', '#2563eb', '']);
+  assert.deepEqual([s.columns, s.sections, s.period, s.branding.color, s.branding.name], [['likes'], ['table'], 'last_month', '#DD0000', '']);
 });
 
 Deno.test('clone of a report', () => {

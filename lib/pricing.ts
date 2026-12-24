@@ -1,7 +1,7 @@
-// Plans, prices and plan access shown in the app (ADR-014).
-// Prices are before GST, in paise, and match PLAN_BASE_PRICES in
+// Plans, prices and plan access shown in the app (ADR-014, ADR-036).
+// Prices include 18% GST, in paise, and match PLAN_BASE_PRICES in
 // supabase/functions/_shared/payments.ts and the plan_limits table. Charging uses only the server.
-import { addGst } from './gst';
+import { splitInclusiveGst } from './gst';
 
 export type PaidPlan = 'essential' | 'premium' | 'ultimate';
 export type BillingInterval = 'monthly' | 'yearly';
@@ -9,7 +9,7 @@ export type BillingInterval = 'monthly' | 'yearly';
 export const PAID_PLANS: PaidPlan[] = ['essential', 'premium', 'ultimate'];
 export const TRIAL_DAYS = 14;
 export const YEARLY_SAVING = 'Save 20%';
-export const TRIAL_CTA = 'Start your free trial';
+export const TRIAL_CTA = 'Start Free Trial';
 export const TRIAL_NOTE = `${TRIAL_DAYS}-day free trial. No credit card required.`;
 
 /** Customer-facing names. The keys stay as they are in the database. */
@@ -101,12 +101,13 @@ export function formatRupees(paise: number): string {
 }
 
 export interface PriceView {
-  /** Price per month before GST: the monthly price, or the yearly bill divided by 12. */
+  /** Price per month, GST included: the monthly price, or the yearly bill divided by 12. */
   perMonth: number;
-  /** What one bill is before GST: one month or one year. */
+  /** What one bill is, GST included: one month or one year. */
   billed: number;
-  /** GST and total of one bill, from addGst. */
+  /** GST already inside one bill, from splitInclusiveGst. */
   gst: number;
+  /** What is charged for one bill. Always equal to billed: GST is never added on top. */
   total: number;
 }
 
@@ -115,8 +116,8 @@ export function priceView(limits: Pick<PlanLimits, 'monthly_price_paise' | 'year
   const billed = interval === 'yearly' ? limits.yearly_price_paise : limits.monthly_price_paise;
   // Yearly bills are 12 times a whole-rupee monthly figure (ADR-014), so this division is exact.
   const perMonth = interval === 'yearly' ? Math.round(billed / 12) : billed;
-  const { gst, total } = addGst(billed);
-  return { perMonth, billed, gst, total };
+  const { gst } = splitInclusiveGst(billed);
+  return { perMonth, billed, gst, total: billed };
 }
 
 /** One limit for the comparison table. */
@@ -144,25 +145,29 @@ export const COMPARISON_ROWS: { label: string; value: (l: PlanLimits) => string 
 
 /** Price fields of a create-checkout / create-subscription answer. */
 export interface ServerPrice {
+  /** What is charged: the shown price, GST included. */
   amount: number;
+  /** Taxable value inside the amount. */
   baseAmount: number;
+  /** GST inside the amount. */
   gstAmount: number;
   interval: BillingInterval;
 }
 
 /**
  * Checks a checkout answer against the price on screen before the payment window opens.
+ * expectedPrice is the price shown (GST included); the server must charge exactly that.
  * Returns the server's amounts, or null when they do not add up or differ from what was shown.
  */
-export function checkServerPrice(data: unknown, expectedBase: number, interval: BillingInterval): ServerPrice | null {
+export function checkServerPrice(data: unknown, expectedPrice: number, interval: BillingInterval): ServerPrice | null {
   if (typeof data !== 'object' || data === null) return null;
   const d = data as Record<string, unknown>;
   const { amount, baseAmount, gstAmount } = d;
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(baseAmount) || !Number.isSafeInteger(gstAmount)) return null;
   if (d.interval !== interval || d.currency !== 'INR') return null;
-  if (baseAmount !== expectedBase || (baseAmount as number) + (gstAmount as number) !== amount) return null;
-  const expected = addGst(expectedBase);
-  if (expected.total !== amount) return null;
+  if (!Number.isSafeInteger(expectedPrice) || amount !== expectedPrice) return null;
+  const expected = splitInclusiveGst(expectedPrice);
+  if (baseAmount !== expected.base || gstAmount !== expected.gst) return null;
   return { amount: amount as number, baseAmount: baseAmount as number, gstAmount: gstAmount as number, interval };
 }
 

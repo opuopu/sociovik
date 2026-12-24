@@ -529,7 +529,7 @@ export function accountSeries(rows: ProfileRow[]): Point[] {
 
 // ---- Branding and saved data ------------------------------------------------------
 
-export function safeColor(v: string, fallback = '#2563eb'): string {
+export function safeColor(v: string, fallback = '#DD0000'): string {
   return /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback;
 }
 

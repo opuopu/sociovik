@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PLATFORM_META } from '@/lib/social';
 import {
   listWorkspaceAccounts, shareAccounts, unshareAccounts, removeAccounts,
-  getAccountPauseInfo, setAccountPaused, type AccountPauseInfo,
+  getAccountPauseInfo, setAccountPaused, renameAccount, countPendingPosts, type AccountPauseInfo,
 } from '@/lib/team-access';
 import {
   listAccountsTable, listAllWorkspaceUsers, getAccountUsage, usageText, shortId, nextSort, ariaSort, allowedAccountSort,
@@ -35,7 +35,7 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { useToast } from '@/hooks/use-toast';
 import {
   Globe, Search, RefreshCw, ExternalLink, XCircle, Lock, Users, Download, FolderPlus, ChevronLeft, ChevronRight,
-  AlertCircle, Play, Pause, ArrowDown, ArrowUp, ArrowUpDown,
+  AlertCircle, Play, Pause, Pencil, ArrowDown, ArrowUp, ArrowUpDown,
 } from 'lucide-react';
 
 type WorkspaceAccount = TableAccount;
@@ -135,6 +135,22 @@ export function WorkspaceAccounts({
   const [confirm, setConfirm] = useState<{ kind: BulkAction; accounts: WorkspaceAccount[] } | null>(null);
   const [targetGroup, setTargetGroup] = useState('');
   const [working, setWorking] = useState<{ done: number; of: number } | null>(null);
+
+  const [renaming, setRenaming] = useState<{ account: WorkspaceAccount; name: string } | null>(null);
+  const [savingName, setSavingName] = useState(false);
+  // undefined while counting, null when the count failed.
+  const [pendingPosts, setPendingPosts] = useState<number | null | undefined>(undefined);
+
+  useEffect(() => {
+    setPendingPosts(undefined);
+    if (confirm?.kind !== 'disconnect') return;
+    let live = true;
+    const ids = splitByAction('disconnect', confirm.accounts, { canGroup }).allowed.map((a) => a.id);
+    countPendingPosts(workspaceId, ids)
+      .then((n) => { if (live) setPendingPosts(n); })
+      .catch(() => { if (live) setPendingPosts(null); });
+    return () => { live = false; };
+  }, [confirm, workspaceId, canGroup]);
 
   const requestId = useRef(0);
 
@@ -274,6 +290,21 @@ export function WorkspaceAccounts({
     URL.revokeObjectURL(url);
   };
 
+  const saveName = async () => {
+    if (!renaming) return;
+    setSavingName(true);
+    const err = await renameAccount(workspaceId, renaming.account.id, renaming.name);
+    setSavingName(false);
+    if (err) {
+      toast({ title: 'Could not rename the account', description: err, variant: 'destructive' });
+      return;
+    }
+    setRenaming(null);
+    setSelected(new Map());
+    toast({ title: 'Account name saved', variant: 'success' });
+    reload();
+  };
+
   const open = (kind: BulkAction, accounts: WorkspaceAccount[]) => {
     setTargetGroup('');
     setConfirm({ kind, accounts });
@@ -342,7 +373,7 @@ export function WorkspaceAccounts({
   // ── Confirm dialog text ────────────────────────────────────────────────────
   const split = confirm ? splitByAction(confirm.kind, confirm.accounts, { canGroup }) : null;
   const n = split?.allowed.length ?? 0;
-  const canConfirm = n > 0 && !working && (confirm?.kind !== 'group' || !!targetGroup);
+  const canConfirm = n > 0 && !working && (confirm?.kind !== 'disconnect' || pendingPosts !== undefined) && (confirm?.kind !== 'group' || !!targetGroup);
 
   // ── Pieces ─────────────────────────────────────────────────────────────────
   const statusBadge = (a: WorkspaceAccount) => {
@@ -411,6 +442,12 @@ export function WorkspaceAccounts({
       {a.is_mine && a.is_shared && (
         <Button variant="outline" size="sm" onClick={() => open('private', [a])} aria-label={`Make ${accountName(a)} private`}>
           Make private
+        </Button>
+      )}
+      {a.can_manage && (
+        <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => setRenaming({ account: a, name: accountName(a) })}
+          aria-label={`Rename ${accountName(a)}`}>
+          <Pencil className="h-4 w-4" aria-hidden="true" />Rename
         </Button>
       )}
       {a.can_manage && (
@@ -723,6 +760,27 @@ export function WorkspaceAccounts({
           onClose={() => setPeople(null)} onSaved={reload} />
       )}
 
+      {/* Rename */}
+      <AlertDialog open={!!renaming} onOpenChange={(o) => { if (!o && !savingName) setRenaming(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Rename account</AlertDialogTitle>
+            <AlertDialogDescription>
+              The name is used only in SocioVik. Nothing changes on the network. Leave it empty to use the network name again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Input value={renaming?.name ?? ''} maxLength={80} aria-label="Account name"
+            onChange={(e) => setRenaming((r) => (r ? { ...r, name: e.target.value } : r))}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !savingName) saveName(); }} />
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={savingName}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); saveName(); }} disabled={savingName}>
+              {savingName ? 'Saving' : 'Save'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Play confirmation */}
       <AlertDialog open={!!playTarget} onOpenChange={(o) => { if (!o && !pausing) setPlayTarget(null); }}>
         <AlertDialogContent>
@@ -759,10 +817,15 @@ export function WorkspaceAccounts({
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
                 {confirm?.kind === 'disconnect' && (
-                  <p>
-                    You are about to disconnect {plural(n, 'account')}. Scheduled posts to {n === 1 ? 'it' : 'them'} will fail.
-                    Posts that are already published stay.
-                  </p>
+                  <>
+                    <p>You are about to disconnect {plural(n, 'account')}. Posts that are already published stay.</p>
+                    <p role="status" className={pendingPosts ? 'font-medium text-destructive' : undefined}>
+                      {pendingPosts === undefined ? 'Checking for scheduled posts...'
+                        : pendingPosts === null ? `Scheduled posts could not be counted. Any scheduled or queued post for ${n === 1 ? 'this account' : 'these accounts'} will lose its account and will not be published.`
+                        : pendingPosts === 0 ? `No scheduled or queued posts use ${n === 1 ? 'this account' : 'these accounts'}.`
+                        : `${plural(pendingPosts, 'scheduled or queued post')} ${pendingPosts === 1 ? 'uses' : 'use'} ${n === 1 ? 'this account' : 'these accounts'}. ${pendingPosts === 1 ? 'It will lose its account and will not be published.' : 'They will lose their account and will not be published.'}`}
+                    </p>
+                  </>
                 )}
                 {confirm?.kind === 'share' && (
                   <p>Admins and the people you assign can post with {n === 1 ? 'this account' : 'these accounts'}. They never see its password or access key.</p>

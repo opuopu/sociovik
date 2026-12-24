@@ -194,7 +194,7 @@ export default function ContactPage() {
             text="Try scheduling your first post in SocioVik."
             actions={
               <Button size="lg" asChild>
-                <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
+                <Link href="/signup">Start Free Trial <ArrowRight className="ml-2 h-4 w-4" /></Link>
               </Button>
             }
             note="14-day free trial · Credit card required · Paid plans renew automatically."

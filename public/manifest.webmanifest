@@ -1,11 +1,11 @@
 {
-  "name": "SocioVik — AI-Powered Social Media Management",
+  "name": "SocioVik",
   "short_name": "SocioVik",
-  "description": "Create, schedule, and publish social media content with AI.",
+  "description": "Plan, create and publish your social posts in one place.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#2563eb",
+  "theme_color": "#DD0000",
   "icons": [
     {
       "src": "/icon-192.png",

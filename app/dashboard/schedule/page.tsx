@@ -16,6 +16,7 @@ import { listAllWorkspaceAccounts } from '@/lib/team-access';
 import { listAccountGroups } from '@/lib/account-groups';
 import { loadActiveMembers } from '@/lib/collaboration';
 import { listTags } from '@/lib/setup-data';
+import { authorLabel, canChangePost, listWorkspacePosts, type WorkspacePost } from '@/lib/workspace-posts';
 import { CalendarFilterPanel, type FilterOptions } from '@/components/schedule/calendar-filter';
 import { CalendarSettingsDialog, NoteDialog } from '@/components/schedule/calendar-dialogs';
 import { PostCommentsPanel } from '@/components/publish/post-comments';
@@ -43,8 +44,6 @@ import { holidaysOn } from '@/lib/holidays';
 
 type DrawerAction = 'save' | 'reschedule' | 'cancel' | 'retry';
 
-/** Rows per request. A range with more posts is read in several requests. */
-const PAGE_SIZE = 500;
 /** Posts shown in a month cell before "+N more". */
 const CELL_LIMIT = 3;
 const VIEWS: { value: CalendarView; label: string }[] = [
@@ -95,10 +94,10 @@ function PlatformMark({ platform, className }: { platform: string; className: st
 }
 
 // Compact post shown inside the month and week grids. A waiting post can be dragged to another day.
-function PostChip({ post, onOpen, showTitle, s }: { post: PublishingPost; onOpen: (post: PublishingPost) => void; showTitle?: boolean; s: CalendarSettings }) {
+function PostChip({ post, onOpen, showTitle, s }: { post: WorkspacePost; onOpen: (post: WorkspacePost) => void; showTitle?: boolean; s: CalendarSettings }) {
   const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
   const { icon: Icon, text } = STATUS_ICON[post.status] ?? STATUS_ICON.draft;
-  const drag = canDrag(post);
+  const drag = canDrag(post) && canChangePost(post);
   return (
     <button onClick={() => onOpen(post)} title={post.title || post.content}
       draggable={drag}
@@ -129,7 +128,7 @@ function NoteChip({ note, onOpen }: { note: CalendarNote; onOpen: (n: CalendarNo
 }
 
 // Full-width post used by the list view, the day view and the day lists on small screens.
-function PostRow({ post, onOpen, timeOnly, s }: { post: PublishingPost; onOpen: (post: PublishingPost) => void; timeOnly?: boolean; s: CalendarSettings }) {
+function PostRow({ post, onOpen, timeOnly, s }: { post: WorkspacePost; onOpen: (post: WorkspacePost) => void; timeOnly?: boolean; s: CalendarSettings }) {
   const pc = PLATFORM_PUBLISH_CONFIG[post.platform];
   return (
     <button onClick={() => onOpen(post)}
@@ -139,6 +138,7 @@ function PostRow({ post, onOpen, timeOnly, s }: { post: PublishingPost; onOpen: 
         <span className="block truncate text-sm font-semibold text-foreground">{post.title || post.content}</span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
           {pc?.label ?? post.platform} · {timeOnly ? formatTime(post.scheduled_at, s) : post.scheduled_at ? formatDateTime(post.scheduled_at, s) : '—'}
+          {!post.is_mine && ` · ${authorLabel(post)}`}
         </span>
       </span>
       <StatusBadge status={post.status} />
@@ -148,8 +148,8 @@ function PostRow({ post, onOpen, timeOnly, s }: { post: PublishingPost; onOpen: 
 
 // Posts, notes and holidays of the days that have any, one day after another.
 function DayList({ days, postsByDay, notesByDay, today, onOpen, onNote, emptyText, s, holidays }: {
-  days: string[]; postsByDay: Record<string, PublishingPost[]>; notesByDay: Record<string, CalendarNote[]>; today: string;
-  onOpen: (post: PublishingPost) => void; onNote: (n: CalendarNote) => void; emptyText: string; s: CalendarSettings; holidays: boolean;
+  days: string[]; postsByDay: Record<string, WorkspacePost[]>; notesByDay: Record<string, CalendarNote[]>; today: string;
+  onOpen: (post: WorkspacePost) => void; onNote: (n: CalendarNote) => void; emptyText: string; s: CalendarSettings; holidays: boolean;
 }) {
   const busyDays = days.filter((d) => (postsByDay[d] ?? []).length > 0 || (notesByDay[d] ?? []).length > 0);
   if (busyDays.length === 0) return <p className="px-5 py-14 text-center text-sm text-muted-foreground">{emptyText}</p>;
@@ -174,9 +174,9 @@ function DayList({ days, postsByDay, notesByDay, today, onOpen, onNote, emptyTex
 
 export default function CalendarPage() {
   const { user } = useAuth();
-  const { workspace } = useWorkspace();
+  const { workspace, loading: workspaceLoading } = useWorkspace();
   const { toast } = useToast();
-  const [posts, setPosts] = useState<PublishingPost[]>([]);
+  const [posts, setPosts] = useState<WorkspacePost[]>([]);
   const [notes, setNotes] = useState<CalendarNote[]>([]);
   const [accountNames, setAccountNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -192,7 +192,7 @@ export default function CalendarPage() {
   const [now, setNow] = useState(() => new Date());
   const todayKey = dayKey(now, tz);
   const [anchor, setAnchor] = useState(() => dayKey(new Date(), zoneOf(DEFAULT_SETTINGS)));
-  const [selected, setSelected] = useState<PublishingPost | null>(null);
+  const [selected, setSelected] = useState<WorkspacePost | null>(null);
   const [editContent, setEditContent] = useState('');
   const [rescheduleAt, setRescheduleAt] = useState('');
   const [busy, setBusy] = useState<DrawerAction | null>(null);
@@ -201,7 +201,7 @@ export default function CalendarPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [noteEdit, setNoteEdit] = useState<{ note: CalendarNote | null; date: string } | null>(null);
-  const [pendingMove, setPendingMove] = useState<{ post: PublishingPost; target: Date } | null>(null);
+  const [pendingMove, setPendingMove] = useState<{ post: WorkspacePost; target: Date } | null>(null);
   const [moving, setMoving] = useState(false);
   const [dropKey, setDropKey] = useState<string | null>(null);
 
@@ -246,27 +246,16 @@ export default function CalendarPage() {
   const latestLoad = useRef(0);
   const load = async () => {
     if (!user) return;
+    // The workspace decides which posts are read, so nothing is read before it is known.
+    if (workspaceLoading) return;
     const loadId = ++latestLoad.current;
-    const rows: PublishingPost[] = [];
-    while (true) {
-      let q = supabase
-        .from('publishing_posts')
-        .select('*')
-        .gte('scheduled_at', win.from)
-        .lt('scheduled_at', win.to)
-        .order('scheduled_at', { ascending: true })
-        .order('id', { ascending: true })
-        .range(rows.length, rows.length + PAGE_SIZE - 1);
-      q = workspace ? q.eq('workspace_id', workspace.id) : q.eq('user_id', user.id);
-      const { data, error } = await q;
-      if (loadId !== latestLoad.current) return;
-      if (error) {
-        setLoadError(error.message);
-        setLoading(false);
-        return;
-      }
-      rows.push(...((data ?? []) as PublishingPost[]));
-      if ((data ?? []).length < PAGE_SIZE) break;
+    // The database decides which posts of teammates this person sees.
+    const { posts: rows, error } = await listWorkspacePosts({ workspaceId: workspace?.id, userId: user.id, from: win.from, to: win.to, sort: 'scheduled' });
+    if (loadId !== latestLoad.current) return;
+    if (error) {
+      setLoadError(error);
+      setLoading(false);
+      return;
     }
     setLoadError(null);
     setPosts(rows);
@@ -282,6 +271,7 @@ export default function CalendarPage() {
         .in('id', ids);
       if (loadId !== latestLoad.current) return;
       const names: Record<string, string> = {};
+      for (const p of rows) if (p.social_account_id && p.account_name) names[p.social_account_id] = p.account_name;
       for (const a of accs ?? []) {
         const handle = (a.account_username ?? '').replace(/^@+/, '');
         names[a.id] = a.account_display_name || (handle ? `@${handle}` : '');
@@ -296,17 +286,19 @@ export default function CalendarPage() {
 
   const reload = () => { setLoading(true); load(); };
 
-  useEffect(() => { reload(); }, [user?.id, workspace?.id, win.from, win.to]);
+  useEffect(() => { reload(); }, [user?.id, workspace?.id, workspaceLoading, win.from, win.to]);
 
   // Tags of the posts are read only when the tag filter is in use.
   useEffect(() => {
     if (!filter.tags.length || !posts.length) { setTagPosts({}); return; }
+    // The workspace list brings the tags along, also for posts of teammates.
+    if (posts.every((p) => Array.isArray(p.tag_ids))) { setTagPosts(Object.fromEntries(posts.map((p) => [p.id, p.tag_ids ?? []]))); return; }
     let stale = false;
     loadTagLinks(posts.map((p) => p.id)).then((m) => { if (!stale) setTagPosts(m); });
     return () => { stale = true; };
   }, [filter.tags.length, posts]);
 
-  const openPost = (post: PublishingPost) => {
+  const openPost = (post: WorkspacePost) => {
     setSelected(post);
     setEditContent(post.content ?? '');
     setRescheduleAt(post.scheduled_at ? toLocalInputValue(new Date(post.scheduled_at)) : '');
@@ -386,7 +378,7 @@ export default function CalendarPage() {
     if (k < range.from || k >= range.to) return acc;
     (acc[k] ??= []).push(post);
     return acc;
-  }, {} as Record<string, PublishingPost[]>), [filtered, tz, range.from, range.to]);
+  }, {} as Record<string, WorkspacePost[]>), [filtered, tz, range.from, range.to]);
   const shownNotes = notesVisible(filter) ? notes.filter((n) => !filter.search.trim() || n.body.toLowerCase().includes(filter.search.trim().toLowerCase())) : [];
   const notesByDay = shownNotes.reduce((acc, n) => { (acc[n.note_date] ??= []).push(n); return acc; }, {} as Record<string, CalendarNote[]>);
   const postCount = Object.values(postsByDay).reduce((n, l) => n + l.length, 0);
@@ -415,7 +407,7 @@ export default function CalendarPage() {
   const emptyText = isFiltered ? 'No posts match these filters' : view === 'day' ? 'No posts on this day' : view === 'week' ? 'No posts this week' : 'No posts this month';
 
   // The drawer keeps its post while it slides out.
-  const lastSelected = useRef<PublishingPost | null>(null);
+  const lastSelected = useRef<WorkspacePost | null>(null);
   if (selected) lastSelected.current = selected;
   const shown = selected ?? lastSelected.current;
 
@@ -457,7 +449,7 @@ export default function CalendarPage() {
   };
 
   // ---- Drag and drop ----
-  const doMove = async (post: PublishingPost, target: Date) => {
+  const doMove = async (post: WorkspacePost, target: Date) => {
     setMoving(true);
     const err = await movePost(post.id, target.toISOString());
     setMoving(false);
@@ -469,7 +461,7 @@ export default function CalendarPage() {
   const dropOn = (key: string, postId: string) => {
     setDropKey(null);
     const post = posts.find((p) => p.id === postId);
-    if (!post?.scheduled_at || !canDrag(post)) return;
+    if (!post?.scheduled_at || !canDrag(post) || !canChangePost(post)) return;
     const target = movedTo(post.scheduled_at, key, tz);
     if (!target) return;
     const problem = dropProblem(target);
@@ -729,7 +721,9 @@ export default function CalendarPage() {
         <SheetContent className="w-full overflow-y-auto sm:max-w-md">
           {shown && (() => {
             const pc = PLATFORM_PUBLISH_CONFIG[shown.platform];
-            const editable = ['scheduled', 'draft', 'failed'].includes(shown.status);
+            // Only the author can change a post. A teammate reads it.
+            const mine = canChangePost(shown);
+            const editable = mine && ['scheduled', 'draft', 'failed'].includes(shown.status);
             const warning = editable ? textWarning(shown.platform, editContent) : null;
             const usage = textUsage(shown.platform, editContent, (shown.media_urls?.length ?? 0) > 0);
             return (
@@ -742,6 +736,7 @@ export default function CalendarPage() {
                       {shown.social_account_id && accountNames[shown.social_account_id] && (
                         <p className="truncate text-sm text-muted-foreground">Account: {accountNames[shown.social_account_id]}</p>
                       )}
+                      {!mine && <p className="truncate text-sm text-muted-foreground">Written {authorLabel(shown)}. Only the author can change it.</p>}
                     </div>
                   </div>
                 </SheetHeader>
@@ -763,7 +758,7 @@ export default function CalendarPage() {
                       <ExternalLink className="h-4 w-4" aria-hidden="true" />View published post
                     </a>
                   )}
-                  {shown.status === 'failed' && (
+                  {mine && shown.status === 'failed' && (
                     <Button className="w-full" pending={busy === 'retry'} disabled={!!busy} onClick={handleRetry}>
                       <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />Retry
                     </Button>
@@ -777,7 +772,7 @@ export default function CalendarPage() {
                       <span className={`text-xs font-medium tabular-nums ${usage.over ? 'text-destructive' : 'text-muted-foreground'}`}>{usage.length}/{usage.limit}</span>
                     )}
                   </div>
-                  <Textarea id="calendar-post-content" value={editContent} onChange={(e) => setEditContent(e.target.value)} disabled={!editable}
+                  <Textarea id="calendar-post-content" value={editContent} onChange={(e) => setEditContent(e.target.value)} readOnly={!editable}
                     aria-invalid={editable && usage.over} aria-describedby={editable && usage.over ? 'calendar-post-limit' : undefined}
                     className="min-h-[180px] resize-y text-base leading-relaxed sm:text-sm" />
                   {editable && usage.over && (
@@ -786,7 +781,7 @@ export default function CalendarPage() {
                     </p>
                   )}
                   {warning && <p className="mt-2 animate-fade-in text-sm text-warning">{warning}</p>}
-                  {editable && shown.user_id === user?.id && editResetsApproval(shown) && (
+                  {editable && editResetsApproval(shown) && (
                     <p role="status" className="mt-2 text-sm text-warning">{RESET_NOTICE}</p>
                   )}
                   {editable && (

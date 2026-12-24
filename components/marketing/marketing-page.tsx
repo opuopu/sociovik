@@ -11,7 +11,7 @@ export function TrialActions() {
   return (
     <>
       <Button size="lg" asChild>
-        <Link href="/signup">Start your free trial <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" /></Link>
+        <Link href="/signup">Start Free Trial <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" /></Link>
       </Button>
       <Button size="lg" variant="outline" asChild>
         <Link href="/request-demo">Request a demo</Link>

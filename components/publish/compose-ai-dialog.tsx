@@ -4,18 +4,19 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspace } from '@/lib/workspace-context';
-import { studioGenerate } from '@/lib/studio';
+import { studioGenerate, TRANSLATE_LANGUAGES } from '@/lib/studio';
 import { textModeCost } from '@/supabase/functions/ai-generate/models';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sparkles } from 'lucide-react';
 
-type Mode = 'post' | 'rewrite';
+type Mode = 'post' | 'rewrite' | 'translate';
 
 /**
- * Writes or rewrites the post text without leaving Compose. The result is only
+ * Writes, rewrites or translates the post text without leaving Compose, in the chosen language. The result is only
  * put into the editor when the person chooses Insert or Replace.
  */
 export function ComposeAiDialog({ currentText, platform, onUse }: {
@@ -26,12 +27,13 @@ export function ComposeAiDialog({ currentText, platform, onUse }: {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('post');
   const [prompt, setPrompt] = useState('');
+  const [language, setLanguage] = useState('English');
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const cost = textModeCost(mode);
   const tokens = profile?.token_bank ?? 0;
-  const source = mode === 'rewrite' ? currentText.trim() : prompt.trim();
+  const source = mode === 'post' ? prompt.trim() : currentText.trim();
 
   const run = async () => {
     if (!user || loading || !source) return;
@@ -40,6 +42,7 @@ export function ComposeAiDialog({ currentText, platform, onUse }: {
     setError('');
     const res = await studioGenerate({
       prompt: mode === 'rewrite' ? `${source}${prompt.trim() ? `\n\nHow to change it: ${prompt.trim()}` : ''}` : source,
+      targetLanguage: language,
       contentType: mode, platform: platform || 'general', studioType: 'text', userId: user.id, workspaceId: workspace?.id,
     });
     setLoading(false);
@@ -65,11 +68,24 @@ export function ComposeAiDialog({ currentText, platform, onUse }: {
           <DialogHeader><DialogTitle>Write with AI</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <Tabs value={mode} onValueChange={(v) => { setMode(v as Mode); setResult(''); setError(''); }}>
-              <TabsList className="grid w-full grid-cols-2">
+              <TabsList className="grid w-full grid-cols-3">
                 <TabsTrigger value="post">New post</TabsTrigger>
-                <TabsTrigger value="rewrite" disabled={!currentText.trim()}>Rewrite my text</TabsTrigger>
+                <TabsTrigger value="rewrite" disabled={!currentText.trim()}>Rewrite</TabsTrigger>
+                <TabsTrigger value="translate" disabled={!currentText.trim()}>Translate</TabsTrigger>
               </TabsList>
             </Tabs>
+            <div>
+              <p id="compose-ai-language" className="mb-1.5 text-sm font-semibold text-foreground">
+                {mode === 'translate' ? 'Translate my text into' : 'Language'}
+              </p>
+              <Select value={language} onValueChange={(v) => { setLanguage(v); setResult(''); }}>
+                <SelectTrigger className="h-11" aria-labelledby="compose-ai-language"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {TRANSLATE_LANGUAGES.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            {mode !== 'translate' && (
             <div>
               <label htmlFor="compose-ai-prompt" className="mb-1.5 block text-sm font-semibold text-foreground">
                 {mode === 'post' ? 'What is the post about?' : 'How should it change? (optional)'}
@@ -78,9 +94,10 @@ export function ComposeAiDialog({ currentText, platform, onUse }: {
                 placeholder={mode === 'post' ? 'For example: our new winter menu, friendly tone' : 'For example: shorter, more formal'}
                 className="min-h-[90px] text-sm" />
             </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs tabular-nums text-muted-foreground">Costs {cost} tokens. You have {tokens}.</span>
-              <Button type="button" onClick={run} pending={loading} disabled={!source}>Generate</Button>
+              <Button type="button" onClick={run} pending={loading} disabled={!source}>{mode === 'translate' ? 'Translate' : 'Generate'}</Button>
             </div>
             {error && <p role="alert" className="rounded-lg bg-destructive-soft p-3 text-sm text-destructive">{error}</p>}
             {result && (

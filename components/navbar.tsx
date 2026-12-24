@@ -130,7 +130,7 @@ export function Navbar() {
                   <Link href="/request-demo">Request a demo</Link>
                 </Button>
                 <Button className="lg:px-3 lg:text-[13px] xl:text-sm" asChild>
-                  <Link href="/signup">Start your free trial</Link>
+                  <Link href="/signup">Start Free Trial</Link>
                 </Button>
               </>
             )}
@@ -178,7 +178,7 @@ export function Navbar() {
             ) : (
               <div className="flex flex-col gap-2 px-1 pt-2">
                 <Button variant="outline" size="lg" asChild><Link href="/login" onClick={closeMobile}>Sign in</Link></Button>
-                <Button size="lg" asChild><Link href="/signup" onClick={closeMobile}>Start your free trial</Link></Button>
+                <Button size="lg" asChild><Link href="/signup" onClick={closeMobile}>Start Free Trial</Link></Button>
                 <Button variant="ghost" size="lg" asChild><Link href="/request-demo" onClick={closeMobile}>Request a demo</Link></Button>
               </div>
             )}
