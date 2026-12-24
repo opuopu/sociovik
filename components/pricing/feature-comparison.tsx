@@ -48,12 +48,12 @@ export function FeatureComparison({ plans, interval }: { plans: PlanLimits[]; in
     setClosed((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   const tint = (slug: string) => (slug === marked ? 'bg-accent text-accent-foreground' : 'bg-background text-foreground');
-  const head = 'border-b px-2 py-4 text-center align-top md:sticky md:top-16 md:z-10';
+  const head = 'border-b px-2 py-4 text-center align-top md:sticky md:top-[100px] md:z-10';
   const cell = 'border-b px-2 py-3 text-center';
 
   return (
-    <section id="compare" aria-labelledby="compare-title" className="mt-20 scroll-mt-20">
-      {columns.map((slug) => <span key={slug} id={slug} className="block scroll-mt-20" />)}
+    <section id="compare" aria-labelledby="compare-title" className="mt-20 scroll-mt-[116px]">
+      {columns.map((slug) => <span key={slug} id={slug} className="block scroll-mt-[116px]" />)}
       <h2 id="compare-title" className="mb-8 text-3xl font-bold text-foreground sm:text-4xl">Compare all features</h2>
       {/* The sticky header needs no scroll box, so only phones scroll sideways. */}
       <div className="overflow-x-auto md:overflow-visible">

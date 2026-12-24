@@ -66,7 +66,7 @@ export function LegalPage({ title, updated, details, lead, sections, intro, chil
 
         <Wrap className="grid gap-16 pb-24 pt-12 sm:pt-16 lg:grid-cols-12">
           <aside className="hidden lg:col-span-4 lg:block">
-            <nav aria-label="On this page" className="sticky top-24">
+            <nav aria-label="On this page" className="sticky top-[124px]">
               <p className="mb-3 font-semibold">On this page</p>
               <ul className="border-l">
                 {sections.map((section) => (
@@ -104,7 +104,7 @@ export function LegalPage({ title, updated, details, lead, sections, intro, chil
             {lead && <p className="mb-10 text-base leading-7 text-muted-foreground">{lead}</p>}
             <div className="space-y-10">
               {sections.map((section) => (
-                <section key={section.title} id={sectionId(section.title)} className="scroll-mt-24">
+                <section key={section.title} id={sectionId(section.title)} className="scroll-mt-[124px]">
                   <h2 className="mb-3 text-xl font-bold text-foreground">{section.title}</h2>
                   {section.content.split('\n\n').map((para) => (
                     <p key={para} className="mt-3 text-base leading-7 text-muted-foreground first:mt-0">{para}</p>

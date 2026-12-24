@@ -67,7 +67,7 @@ function FeatureIcon({ icon: Icon, color }: { icon: LucideIcon; color: string })
 
 // The line sits on the bottom edge of the bar.
 const topItem = cn(
-  'relative flex h-16 items-center gap-0.5 whitespace-nowrap px-1.5 text-[13px] font-semibold xl:text-sm text-foreground transition-colors hover:text-brand',
+  'relative flex h-[99px] items-center gap-0.5 whitespace-nowrap px-1.5 text-[13px] font-semibold xl:text-sm text-foreground transition-colors hover:text-brand',
   'after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-brand after:opacity-0 after:transition-opacity',
   focusOnLight
 );
@@ -253,7 +253,6 @@ export function SiteMenu({ className }: { className?: string }) {
             </NavigationMenu.Link>
           </NavigationMenu.Content>
         </NavigationMenu.Item>
-        <PlainLink href="/request-demo" label="Enterprise" />
       </NavigationMenu.List>
     </NavigationMenu.Root>
   );
@@ -307,9 +306,6 @@ export function SiteMenuList({ onNavigate }: { onNavigate: () => void }) {
           {item('/pricing#compare', 'Compare all plans', ArrowRight)}
         </>
       ))}
-      <ul>
-        {item('/request-demo', 'Enterprise')}
-      </ul>
     </>
   );
 }
