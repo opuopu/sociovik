@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { PlatformIcon } from '@/components/marketing/platforms';
 import { Logo } from '@/components/ux/logo';
+import { useSeasonalTheme } from '@/components/ux/use-seasonal-theme';
 import { CONSENT_OPEN_EVENT } from '@/lib/consent';
 import { featureHref, industryHref, INDUSTRIES, PRODUCTS } from '@/lib/marketing-pages';
 import { cn } from '@/lib/utils';
@@ -73,9 +74,17 @@ const footerLink = cn(
 );
 
 export function Footer() {
+  const winter = useSeasonalTheme() === 'winter';
+
   return (
-    <footer className="bg-sidebar text-sidebar-foreground">
-      <div className="mx-auto max-w-7xl px-4 pb-8 pt-14 sm:px-6 lg:px-8">
+    <footer className={cn(
+      'text-sidebar-foreground',
+      winter
+        ? "bg-[#022B3D] bg-[url('/seasonal/winter-footer.webp')] bg-cover bg-bottom bg-no-repeat motion-reduce:bg-[url('/seasonal/winter-footer-still.webp')]"
+        : 'bg-sidebar'
+    )}>
+      {/* In winter the extra bottom space leaves the snow scene clear of the text. */}
+      <div className={cn('mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8', winter ? 'pb-[120px]' : 'pb-8')}>
         <Logo href="/" tone="light" />
         <p className="mt-3 max-w-md text-sm text-sidebar-muted">Create, schedule and publish your social media content from one dashboard.</p>
 

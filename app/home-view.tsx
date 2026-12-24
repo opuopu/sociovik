@@ -6,13 +6,14 @@ import { Navbar } from '@/components/navbar';
 import { Footer } from '@/components/footer';
 import { Button } from '@/components/ui/button';
 import { Reveal } from '@/components/ux/reveal';
-import { ClosingCta, FeatureRow, PhotoStage, Wrap, photoUrl } from '@/components/marketing/sections';
+import { ClosingCta, FeatureRow, PANEL_TONES, PhotoStage, Wrap, photoUrl } from '@/components/marketing/sections';
 import { PlatformMark, type PlatformKey } from '@/components/marketing/platforms';
 import {
   AnalyticsCard, ApprovalCard, ApprovedChip, ComposeCard, PostCard,
   ScheduleChip, StatusList, WeekCalendar,
 } from '@/components/marketing/mockups';
 import { ArrowRight } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 const platforms: { key: PlatformKey; name: string }[] = [
   { key: 'facebook', name: 'Facebook' },
@@ -49,7 +50,7 @@ export function HomeView() {
 
       <main id="main-content">
         {/* Hero: the photo runs behind the text and fades into the white page. */}
-        <section className="on-dark relative isolate overflow-hidden bg-sidebar pt-16 text-white lg:bg-transparent">
+        <section className="on-dark relative isolate overflow-hidden bg-sidebar pt-[100px] text-white lg:bg-transparent">
           <div className="relative lg:flex lg:min-h-[46rem] lg:items-center lg:pb-16">
             <div className="relative h-[22rem] sm:h-[34rem] lg:absolute lg:inset-0 lg:-z-10 lg:h-auto">
               <div className="absolute inset-0 overflow-hidden bg-sidebar">
@@ -133,7 +134,7 @@ export function HomeView() {
         </section>
 
         {/* Features: the pictures follow one post through the product. */}
-        <section id="features" className="scroll-mt-16 py-20 sm:py-28">
+        <section id="features" className="scroll-mt-[100px] py-20 sm:py-28">
           <Wrap>
             <Reveal className="mx-auto max-w-3xl text-center">
               <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:text-5xl">
@@ -147,7 +148,7 @@ export function HomeView() {
                 title="Turn a brief into a first draft"
                 description="Give the AI caption generator a product, an audience and a tone. Then add the detail a customer would ask about, like whether the jacket has inside pockets or when the bakery takes its last order."
                 visual={
-                  <PhotoStage photo="1515378791036-0648a3ef77b2" alt="Hands typing on a laptop at a wooden desk" position="object-[35%_50%] sm:object-center">
+                  <PhotoStage photo="1515378791036-0648a3ef77b2" alt="Hands typing on a laptop at a wooden desk" position="object-[35%_50%] sm:object-center" tone="lavender">
                     <ComposeCard className="absolute inset-x-4 bottom-4 sm:inset-x-auto sm:-bottom-8 sm:right-6 sm:w-80" />
                   </PhotoStage>
                 }
@@ -159,7 +160,7 @@ export function HomeView() {
                 title="Spot gaps in your schedule"
                 description="Use the social media scheduler to map out the month. Switch to the weekly view to catch two posts competing for the same hour or a launch day with nothing planned."
                 visual={
-                  <div className="contour-panel rounded-2xl px-3 py-8 sm:px-10 sm:py-14">
+                  <div className={cn('rounded-2xl px-3 py-8 sm:px-10 sm:py-14', PANEL_TONES.aqua)}>
                     <WeekCalendar />
                   </div>
                 }
@@ -170,7 +171,7 @@ export function HomeView() {
                 title="Keep feedback with the draft"
                 description="With SocioVik’s social media approval workflow, clients can approve a draft or request changes in one queue. Your team can see what’s ready without scrolling through a group chat."
                 visual={
-                  <PhotoStage photo="1752650732713-44ea50ef8bba" alt="Two colleagues looking at a phone beside a laptop" position="object-[45%_50%] sm:object-center">
+                  <PhotoStage photo="1752650732713-44ea50ef8bba" alt="Two colleagues looking at a phone beside a laptop" position="object-[45%_50%] sm:object-center" tone="salmon">
                     <ApprovalCard className="absolute inset-x-4 bottom-4 sm:inset-x-auto sm:-bottom-8 sm:left-6 sm:w-72" />
                   </PhotoStage>
                 }
@@ -182,7 +183,7 @@ export function HomeView() {
                 title="Find the posts worth repeating"
                 description="Filter social media analytics by platform and date. Compare posts from the same campaign, then use what you learn to choose next week’s topic."
                 visual={
-                  <div className="relative contour-panel rounded-2xl px-3 pb-24 pt-8 sm:py-14 sm:pl-8 sm:pr-32">
+                  <div className={cn('relative rounded-2xl px-3 pb-24 pt-8 sm:py-14 sm:pl-8 sm:pr-32', PANEL_TONES.pink)}>
                     <AnalyticsCard />
                     <StatusList className="absolute bottom-5 right-3 flex-row sm:bottom-auto sm:right-4 sm:top-1/2 sm:-translate-y-1/2 sm:flex-col" />
                   </div>
@@ -195,7 +196,7 @@ export function HomeView() {
         {/* Who it is for */}
         <section className="bg-muted py-20 sm:py-28">
           <Wrap className="grid gap-12 lg:grid-cols-12 lg:gap-16">
-            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-28 lg:col-span-4 lg:self-start">How do you run your social accounts?</h2>
+            <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:sticky lg:top-[148px] lg:col-span-4 lg:self-start">How do you run your social accounts?</h2>
             <div className="lg:col-span-8">
               <ul className="divide-y border-b">
                 {audiences.map((a) => (
@@ -222,7 +223,7 @@ export function HomeView() {
         </section>
 
         {/* How it works */}
-        <section id="how-it-works" className="scroll-mt-16 py-20 sm:py-28">
+        <section id="how-it-works" className="scroll-mt-[100px] py-20 sm:py-28">
           <Wrap>
             <Reveal stagger className="[--stagger-step:100ms]">
               <h2 className="text-3xl font-bold leading-tight sm:text-4xl">How it works</h2>
@@ -244,7 +245,7 @@ export function HomeView() {
         </section>
 
         {/* Questions */}
-        <section id="faq" className="scroll-mt-16 bg-muted py-20 sm:py-28">
+        <section id="faq" className="scroll-mt-[100px] bg-muted py-20 sm:py-28">
           <Wrap className="grid gap-12 lg:grid-cols-12 lg:gap-16">
             <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:col-span-4">Frequently asked questions</h2>
             <div className="divide-y lg:col-span-8">
@@ -260,6 +261,7 @@ export function HomeView() {
 
         <div className="pt-20 sm:pt-28">
           <ClosingCta
+            tone="yellow"
             title="Put next week’s posts on the calendar"
             text="Start with one brand and a post you already have in mind. Write the caption, choose your time and see how it fits alongside the rest of your week."
             actions={

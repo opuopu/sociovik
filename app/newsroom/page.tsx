@@ -55,7 +55,7 @@ export default function NewsroomPage() {
           </Button>
         </PageHero>
 
-        <section id="guides" className="scroll-mt-16 py-16 sm:py-24">
+        <section id="guides" className="scroll-mt-[100px] py-16 sm:py-24">
           <Wrap className="grid gap-8 lg:grid-cols-12 lg:gap-16">
             <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:col-span-4">Featured guide</h2>
             <Reveal className="lg:col-span-8">

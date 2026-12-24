@@ -95,16 +95,6 @@
     background-image: linear-gradient(100deg, hsl(196 97% 11.6%) 0%, hsl(197 62% 19%) 45%, hsl(196 36% 34%) 100%);
   }
 
-  /* Soft teal panel with contour lines, behind product pictures. */
-  .contour-panel {
-    background-color: hsl(195 26% 88%);
-    background-image:
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 500' preserveAspectRatio='xMidYMid slice' fill='none' stroke='%23ffffff' stroke-opacity='.75' stroke-width='1.5'%3E%3Cpath d='M-20 420C120 300 180 470 330 380S520 180 660 250 780 420 840 380M-20 380C110 250 190 430 325 340S520 130 665 205 790 370 840 335M-20 335C100 200 200 385 320 298S525 85 670 160 800 320 840 290M-20 285C90 150 210 335 315 255S530 40 675 115 810 270 840 245M-20 230C80 100 220 285 310 210S535-5 680 70 815 215 840 195M-20 170C70 50 230 230 305 165S540-45 685 25 820 160 840 145M-20 470C140 355 170 515 340 425S525 235 655 300 775 470 840 430M-20 520C150 410 165 560 350 470S530 290 650 350 770 520 840 480M-20 105C60 5 235 170 300 115S545-85 690-20 825 100 840 92'/%3E%3C/svg%3E"),
-      linear-gradient(120deg, hsl(200 13% 95%) 0%, hsl(194 28% 85%) 55%, hsl(196 26% 76%) 100%);
-    background-size: cover;
-    background-position: center;
-  }
-
   /* Direct children enter one after another. A child may choose its own animate-* class.
      Set --stagger-step on the parent to change the pace. */
   .stagger > * {

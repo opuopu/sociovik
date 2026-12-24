@@ -8,6 +8,8 @@ const SIZES = {
   sm: 36,
   md: 44,
   lg: 56,
+  /** The public header: 44px, growing to 52px once there is room beside the menu. */
+  header: 52,
 } as const;
 
 interface LogoProps {
@@ -23,7 +25,15 @@ export function Logo({ href, tone = 'default', size = 'md', className }: LogoPro
   const src = tone === 'light' ? '/brand/sociovik-inverse.svg' : '/brand/sociovik-colour.svg';
   const classes = cn('inline-flex shrink-0 items-center', href && 'rounded-md', className);
   const content = (
-    <Image src={src} alt="SocioVik" width={Math.round(height * RATIO)} height={height} priority unoptimized />
+    <Image
+      src={src}
+      alt="SocioVik"
+      width={Math.round(height * RATIO)}
+      height={height}
+      className={size === 'header' ? 'h-11 w-auto xl:h-[52px]' : undefined}
+      priority
+      unoptimized
+    />
   );
   return href ? (
     <Link href={href} className={classes} aria-label="SocioVik home">

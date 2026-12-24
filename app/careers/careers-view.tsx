@@ -91,7 +91,7 @@ export function CareersView({ cms }: { cms: CmsContent }) {
           </Wrap>
         </section>
 
-        <section id="open-roles" className="scroll-mt-16 py-16 sm:py-24">
+        <section id="open-roles" className="scroll-mt-[100px] py-16 sm:py-24">
           <Wrap className="grid gap-8 lg:grid-cols-12 lg:gap-16">
             <h2 className="text-3xl font-bold leading-tight sm:text-4xl lg:col-span-4">Open roles</h2>
             <div className="lg:col-span-8">
