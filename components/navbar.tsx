@@ -71,20 +71,20 @@ export function Navbar() {
       <div className={cn(winter && "bg-[url('/seasonal/winter-header.webp')] bg-cover bg-center bg-no-repeat motion-reduce:bg-[url('/seasonal/winter-header-still.webp')]")}>
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {/* 99px and the header's 1px border make 100px. */}
-          <div className="flex h-[99px] items-center justify-between gap-6 lg:gap-3 xl:gap-4">
+          <div className="flex h-[99px] items-center justify-between gap-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:[&>*:first-child]:justify-self-start lg:gap-3 xl:gap-4">
             <Logo href="/" size="header" />
 
             {/* Public menu (hidden on dashboard) or workspace switcher */}
             {isDashboard && user ? (
-              <div className="hidden items-center lg:flex">
+              <div className="hidden items-center lg:flex lg:justify-self-center">
                 <WorkspaceSwitcher />
               </div>
             ) : (
-              <SiteMenu className="hidden lg:mr-auto lg:block" />
+              <SiteMenu className="hidden lg:block lg:justify-self-center" />
             )}
 
             {/* Right: account or auth buttons */}
-            <div className="hidden items-center gap-1 lg:flex xl:gap-2">
+            <div className="hidden items-center gap-1 lg:flex lg:justify-self-end xl:gap-2">
               {user ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
