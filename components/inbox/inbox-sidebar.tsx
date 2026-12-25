@@ -44,7 +44,7 @@ export function InboxSidebar(p: Props) {
           <h2 className="text-xs font-semibold text-muted-foreground">Inboxes</h2>
           {p.canManage && (
             <button type="button" onClick={() => setEditing('new')} aria-label="Create an inbox"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              className="flex h-10 w-10 items-center justify-center rounded-lg lg:h-8 lg:w-8 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Plus className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
@@ -66,7 +66,7 @@ export function InboxSidebar(p: Props) {
               </button>
               {p.canManage && (
                 <button type="button" onClick={() => setEditing(v)} aria-label={`Edit ${v.name}`}
-                  className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg lg:h-8 lg:w-8 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               )}

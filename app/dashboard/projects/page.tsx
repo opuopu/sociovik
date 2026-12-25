@@ -188,7 +188,7 @@ function ProjectsPageInner() {
                         <p className="font-semibold text-foreground text-base truncate">{project.name}</p>
                         {project.client?.company_name && (
                           <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                            <Building className="w-3.5 h-3.5" />{project.client.company_name}
+                            <Building className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{project.client.company_name}</span>
                           </p>
                         )}
                       </div>

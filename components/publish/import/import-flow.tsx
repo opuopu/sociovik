@@ -366,7 +366,7 @@ export function ImportFlow() {
               Show only rows with problems
             </label>
           )}
-          <div className="overflow-x-auto rounded-lg border border-border">
+          <div className="relative overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-[56rem] text-left text-sm">
               <caption className="sr-only">Rows of the file. Each cell can be edited.</caption>
               <thead className="bg-muted text-xs text-muted-foreground">

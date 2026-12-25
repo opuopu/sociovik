@@ -91,7 +91,7 @@ export default function PublishedPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={CheckCircle}
-          title="No published posts yet"
+          title={posts.length === 0 ? 'No published posts yet' : 'No posts match your search'}
           description="Posts that go live will be listed here."
           actionLabel="Create a post"
           actionHref="/dashboard/publish/compose"

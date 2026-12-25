@@ -259,7 +259,7 @@ export default function LibraryPage() {
       />
       {!canEdit && canView && <p className="mb-4 text-sm text-muted-foreground">You can view the library and use items in posts. Only admins, managers and content schedulers can change it.</p>}
 
-      <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         {workspace && user && (
           <FolderPanel
             workspaceId={workspace.id} userId={user.id} folders={folders} counts={counts} total={allCount} unfiled={unfiled}

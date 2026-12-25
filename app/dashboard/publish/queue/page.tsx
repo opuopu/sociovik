@@ -438,12 +438,12 @@ export default function QueuePage() {
                 {['09:00', '12:00', '15:00', '19:00', '21:00'].map((time) => (
                   <div key={time} className="flex items-center gap-2">
                     <span className="w-12 font-mono text-xs text-muted-foreground">{time}</span>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="grid min-w-0 flex-1 grid-cols-7 gap-1">
                       {DAYS.map((day) => {
                         const active = form.schedule_times.some((t) => t.day === day && t.time === time);
                         return (
-                          <button key={day} onClick={() => toggleTime(day, time)}
-                            className={`h-8 w-8 rounded-lg text-xs font-semibold transition-colors ${active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent'}`}>
+                          <button key={day} onClick={() => toggleTime(day, time)} aria-pressed={active} aria-label={`${DAY_LABELS[day]} ${time}`}
+                            className={`h-10 w-full rounded-lg text-xs font-semibold transition-colors ${active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:bg-accent'}`}>
                             {DAY_LABELS[day].slice(0, 2)}
                           </button>
                         );

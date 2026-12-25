@@ -80,7 +80,7 @@ export function Footer() {
     <footer className={cn(
       'text-sidebar-foreground',
       winter
-        ? "bg-[#022B3D] bg-[url('/seasonal/winter-footer.webp')] bg-cover bg-bottom bg-no-repeat motion-reduce:bg-[url('/seasonal/winter-footer-still.webp')]"
+        ? "bg-[#022B3D] bg-[url('/seasonal/winter-footer.webp')] bg-cover max-lg:bg-[length:auto_600px] bg-bottom bg-no-repeat motion-reduce:bg-[url('/seasonal/winter-footer-still.webp')]"
         : 'bg-sidebar'
     )}>
       {/* In winter the extra bottom space leaves the snow scene clear of the text. */}

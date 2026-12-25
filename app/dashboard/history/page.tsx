@@ -200,7 +200,7 @@ export default function HistoryPage() {
                 {mediaUrl(gen) ? (
                   <GeneratedMedia url={mediaUrl(gen)!} type={gen.studio_type} />
                 ) : (
-                  <p className={`text-sm leading-relaxed text-foreground ${expanded === gen.id ? '' : 'line-clamp-3'}`}>
+                  <p className={`break-words text-sm leading-relaxed text-foreground ${expanded === gen.id ? '' : 'line-clamp-3'}`}>
                     {gen.output}
                   </p>
                 )}

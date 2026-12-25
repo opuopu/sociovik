@@ -84,7 +84,7 @@ export function ItemRow({ item, h }: { item: LibraryItem; h: ItemHandlers }) {
           {TYPE_LABELS[item.item_type]} · {date(item.created_at)}{item.creator_name ? ` · ${item.creator_name}` : ''}{h.folderName ? ` · ${h.folderName}` : ''}
         </p>
       </div>
-      <div className="hidden max-w-[12rem] flex-wrap gap-1 md:flex">{item.tags.slice(0, 3).map((t) => <Badge key={t} variant="neutral">{t}</Badge>)}</div>
+      <div className="hidden max-w-[12rem] flex-wrap gap-1 xl:flex">{item.tags.slice(0, 3).map((t) => <Badge key={t} variant="neutral">{t}</Badge>)}</div>
       <div className="flex shrink-0 items-center"><Actions item={item} h={h} /></div>
     </div>
   );

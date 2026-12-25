@@ -552,7 +552,7 @@ export function MediaStudio({ kind }: { kind: 'image' | 'video' }) {
                     <>
                       <AlertCircle className="h-5 w-5 text-destructive" aria-hidden="true" />
                       <p className="line-clamp-4 break-words text-xs text-destructive">{r.error}</p>
-                      <button type="button" className="text-xs font-medium text-destructive underline" onClick={() => setRunning((l) => l.filter((x) => x.key !== r.key))}>Dismiss</button>
+                      <button type="button" className="min-h-10 px-3 text-xs font-medium text-destructive underline" onClick={() => setRunning((l) => l.filter((x) => x.key !== r.key))}>Dismiss</button>
                     </>
                   )}
                 </div>
