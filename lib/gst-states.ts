@@ -52,6 +52,9 @@ export const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
 const BY_NAME = new Map(GST_STATES.map((s) => [s.name, s]));
 const BY_CODE = new Map(GST_STATES.map((s) => [s.code, s]));
+// GSTINs issued before the 2020 merger of Dadra and Nagar Haveli (26) with Daman and Diu (25)
+// can still start with 25.
+const OLD_CODES = new Map([['25', 'Dadra and Nagar Haveli and Daman and Diu']]);
 
 export function isGstState(name: unknown): name is string {
   return typeof name === 'string' && BY_NAME.has(name);
@@ -68,7 +71,8 @@ export function normaliseGstin(value: unknown): string {
 
 /** State name for a GSTIN's first two digits, or null when the code is not a state/UT. */
 export function stateFromGstin(gstin: unknown): string | null {
-  return BY_CODE.get(normaliseGstin(gstin).slice(0, 2))?.name ?? null;
+  const code = normaliseGstin(gstin).slice(0, 2);
+  return BY_CODE.get(code)?.name ?? OLD_CODES.get(code) ?? null;
 }
 
 export type BuyerTaxResult =
