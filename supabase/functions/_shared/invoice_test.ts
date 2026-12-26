@@ -14,6 +14,7 @@ import {
   type TaxInvoice,
 } from "./invoice.ts";
 import { invoiceGst, PLAN_BASE_PRICES, splitInclusiveGst, taxInvoiceRequest } from "./payments.ts";
+import { GST_STATES, validateBuyerTax } from "../../../lib/gst-states.ts";
 
 const seller = { name: "Seller Pvt Ltd", address: "1 Road\nPune 411001", gstin: "27ABCDE1234F1Z5", sac: "998314", state: "Maharashtra" };
 const OWNER = "00000000-0000-4000-8000-00000000000a";
@@ -154,4 +155,61 @@ Deno.test("an invoice is asked for only for a captured payment of a known subscr
   assertEquals(taxInvoiceRequest(event("payment.captured", { ...pay, status: "authorized" }), { action: ignore, subscriptionId: "s1" }), null);
   assertEquals(taxInvoiceRequest(event("invoice.paid", pay), { action: ignore, subscriptionId: "s1" }), null);
   assertEquals(taxInvoiceRequest(event("payment.captured", null), { action: ignore, subscriptionId: "s1" }), null);
+});
+
+const haryana = { ...seller, state: "Haryana", gstin: "06AAICE2238D1Z0" };
+const pdfHex = (s: string) => Array.from(new TextEncoder().encode(s), (b) => b.toString(16).padStart(2, "0").toUpperCase()).join("");
+
+/** The page content of a PDF, with its Flate streams unpacked, so drawn text can be searched. */
+async function pdfContent(pdf: Uint8Array): Promise<string> {
+  const raw = new TextDecoder("latin1").decode(pdf);
+  let out = raw;
+  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    const start = m.index! + m[0].indexOf(m[1]);
+    const bytes = pdf.slice(start, start + m[1].length);
+    try {
+      const unpacked = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+      out += new TextDecoder("latin1").decode(new Uint8Array(await new Response(unpacked).arrayBuffer()));
+    } catch { /* not a Flate stream */ }
+  }
+  return out;
+}
+
+Deno.test("buyer GSTIN: valid pattern and its code must match the state", () => {
+  assertEquals(validateBuyerTax("", " 07aaacd1234e1z9 "), { ok: true, state: "Delhi", gstin: "07AAACD1234E1Z9" });
+  assertEquals(validateBuyerTax("Haryana", "06AAICE2238D1Z0"), { ok: true, state: "Haryana", gstin: "06AAICE2238D1Z0" });
+  assertEquals(validateBuyerTax("Delhi", "06AAICE2238D1Z0").ok, false);
+  assertEquals(validateBuyerTax("", "06AAICE2238D0Z0").ok, false);
+  assertEquals(validateBuyerTax("", "25AAICE2238D1Z0").ok, false);
+  assertEquals(validateBuyerTax("Atlantis", "").ok, false);
+  // Every state name in the shared list matches the seller state with sameState().
+  for (const s of GST_STATES) assert(sameState(s.name, s.name));
+});
+
+Deno.test("buyer state from the profile: Haryana buyer gets CGST+SGST, others IGST", () => {
+  const rows = (state: string | null, gstin: string | null = null) =>
+    invoiceLines({ ...invoice, buyer_state: state, buyer_gstin: gstin }, haryana);
+  const intra = rows("Haryana", "06AAICE2238D1Z0");
+  assertEquals(intra.split.mode, "intra");
+  assertEquals(intra.rows.map((r) => r[0]), ["Taxable value", "CGST 9%", "SGST 9%", "Total paid (GST included)"]);
+  assertEquals(intra.split.cgst + intra.split.sgst, intra.split.gst);
+  assertEquals(rows("Delhi", "07AAACD1234E1Z9").split.mode, "inter");
+  assertEquals(rows("Delhi").rows[1], ["IGST 18%", "Rs. 243.92"]);
+  assertEquals(rows(null).split.mode, "inter");
+  // Seller state not set: always IGST.
+  assertEquals(invoiceLines({ ...invoice, buyer_state: "Haryana" }, { ...haryana, state: "" }).split.mode, "inter");
+});
+
+Deno.test("PDF: buyer GSTIN is shown when present, left off otherwise", async () => {
+  const withGstin = await pdfContent(
+    await buildInvoicePdf({ ...invoice, buyer_state: "Haryana", buyer_gstin: "06AAICE2238D1Z0" }, haryana),
+  );
+  assert(withGstin.includes(pdfHex("GSTIN: 06AAICE2238D1Z0")));
+  assert(withGstin.includes(pdfHex("Place of supply: Haryana")));
+  assert(withGstin.includes(pdfHex("CGST 9%")));
+  const without = await pdfContent(await buildInvoicePdf({ ...invoice, buyer_state: null, buyer_gstin: null }, haryana));
+  // Only the seller's GSTIN line is there.
+  assertEquals(without.split(pdfHex("GSTIN: ")).length - 1, 1);
+  assert(without.includes(pdfHex("Place of supply: Not given")));
+  assert(without.includes(pdfHex("IGST 18%")));
 });
