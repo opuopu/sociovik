@@ -82,7 +82,7 @@ export function EmojiPicker({ onPick, disabled }: { onPick: (emoji: string) => v
           <div ref={gridRef} onKeyDown={onGridKey} role="group" aria-label="Emoji list" className="grid max-h-56 grid-cols-8 gap-0.5 overflow-y-auto">
             {matches.map((x) => (
               <button key={x.e} type="button" onClick={() => pick(x.e)} aria-label={x.n.split(' ')[0] === '' ? x.e : x.n} title={x.n}
-                className="flex h-9 w-9 items-center justify-center rounded text-xl hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                className="flex h-9 w-full items-center justify-center rounded text-xl hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {x.e}
               </button>
             ))}

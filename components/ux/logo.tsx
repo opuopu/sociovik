@@ -30,7 +30,7 @@ export function Logo({ href, tone = 'default', size = 'md', className }: LogoPro
       alt="SocioVik"
       width={Math.round(height * RATIO)}
       height={height}
-      className={size === 'header' ? 'h-11 w-auto xl:h-[52px]' : undefined}
+      className={size === 'header' ? 'h-10 w-auto sm:h-11 xl:h-[52px]' : undefined}
       priority
       unoptimized
     />

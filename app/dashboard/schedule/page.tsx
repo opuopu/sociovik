@@ -120,7 +120,7 @@ function PostChip({ post, onOpen, showTitle, s }: { post: WorkspacePost; onOpen:
 function NoteChip({ note, onOpen }: { note: CalendarNote; onOpen: (n: CalendarNote) => void }) {
   return (
     <button onClick={() => onOpen(note)} title={note.body}
-      className={`flex w-full items-center gap-1.5 rounded-md bg-accent px-1.5 py-1 text-left text-[11px] font-medium text-accent-foreground ${FOCUS}`}>
+      className={`flex min-h-10 w-full items-center gap-1.5 rounded-md bg-accent px-1.5 py-1 lg:min-h-0 text-left text-[11px] font-medium text-accent-foreground ${FOCUS}`}>
       <StickyNote className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span className="truncate">{note.body}</span>
     </button>
@@ -519,7 +519,7 @@ export default function CalendarPage() {
           ))}
         </Segmented>
         <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-          <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+          <div className="relative w-full sm:w-64 sm:flex-none">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Search posts and notes" aria-label="Search the calendar" className="h-10 bg-card pl-9" />
           </div>
@@ -541,7 +541,7 @@ export default function CalendarPage() {
       {isFiltered && (
         <p className="-mt-3 mb-4 flex items-center gap-2 text-sm text-muted-foreground">
           Showing filtered results.
-          <Button variant="ghost" size="sm" className="h-8 px-2" onClick={() => { setFilter(NO_CALENDAR_FILTER); setSearchText(''); }}>Clear filters</Button>
+          <Button variant="ghost" size="sm" className="h-10 px-2 sm:h-8" onClick={() => { setFilter(NO_CALENDAR_FILTER); setSearchText(''); }}>Clear filters</Button>
         </p>
       )}
 
@@ -660,7 +660,7 @@ export default function CalendarPage() {
                   <div className="flex flex-wrap items-center gap-2 border-b border-border/70 px-4 py-3 sm:px-5">
                     {anchor === todayKey && <Badge variant="info">Today</Badge>}
                     {showHolidayRows && holidaysOn(anchor).map((h) => <Badge key={h.name} variant="neutral" className="bg-warning-soft text-warning">{h.name}</Badge>)}
-                    <Button variant="outline" size="sm" className="ml-auto h-9" onClick={() => setNoteEdit({ note: null, date: anchor })}><StickyNote className="mr-1.5 h-4 w-4" aria-hidden="true" />Add note</Button>
+                    <Button variant="outline" size="sm" className="ml-auto h-10 sm:h-9" onClick={() => setNoteEdit({ note: null, date: anchor })}><StickyNote className="mr-1.5 h-4 w-4" aria-hidden="true" />Add note</Button>
                   </div>
                   {(notesByDay[anchor] ?? []).length > 0 && (
                     <div className="space-y-1 border-b border-border/70 px-4 py-3 sm:px-5">{notesByDay[anchor].map((n) => <NoteChip key={n.id} note={n} onOpen={openNote} />)}</div>

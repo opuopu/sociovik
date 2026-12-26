@@ -529,10 +529,10 @@ export function InboxScreen() {
                 </div>
               </div>
               <div className="flex flex-shrink-0 items-center gap-1">
-                <Button variant="outline" size="sm" onClick={() => change(selected.id, { status: selected.status === 'open' ? 'done' : 'open' })}>
+                <Button variant="outline" size="sm" className="h-10 min-w-10 sm:h-9" onClick={() => change(selected.id, { status: selected.status === 'open' ? 'done' : 'open' })}>
                   {selected.status === 'open'
-                    ? <><CheckCircle2 className="mr-1.5 h-4 w-4" aria-hidden="true" />Mark done</>
-                    : <><RotateCcw className="mr-1.5 h-4 w-4" aria-hidden="true" />Reopen</>}
+                    ? <><CheckCircle2 className="h-4 w-4 sm:mr-1.5" aria-hidden="true" /><span className="sr-only sm:not-sr-only">Mark done</span></>
+                    : <><RotateCcw className="h-4 w-4 sm:mr-1.5" aria-hidden="true" /><span className="sr-only sm:not-sr-only">Reopen</span></>}
                 </Button>
                 <button type="button" onClick={() => change(selected.id, { is_starred: !selected.is_starred })} aria-pressed={selected.is_starred}
                   aria-label={selected.is_starred ? 'Remove star' : 'Star conversation'}
@@ -559,7 +559,7 @@ export function InboxScreen() {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <Button variant="ghost" size="sm" className="xl:hidden" aria-expanded={detailsOpen} aria-controls="inbox-details-inline" onClick={() => setDetailsOpen(!detailsOpen)}>
+                <Button variant="ghost" size="sm" className="h-10 px-2 sm:h-9 sm:px-3.5 xl:hidden" aria-expanded={detailsOpen} aria-controls="inbox-details-inline" onClick={() => setDetailsOpen(!detailsOpen)}>
                   Details<ChevronDown className={cn('ml-1 h-4 w-4 transition-transform', detailsOpen && 'rotate-180')} aria-hidden="true" />
                 </Button>
               </div>

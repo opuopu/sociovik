@@ -1149,7 +1149,7 @@ export default function ReportsPage() {
 
       {/* Saved report, old or new */}
       <Dialog open={!!openReport} onOpenChange={(o) => { if (!o) setOpenReport(null); }}>
-        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto print:static print:max-h-none print:max-w-none print:!transform-none print:overflow-visible print:border-0 print:p-0 print:shadow-none">
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto [&>*]:min-w-0 print:static print:max-h-none print:max-w-none print:!transform-none print:overflow-visible print:border-0 print:p-0 print:shadow-none">
           <DialogHeader><DialogTitle>{openReport?.name ?? 'Report'}</DialogTitle></DialogHeader>
           {openReport && (isPerformanceData(openReport.data)
             ? <PerformanceReportView data={openReport.data} />
@@ -1159,7 +1159,7 @@ export default function ReportsPage() {
 
       {/* Full Preview Dialog */}
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto [&>*]:min-w-0">
           <DialogHeader>
             <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <DialogTitle>Report preview</DialogTitle>

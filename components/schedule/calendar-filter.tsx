@@ -25,8 +25,8 @@ function Section({ title, options, chosen, onChange, empty }: {
         <legend className="text-sm font-semibold text-foreground">{title}{chosen.length > 0 && <span className="ml-1.5 text-xs font-medium text-muted-foreground">{chosen.length} selected</span>}</legend>
         {options.length > 0 && (
           <div className="flex gap-1">
-            <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => onChange(options.map((o) => o.id))} disabled={all} aria-label={`Select all ${title.toLowerCase()}`}>Select all</Button>
-            <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => onChange([])} disabled={chosen.length === 0} aria-label={`Clear ${title.toLowerCase()}`}>Clear</Button>
+            <Button type="button" variant="ghost" size="sm" className="h-10 px-2 text-xs sm:h-8" onClick={() => onChange(options.map((o) => o.id))} disabled={all} aria-label={`Select all ${title.toLowerCase()}`}>Select all</Button>
+            <Button type="button" variant="ghost" size="sm" className="h-10 px-2 text-xs sm:h-8" onClick={() => onChange([])} disabled={chosen.length === 0} aria-label={`Clear ${title.toLowerCase()}`}>Clear</Button>
           </div>
         )}
       </div>

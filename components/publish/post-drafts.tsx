@@ -145,11 +145,10 @@ export function PostDrafts() {
                   </>
                 }
               >
-                {state && (
-                  <div className="mt-1.5">
-                    <Badge variant={state.tone} className="max-w-full whitespace-normal break-words text-left">{state.text}</Badge>
-                  </div>
-                )}
+                {/* Always present, so on phones the buttons move below the text. */}
+                <div className={state ? 'mt-1.5' : undefined}>
+                  {state && <Badge variant={state.tone} className="max-w-full whitespace-normal break-words text-left">{state.text}</Badge>}
+                </div>
               </PostRow>
             );
           })}

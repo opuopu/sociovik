@@ -134,10 +134,10 @@ export function DashboardPartsMenu({ parts, shows, toggle, move, reset, saveFail
             <li key={part.key} className="flex items-center gap-3 px-3 py-2">
               <Checkbox id={`part-${part.key}`} checked={shows(part.key)} onCheckedChange={() => toggle(part.key)} />
               <label htmlFor={`part-${part.key}`} className="min-w-0 flex-1 cursor-pointer text-sm font-medium text-foreground">{part.label}</label>
-              <Button variant="ghost" size="icon" className="h-8 w-8" disabled={i === 0} onClick={() => move(part.key, -1)} aria-label={`Move ${part.label} up`}>
+              <Button variant="ghost" size="icon" className="h-10 w-10" disabled={i === 0} onClick={() => move(part.key, -1)} aria-label={`Move ${part.label} up`}>
                 <ChevronUp className="h-4 w-4" aria-hidden="true" />
               </Button>
-              <Button variant="ghost" size="icon" className="h-8 w-8" disabled={i === parts.length - 1} onClick={() => move(part.key, 1)} aria-label={`Move ${part.label} down`}>
+              <Button variant="ghost" size="icon" className="h-10 w-10" disabled={i === parts.length - 1} onClick={() => move(part.key, 1)} aria-label={`Move ${part.label} down`}>
                 <ChevronDown className="h-4 w-4" aria-hidden="true" />
               </Button>
             </li>

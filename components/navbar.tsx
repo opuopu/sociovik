@@ -68,8 +68,8 @@ export function Navbar() {
       scrolled || mobileOpen ? 'border-border shadow-card' : 'border-transparent'
     )}>
       {/* The season's picture sits behind the bar only, so the open mobile menu stays white. */}
-      <div className={cn(winter && "bg-[url('/seasonal/winter-header.webp')] bg-cover bg-center bg-no-repeat motion-reduce:bg-[url('/seasonal/winter-header-still.webp')]")}>
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className={cn(winter && "bg-[url('/seasonal/winter-header.webp')] bg-cover bg-center max-lg:bg-[position:40%_100%] bg-no-repeat motion-reduce:bg-[url('/seasonal/winter-header-still.webp')]")}>
+        <div className="mx-auto max-w-screen-2xl px-4 sm:px-6 lg:px-8">
           {/* 99px and the header's 1px border make 100px. */}
           <div className="flex h-[99px] items-center justify-between gap-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:[&>*:first-child]:justify-self-start lg:gap-3 xl:gap-4">
             <Logo href="/" size="header" />
@@ -175,7 +175,7 @@ export function Navbar() {
           ) : (
             <SiteMenuList onNavigate={closeMobile} />
           )}
-          <div className="mt-2 border-t border-border pt-2">
+          <div className="pt-4">
             {user ? (
               <>
                 <Link href="/dashboard" onClick={closeMobile} className={mobileItem}>Dashboard</Link>

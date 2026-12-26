@@ -143,8 +143,8 @@ export default function AdminUsersPage() {
                       <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">{initials}</AvatarFallback>
                     </Avatar>
                     <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">
-                        {u.full_name ?? 'Unknown User'}
+                      <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <span className="truncate">{u.full_name ?? 'Unknown User'}</span>
                         {u.is_admin && <ShieldCheck className="h-4 w-4 shrink-0 text-warning" aria-label="Admin" />}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">{u.email}</p>
