@@ -27,6 +27,7 @@ import { EmptyState, ErrorState } from '@/components/ux/states';
 import { Spinner } from '@/components/ux/spinner';
 import { LoadingSwap } from '@/components/ux/loading-swap';
 import { InvoiceList } from '@/components/billing/invoice-list';
+import { TaxDetailsCard } from '@/components/billing/tax-details-card';
 import { CheckCircle, CreditCard, ArrowUpRight, Zap, Clock, Shield, Lock } from 'lucide-react';
 
 declare global {
@@ -329,6 +330,9 @@ export default function BillingPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* State and GSTIN for tax invoices */}
+      {user && <TaxDetailsCard userId={user.id} />}
 
       {/* Plan selector */}
       <div className="mb-6">

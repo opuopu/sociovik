@@ -254,12 +254,13 @@ export async function buildInvoicePdf(inv: TaxInvoice, seller: Seller): Promise<
   y -= 15;
   text(inv.buyer_name?.trim() || inv.buyer_email, left, 11, bold);
   y -= 14;
-  if (inv.buyer_name?.trim()) {
-    text(inv.buyer_email, left, 9.5, regular, grey);
+  const buyerGstin = inv.buyer_gstin?.trim().toUpperCase();
+  if (buyerGstin) {
+    text(`GSTIN: ${buyerGstin}`, left, 9.5);
     y -= 13;
   }
-  if (inv.buyer_gstin) {
-    text(`GSTIN: ${inv.buyer_gstin}`, left, 9.5);
+  if (inv.buyer_name?.trim()) {
+    text(inv.buyer_email, left, 9.5, regular, grey);
     y -= 13;
   }
   text(`Place of supply: ${inv.buyer_state?.trim() || "Not given"}`, left, 9.5, regular, grey);
