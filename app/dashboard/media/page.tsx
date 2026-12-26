@@ -263,13 +263,13 @@ export default function MediaPage() {
         <div role="alert" className="mb-6 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-sm text-destructive">
           <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
           <ul className="min-w-0 flex-1 space-y-1 break-words">{errors.map((msg, i) => <li key={i}>{msg}</li>)}</ul>
-          <button onClick={() => setErrors([])} aria-label="Dismiss errors" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background/60"><X className="h-4 w-4" /></button>
+          <button onClick={() => setErrors([])} aria-label="Dismiss errors" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md hover:bg-background/60"><X className="h-4 w-4" /></button>
         </div>
       )}
       {notice && (
         <div role="status" className="mb-6 flex items-start gap-2 rounded-lg bg-success-soft p-3 text-sm text-success">
           <span className="min-w-0 flex-1 break-words">{notice}</span>
-          <button onClick={() => setNotice('')} aria-label="Dismiss message" className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-background/60"><X className="h-4 w-4" /></button>
+          <button onClick={() => setNotice('')} aria-label="Dismiss message" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md hover:bg-background/60"><X className="h-4 w-4" /></button>
         </div>
       )}
 
@@ -369,13 +369,13 @@ export default function MediaPage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-foreground">{item.name}</p>
-                    <div className="mt-0.5 flex items-center gap-2">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2">
                       {item.tags.slice(0, 3).map((tag) => (
                         <span key={tag} className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{tag}</span>
                       ))}
                     </div>
                   </div>
-                  <span className="text-xs text-muted-foreground">{formatBytes(item.file_size_bytes)}</span>
+                  <span className="hidden text-xs text-muted-foreground min-[420px]:block">{formatBytes(item.file_size_bytes)}</span>
                   <span className="hidden text-xs text-muted-foreground sm:block">
                     {new Date(item.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                   </span>

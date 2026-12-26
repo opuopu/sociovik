@@ -280,7 +280,7 @@ function TemplateDialog({ workspaceId, template, isFirst, onClose, onSaved }: {
                           <li key={s.time} className="flex items-center gap-1 rounded-full bg-info-soft py-0.5 pl-2.5 pr-1 text-xs font-semibold text-info">
                             <Clock className="h-3 w-3" aria-hidden="true" />{timeLabel(s.time)}
                             <button type="button" aria-label={`Remove ${timeLabel(s.time)} on ${d.long}`}
-                              className="rounded-full p-1 hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="flex h-10 w-10 items-center justify-center rounded-full sm:h-6 sm:w-6 hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               onClick={() => setSlots((x) => removeTime(x, d.n, s.time))}><X className="h-3 w-3" /></button>
                           </li>
                         ))}

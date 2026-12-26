@@ -365,13 +365,13 @@ export default function AccountsPage() {
                   <div key={brand.id} className="rounded-xl border border-border/70 bg-card p-4 shadow-card sm:p-5">
                     <div>
                       <div className="flex items-center gap-3 mb-3">
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-lg"
+                        <div className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-white font-bold text-lg"
                           style={{ backgroundColor: brand.brand_color }}>
                           {brand.name[0]}
                         </div>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-base font-semibold text-foreground">{brand.name}</p>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="min-w-0 break-words text-base font-semibold text-foreground">{brand.name}</p>
                             {brand.is_default && <Badge variant="info">Default</Badge>}
                           </div>
                           {brand.description && <p className="text-sm text-muted-foreground">{brand.description}</p>}

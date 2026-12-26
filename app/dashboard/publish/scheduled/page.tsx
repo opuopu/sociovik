@@ -218,7 +218,7 @@ export default function ScheduledPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={Clock}
-          title="No scheduled posts"
+          title={posts.length === 0 ? 'No scheduled posts' : 'No posts match your search'}
           description="Posts you schedule will wait here until their time."
           actionLabel="Schedule a post"
           actionHref="/dashboard/publish/compose"
@@ -313,7 +313,7 @@ export default function ScheduledPage() {
               ))}
             </div>
             {timeMode === 'shift' ? (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Select value={shiftDir} onValueChange={(v) => setShiftDir(v as '1' | '-1')}>
                   <SelectTrigger className="h-10 w-28" aria-label="Direction"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="1">Later</SelectItem><SelectItem value="-1">Earlier</SelectItem></SelectContent>

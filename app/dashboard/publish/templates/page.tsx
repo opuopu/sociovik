@@ -310,7 +310,7 @@ export default function TemplatesPage() {
               <label className="text-sm font-semibold text-foreground mb-2 block">Platforms</label>
               <div className="flex flex-wrap gap-2">
                 {Object.entries(PLATFORM_PUBLISH_CONFIG).map(([p, m]) => (
-                  <button key={p} onClick={() => togglePlatform(p)}
+                  <button key={p} onClick={() => togglePlatform(p)} aria-pressed={form.platforms.includes(p)}
                     className={`min-h-[40px] px-3 rounded-lg text-sm font-medium border transition-colors ${form.platforms.includes(p) ? 'border-primary bg-accent text-accent-foreground' : 'border-input text-muted-foreground hover:bg-secondary'}`}>
                     {m.label.split(' ')[0]}
                   </button>

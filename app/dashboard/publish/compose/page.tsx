@@ -1008,7 +1008,7 @@ function Composer() {
         }
       />
 
-      <nav aria-label="Create post sections" className="mb-6 flex gap-1 overflow-x-auto border-b border-border">
+      <nav aria-label="Create post sections" className="scrollbar-none mb-6 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border">
         {[
           { label: 'Create Post', href: null as string | null, icon: Plus },
           { label: 'AI', href: '/dashboard/generate', icon: Sparkles },

@@ -111,14 +111,14 @@ export function FolderPanel({ workspaceId, userId, folders, counts, total, unfil
           {canEdit && (
             <div className="flex shrink-0">
               {depth === 0 && (
-                <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Add a sub-folder to ${f.name}`} onClick={() => openDialog({ mode: 'create', parentId: f.id })}>
+                <Button variant="ghost" size="icon" className="h-10 w-10 lg:h-9 lg:w-9" aria-label={`Add a sub-folder to ${f.name}`} onClick={() => openDialog({ mode: 'create', parentId: f.id })}>
                   <FolderPlus className="h-4 w-4" />
                 </Button>
               )}
-              <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Rename ${f.name}`} onClick={() => openDialog({ mode: 'rename', parentId: f.parent_id, folder: f })}>
+              <Button variant="ghost" size="icon" className="h-10 w-10 lg:h-9 lg:w-9" aria-label={`Rename ${f.name}`} onClick={() => openDialog({ mode: 'rename', parentId: f.parent_id, folder: f })}>
                 <Pencil className="h-4 w-4" />
               </Button>
-              <Button variant="ghost" size="icon" className="h-9 w-9 text-destructive" aria-label={`Delete ${f.name}`} onClick={() => { setToDelete(f); setDeleteItems(false); }}>
+              <Button variant="ghost" size="icon" className="h-10 w-10 text-destructive lg:h-9 lg:w-9" aria-label={`Delete ${f.name}`} onClick={() => { setToDelete(f); setDeleteItems(false); }}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>

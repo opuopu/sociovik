@@ -66,7 +66,7 @@ export function DetailsPanel({ conv, members, onChange }: Props) {
               <li key={t} className="flex items-center gap-1 rounded-full bg-info-soft py-0.5 pl-2.5 pr-1 text-xs text-info">
                 {t}
                 <button type="button" aria-label={`Remove tag ${t}`} onClick={() => onChange({ tags: tags.filter((x) => x !== t) })}
-                  className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-info/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  className="flex h-10 w-10 items-center justify-center rounded-full sm:h-6 sm:w-6 hover:bg-info/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               </li>

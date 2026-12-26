@@ -126,7 +126,7 @@ export function PostCommentsPanel({ postId, onCount }: { postId: string | null; 
                     </time>
                     {c.can_delete && (
                       <button type="button" aria-label="Delete comment" onClick={() => remove(c.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        className="-my-1 flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}

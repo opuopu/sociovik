@@ -56,7 +56,7 @@ export function FeatureComparison({ plans, interval }: { plans: PlanLimits[]; in
       {columns.map((slug) => <span key={slug} id={slug} className="block scroll-mt-[116px]" />)}
       <h2 id="compare-title" className="mb-8 text-3xl font-bold text-foreground sm:text-4xl">Compare all features</h2>
       {/* The sticky header needs no scroll box, so only phones scroll sideways. */}
-      <div className="overflow-x-auto md:overflow-visible">
+      <div className="relative overflow-x-auto md:overflow-visible">
         <table className="w-full min-w-[40rem] table-fixed border-separate border-spacing-0 text-sm">
           <caption className="sr-only">Features and limits of each SocioVik plan</caption>
           <thead>

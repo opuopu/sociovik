@@ -337,7 +337,7 @@ export default function DraftsPage() {
                   </>
                 }
               >
-                <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">{draft.content}</p>
+                <p className="line-clamp-3 break-words text-sm leading-relaxed text-muted-foreground">{draft.content}</p>
               </ContentCard>
             );
           })}
