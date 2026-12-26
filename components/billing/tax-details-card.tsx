@@ -11,6 +11,9 @@ import { useToast } from '@/hooks/use-toast';
 import { GST_STATES, normaliseGstin, stateFromGstin, validateBuyerTax } from '@/lib/gst-states';
 import { FileText } from 'lucide-react';
 
+// Radix Select cannot hold an empty value, so "no state" has its own item.
+const NO_STATE = '__none__';
+
 /** State and optional GSTIN printed on the buyer's tax invoices. Saved on the user's own profile row. */
 export function TaxDetailsCard({ userId }: { userId: string }) {
   const { toast } = useToast();
@@ -85,11 +88,20 @@ export function TaxDetailsCard({ userId }: { userId: string }) {
         >
           <div className="space-y-2">
             <Label htmlFor="billing-state">State or union territory</Label>
-            <Select value={state} onValueChange={(v) => { setState(v); setError(null); }} disabled={loading || saving}>
+            <Select
+              value={state}
+              onValueChange={(v) => {
+                setError(null);
+                // Clearing the state also clears the GSTIN, which would set the state again.
+                if (v === NO_STATE) { setState(''); setGstin(''); } else setState(v);
+              }}
+              disabled={loading || saving}
+            >
               <SelectTrigger id="billing-state" aria-invalid={!!error}>
                 <SelectValue placeholder="Choose your state" />
               </SelectTrigger>
               <SelectContent>
+                {state && <SelectItem value={NO_STATE} className="text-muted-foreground">Not set</SelectItem>}
                 {GST_STATES.map((s) => (
                   <SelectItem key={s.code} value={s.name}>{s.name}</SelectItem>
                 ))}

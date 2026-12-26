@@ -4,7 +4,7 @@
   - users_profile.billing_state: the buyer's state or union territory, exact names from
     lib/gst-states.ts. Decides CGST+SGST (same state as the seller) or IGST.
   - users_profile.billing_gstin: optional; must be a valid GSTIN whose first two digits
-    are the GST code of billing_state.
+    are the GST code of billing_state (25 is also accepted for Dadra and Nagar Haveli and Daman and Diu).
   - A user may change these two columns on their own row only (policy up_update_own).
   - issue_tax_invoice copies them into tax_invoices.buyer_state / buyer_gstin when the
     invoice is issued, so a later change does not alter an old invoice.
@@ -32,6 +32,15 @@ RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path TO 'public' AS
   END;
 $$;
 
+-- True when a GSTIN's first two digits belong to the state. Dadra and Nagar Haveli and
+-- Daman and Diu also accepts 25, the old Daman and Diu code still on GSTINs issued before 2020.
+CREATE OR REPLACE FUNCTION public.gstin_matches_state(p_gstin text, p_state text)
+RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path TO 'public' AS $$
+  SELECT p_gstin IS NOT NULL AND public.gst_state_code(p_state) IS NOT NULL AND (
+    left(p_gstin, 2) = public.gst_state_code(p_state)
+    OR (p_state = 'Dadra and Nagar Haveli and Daman and Diu' AND left(p_gstin, 2) = '25'));
+$$;
+
 ALTER TABLE public.users_profile ADD COLUMN IF NOT EXISTS billing_state text;
 ALTER TABLE public.users_profile ADD COLUMN IF NOT EXISTS billing_gstin text;
 
@@ -44,7 +53,7 @@ ALTER TABLE public.users_profile ADD CONSTRAINT users_profile_billing_gstin_chec
   CHECK (billing_gstin IS NULL OR (
     billing_gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'
     AND billing_state IS NOT NULL
-    AND left(billing_gstin, 2) = public.gst_state_code(billing_state)));
+    AND public.gstin_matches_state(billing_gstin, billing_state)));
 
 -- Column grant only; the row is limited to the user's own by the existing up_update_own policy.
 GRANT UPDATE (billing_state, billing_gstin) ON public.users_profile TO authenticated;
@@ -76,7 +85,7 @@ BEGIN
   -- The table CHECKs already hold these; checked again so a bad value never reaches an invoice.
   IF public.gst_state_code(v_state) IS NULL THEN v_state := NULL; v_gstin := NULL; END IF;
   IF v_gstin IS NOT NULL AND (v_gstin !~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'
-      OR left(v_gstin, 2) IS DISTINCT FROM public.gst_state_code(v_state)) THEN
+      OR NOT public.gstin_matches_state(v_gstin, v_state)) THEN
     v_gstin := NULL;
   END IF;
 

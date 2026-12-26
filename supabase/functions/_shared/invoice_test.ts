@@ -180,7 +180,14 @@ Deno.test("buyer GSTIN: valid pattern and its code must match the state", () => 
   assertEquals(validateBuyerTax("Haryana", "06AAICE2238D1Z0"), { ok: true, state: "Haryana", gstin: "06AAICE2238D1Z0" });
   assertEquals(validateBuyerTax("Delhi", "06AAICE2238D1Z0").ok, false);
   assertEquals(validateBuyerTax("", "06AAICE2238D0Z0").ok, false);
-  assertEquals(validateBuyerTax("", "25AAICE2238D1Z0").ok, false);
+  // 25: old Daman and Diu code, now part of Dadra and Nagar Haveli and Daman and Diu.
+  const dnh = "Dadra and Nagar Haveli and Daman and Diu";
+  assertEquals(validateBuyerTax("", "25AAICE2238D1Z0"), { ok: true, state: dnh, gstin: "25AAICE2238D1Z0" });
+  assertEquals(validateBuyerTax(dnh, "26AAICE2238D1Z0").ok, true);
+  assertEquals(validateBuyerTax("Gujarat", "25AAICE2238D1Z0").ok, false);
+  assertEquals(validateBuyerTax("", "28AAICE2238D1Z0").ok, false);
+  // No state and no GSTIN: clears both.
+  assertEquals(validateBuyerTax("", ""), { ok: true, state: null, gstin: null });
   assertEquals(validateBuyerTax("Atlantis", "").ok, false);
   // Every state name in the shared list matches the seller state with sameState().
   for (const s of GST_STATES) assert(sameState(s.name, s.name));
