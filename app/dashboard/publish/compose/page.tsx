@@ -1108,6 +1108,8 @@ function Composer() {
                   </label>
                   <span id="compose-content-count" className={`text-xs font-medium tabular-nums ${(tabKey === 'original' ? overLimit : usageFor(tabKey).over) ? 'text-destructive' : 'text-muted-foreground'}`}>
                     {tabKey !== 'original' ? `${usageFor(tabKey).length}/${usageFor(tabKey).limit}`
+                      : mainUsage && activePlatforms.length === 0
+                        ? `${mainUsage.length} characters`
                       : mainUsage && countedPlatform
                         ? `${NETWORKS[countedPlatform]?.label ?? countedPlatform}: ${mainUsage.length}/${mainUsage.limit}`
                         : 'Every network has its own caption'}

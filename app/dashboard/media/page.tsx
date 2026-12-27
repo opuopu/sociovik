@@ -222,7 +222,7 @@ export default function MediaPage() {
         title="Media library"
         description={
           <>
-            {items.length} assets in your workspace.
+            {items.length} {items.length === 1 ? 'asset' : 'assets'} in your workspace.
             {canUpload && (
               <span className="block">
                 Drag files anywhere onto this page, or use Upload. JPEG, PNG, WebP, GIF, MP4 or MOV, up to 1 GB each. Anyone with a file&apos;s link can open it.
