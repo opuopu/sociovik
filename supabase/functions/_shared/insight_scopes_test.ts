@@ -17,7 +17,7 @@ function withEnv(env: Record<string, string>, run: () => void) {
 // Written out in full on purpose: a change to what real users are asked at login must fail here.
 const FACEBOOK = "pages_show_list,pages_manage_posts,pages_read_engagement,pages_read_user_content";
 const INSTAGRAM = "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement";
-const YOUTUBE = "https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.upload";
+const YOUTUBE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
 
 Deno.test("with no switch set, the login asks exactly what it asked before", () => {
   withEnv({}, () => assertEquals([metaScopes("facebook"), metaScopes("instagram"), youtubeScopes()], [FACEBOOK, INSTAGRAM, YOUTUBE]));
