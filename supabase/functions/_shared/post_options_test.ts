@@ -15,9 +15,9 @@ const iso = (d: Date | undefined) => d?.toISOString();
 const next = (rule: RecurrenceRule, anchor: string, index: number, now: string, timezone: string | null = "UTC") =>
   nextOccurrence({ rule, anchor: new Date(anchor), index, now: new Date(now), timezone });
 
-Deno.test("first comment goes only to Facebook, Instagram, YouTube and LinkedIn", () => {
-  for (const p of ["facebook", "instagram", "youtube", "linkedin"]) assertEquals(supportsFirstComment(p), true, p);
-  for (const p of ["twitter", "x", "threads", "pinterest", "tiktok", "telegram"]) assertEquals(supportsFirstComment(p), false, p);
+Deno.test("first comment goes only to Facebook, Instagram and LinkedIn", () => {
+  for (const p of ["facebook", "instagram", "linkedin"]) assertEquals(supportsFirstComment(p), true, p);
+  for (const p of ["youtube", "twitter", "x", "threads", "pinterest", "tiktok", "telegram"]) assertEquals(supportsFirstComment(p), false, p);
 });
 
 Deno.test("alt text and thumbnail support", () => {

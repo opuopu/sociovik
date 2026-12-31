@@ -48,7 +48,8 @@ Deno.test('first comment checks', () => {
   assert.ok(checkFirstComment('x'.repeat(1251), ['linkedin']).warning);
   assert.equal(checkFirstComment('x'.repeat(1251), ['facebook']).warning, null);
   assert.ok(checkFirstComment('hi', ['twitter']).warning);
-  assert.equal(checkFirstComment('hi', ['twitter', 'youtube']).warning, null);
+  assert.equal(checkFirstComment('hi', ['twitter', 'facebook']).warning, null);
+  assert.ok(checkFirstComment('hi', ['youtube']).warning);
 });
 
 Deno.test('alt texts follow the media order', () => {

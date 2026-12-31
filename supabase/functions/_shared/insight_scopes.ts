@@ -3,7 +3,7 @@
 // for everybody. So both switches are off unless set to exactly "on".
 
 export const META_INSIGHT_SCOPES = { facebook: "read_insights", instagram: "instagram_manage_insights" } as const;
-export const YOUTUBE_BASE_SCOPE = "https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.upload";
+export const YOUTUBE_BASE_SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
 export const YOUTUBE_ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly";
 
 const isOn = (name: string) => Deno.env.get(name) === "on";

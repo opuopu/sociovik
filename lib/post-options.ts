@@ -40,7 +40,7 @@ export const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
 export const SAVED_NAME_MAX = 100;
 export const SAVED_TEXT_MAX = 5000;
 /** Networks that can post a first comment. */
-export const FIRST_COMMENT_NETWORKS = ['facebook', 'instagram', 'youtube', 'linkedin'] as const;
+export const FIRST_COMMENT_NETWORKS = ['facebook', 'instagram', 'linkedin'] as const;
 
 function wholeNumber(v: string | number): number | null {
   const s = String(v).trim();
