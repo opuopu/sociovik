@@ -331,7 +331,7 @@ export function ImportFlow() {
               {mode === 'schedule' && (
                 <>
                   <li><strong className="text-foreground">date time</strong>: like 2026-12-31 18:30 or 31/12/2026 6:30 PM (day first), in <strong className="text-foreground">{timeZone}</strong>, the time zone of this workspace.</li>
-                  <li><strong className="text-foreground">first comment</strong>: posted right after the post, on Facebook, Instagram, YouTube and LinkedIn.</li>
+                  <li><strong className="text-foreground">first comment</strong>: posted right after the post, on Facebook, Instagram and LinkedIn.</li>
                   <li><strong className="text-foreground">account ids</strong>: optional. Leave empty to use the accounts you choose in step 3.</li>
                 </>
               )}

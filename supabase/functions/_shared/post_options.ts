@@ -4,7 +4,7 @@
 // ── Which platform takes what ────────────────────────────────
 
 /** Platforms where a first comment is posted right after the post. */
-export const FIRST_COMMENT_PLATFORMS = ["facebook", "instagram", "youtube", "linkedin"] as const;
+export const FIRST_COMMENT_PLATFORMS = ["facebook", "instagram", "linkedin"] as const;
 /** Platforms whose API takes alt text for images. */
 export const ALT_TEXT_PLATFORMS = ["facebook", "instagram", "twitter", "x", "linkedin", "pinterest", "bluesky", "tumblr"] as const;
 /** Platforms whose API takes a custom video cover from a URL (Instagram reels, YouTube). */
